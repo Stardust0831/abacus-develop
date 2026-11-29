@@ -30,7 +30,7 @@ class Center2_Orb::Orb11
 
     /// Build full tables in bounded batches, using the same Simpson quadrature.
     static void init_radial_table(const std::vector<Orb11 *> &orbitals, const bool use_gpu);
-    static std::shared_ptr<Parallel_Common::SharedDoubleBuffer> init_radial_table(
+    static std::shared_ptr<const Parallel_Common::SharedDoubleBuffer> init_radial_table(
         const std::vector<Orb11*>& orbitals,
         const bool use_gpu,
         const Parallel_Common::SharedMemoryContext& sharing);
@@ -52,6 +52,9 @@ class Center2_Orb::Orb11
         const ModuleBase::Vector3<double> &RA, const ModuleBase::Vector3<double> &RB) const;
 
   private:
+    static void build_radial_tables(const std::vector<Orb11*>& orbitals,
+                                    const bool use_gpu,
+                                    double* shared_values);
     template <typename T> std::vector<T> contract_angular(const std::vector<T> &components) const;
 
     const Numerical_Orbital_Lm& nA;

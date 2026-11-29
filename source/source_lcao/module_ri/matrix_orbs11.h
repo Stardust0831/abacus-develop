@@ -66,7 +66,7 @@ class Matrix_Orbs11
     std::shared_ptr<ORB_gaunt_table> MGT;
 
   private:
-    std::shared_ptr<Parallel_Common::SharedDoubleBuffer> radial_storage_;
+    std::shared_ptr<const Parallel_Common::SharedDoubleBuffer> radial_storage_;
     ModuleBase::Sph_Bessel_Recursive::D2* psb_ = nullptr;
     const double lcao_dr_ = 0.01;
     double* lat0=nullptr;                                         // restore ucell.lat0

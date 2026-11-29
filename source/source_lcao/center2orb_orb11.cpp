@@ -25,6 +25,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <functional>
 #include <limits>
 #include <memory>
 #include <stdexcept>
@@ -133,23 +134,12 @@ void Center2_Orb::Orb11::init_radial_table(const std::vector<Orb11 *> &orbitals,
     init_radial_table(orbitals, use_gpu, private_storage);
 }
 
-std::shared_ptr<Parallel_Common::SharedDoubleBuffer> Center2_Orb::Orb11::init_radial_table(
+std::shared_ptr<const Parallel_Common::SharedDoubleBuffer> Center2_Orb::Orb11::init_radial_table(
     const std::vector<Orb11*>& orbitals,
     const bool use_gpu,
     const Parallel_Common::SharedMemoryContext& sharing)
 {
     ModuleBase::timer::start("Center2_Orb", "init_radial_table");
-#ifndef __CUDA
-    if (use_gpu)
-    {
-        throw std::invalid_argument("GPU radial tables require a CUDA build");
-    }
-#else
-    if (use_gpu)
-    {
-        container::kernels::createGpuBlasHandle();
-    }
-#endif
     std::size_t elements = 0;
     std::uint64_t layout = 14695981039346656037ULL;
     for (const Orb11* orbital : orbitals)
@@ -178,60 +168,109 @@ std::shared_ptr<Parallel_Common::SharedDoubleBuffer> Center2_Orb::Orb11::init_ra
         std::memcpy(&spacing_bits, &spacing, sizeof(spacing_bits));
         layout = (layout ^ spacing_bits) * 1099511628211ULL;
     }
-    const std::shared_ptr<Parallel_Common::SharedDoubleBuffer> storage = sharing.allocate(elements, layout);
-    std::size_t offset = 0;
-    // Group by quadrature grid and angular momentum. All orbitals in a batch
-    // belong to one Matrix_Orbs object and share its immutable Bessel table.
-    using Grid = std::tuple<int, int, int, double>;
-    std::map<Grid, std::vector<Orb11 *>> groups;
-    for (Orb11 *orbital : orbitals)
+    const std::function<void(double*)> initialize = [&orbitals, use_gpu](double* values)
     {
-        if (orbital->psb_ != orbitals.front()->psb_)
+        build_radial_tables(orbitals, use_gpu, values);
+    };
+    const std::shared_ptr<const Parallel_Common::SharedDoubleBuffer> storage =
+        sharing.build(elements, layout, initialize);
+    if (storage)
+    {
+        std::size_t offset = 0;
+        for (Orb11* orbital : orbitals)
         {
-            throw std::invalid_argument("A radial batch must share its Bessel table");
-        }
-        const int rmesh = Center2_Orb::get_rmesh(orbital->nA.getRcut(), orbital->nB.getRcut(), orbital->dr_);
-        const int kmesh = orbital->nA.getNk();
-        const double dk = orbital->nA.getDk();
-        const int first_l = std::abs(orbital->nA.getL() - orbital->nB.getL());
-        const int last_l = orbital->nA.getL() + orbital->nB.getL();
-        for (int l = first_l; l <= last_l; l += 2)
-        {
-            if (storage)
+            const double cutoff_a = orbital->nA.getRcut();
+            const double cutoff_b = orbital->nB.getRcut();
+            const int rmesh = Center2_Orb::get_rmesh(cutoff_a, cutoff_b, orbital->dr_);
+            const int first_l = std::abs(orbital->nA.getL() - orbital->nB.getL());
+            const int last_l = orbital->nA.getL() + orbital->nB.getL();
+            for (int l = first_l; l <= last_l; l += 2)
             {
                 orbital->Table_r[l].bind(storage, offset, rmesh);
                 offset += rmesh;
                 orbital->Table_dr[l].bind(storage, offset, rmesh);
                 offset += rmesh;
             }
+        }
+    }
+    ModuleBase::timer::end("Center2_Orb", "init_radial_table");
+    return storage;
+}
+
+void Center2_Orb::Orb11::build_radial_tables(const std::vector<Orb11*>& orbitals,
+                                           const bool use_gpu,
+                                           double* shared_values)
+{
+    ModuleBase::timer::start("Center2_Orb", "build_radial_tables");
+#ifndef __CUDA
+    if (use_gpu)
+    {
+        throw std::invalid_argument("GPU radial tables require a CUDA build");
+    }
+#else
+    if (use_gpu)
+    {
+        container::kernels::createGpuBlasHandle();
+    }
+#endif
+    std::size_t offset = 0;
+    // Group by quadrature grid and angular momentum. All orbitals in a batch
+    // belong to one Matrix_Orbs object and share its immutable Bessel table.
+    struct RadialTask
+    {
+        Orb11* orbital;
+        double* values;
+        double* derivatives;
+    };
+    using Grid = std::tuple<int, int, int, double>;
+    std::map<Grid, std::vector<RadialTask>> groups;
+    for (Orb11 *orbital : orbitals)
+    {
+        if (orbital->psb_ != orbitals.front()->psb_)
+        {
+            throw std::invalid_argument("A radial batch must share its Bessel table");
+        }
+        const double cutoff_a = orbital->nA.getRcut();
+        const double cutoff_b = orbital->nB.getRcut();
+        const int rmesh = Center2_Orb::get_rmesh(cutoff_a, cutoff_b, orbital->dr_);
+        const int kmesh = orbital->nA.getNk();
+        const double dk = orbital->nA.getDk();
+        const int first_l = std::abs(orbital->nA.getL() - orbital->nB.getL());
+        const int last_l = orbital->nA.getL() + orbital->nB.getL();
+        for (int l = first_l; l <= last_l; l += 2)
+        {
+            RadialTask task{orbital, nullptr, nullptr};
+            if (shared_values)
+            {
+                task.values = shared_values + offset;
+                offset += rmesh;
+                task.derivatives = shared_values + offset;
+                offset += rmesh;
+            }
             else
             {
                 orbital->Table_r[l].resize(rmesh);
                 orbital->Table_dr[l].resize(rmesh);
+                task.values = orbital->Table_r[l].local_values().data();
+                task.derivatives = orbital->Table_dr[l].local_values().data();
             }
             const Grid grid(
                 l,
                 kmesh,
                 rmesh,
                 dk);
-            groups[grid].push_back(orbital);
+            groups[grid].push_back(task);
         }
     }
-    if (storage && !storage->is_writer())
-    {
-        storage->publish();
-        ModuleBase::timer::end("Center2_Orb", "init_radial_table");
-        return storage;
-    }
-    for (const std::pair<const Grid, std::vector<Orb11 *>> &group : groups)
+    for (const std::pair<const Grid, std::vector<RadialTask>> &group : groups)
     {
         const int l = std::get<0>(group.first);
         const int kmesh = std::get<1>(group.first);
         const int rmesh = std::get<2>(group.first);
         const double dk = std::get<3>(group.first);
-        const std::vector<Orb11 *> &tasks = group.second;
-        const std::vector<std::vector<std::vector<double>>> &bessel = tasks.front()->psb_->get_jlx();
-        const double *kpoint = tasks.front()->nA.getKpoint();
+        const std::vector<RadialTask>& tasks = group.second;
+        const std::vector<std::vector<std::vector<double>>> &bessel = tasks.front().orbital->psb_->get_jlx();
+        const double *kpoint = tasks.front().orbital->nA.getKpoint();
         // Bound all three device buffers together: at most 160 MiB, released
         // before returning to the SCF/LibRI contraction stages.
         constexpr std::size_t input_limit = 16 * 1024 * 1024 / sizeof(double);
@@ -297,7 +336,7 @@ std::shared_ptr<Parallel_Common::SharedDoubleBuffer> Center2_Orb::Orb11::init_ra
                 const int count = std::min<std::size_t>(batch_size, tasks.size() - start);
                 for (int it = 0; it < count; ++it)
                 {
-                    const Orb11 &orbital = *tasks[start + it];
+                    const Orb11& orbital = *tasks[start + it].orbital;
                     for (int ik = 0; ik < kmesh; ++ik)
                     {
                         const int weight = (ik == 0 || ik == kmesh - 1) ? 1 : (ik % 2 == 1 ? 4 : 2);
@@ -362,8 +401,8 @@ std::shared_ptr<Parallel_Common::SharedDoubleBuffer> Center2_Orb::Orb11::init_ra
 #endif
                 for (int it = 0; it < count; ++it)
                 {
-                    RadialTable& values = tasks[start + it]->Table_r.at(l);
-                    RadialTable& derivatives = tasks[start + it]->Table_dr.at(l);
+                    double* values = tasks[start + it].values;
+                    double* derivatives = tasks[start + it].derivatives;
                     for (int ir = 0; ir < rows; ++ir)
                     {
                         values[radial_start + ir] = output[it * columns + 2 * ir];
@@ -376,8 +415,9 @@ std::shared_ptr<Parallel_Common::SharedDoubleBuffer> Center2_Orb::Orb11::init_ra
         if (l > 0)
         {
             std::vector<double> integrand(kmesh);
-            for (Orb11 *orbital : tasks)
+            for (const RadialTask& task : tasks)
             {
+                const Orb11* orbital = task.orbital;
                 for (int ik = 0; ik < kmesh; ++ik)
                 {
                     integrand[ik] = radial_product(orbital->nA, orbital->nB, ik) * std::pow(kpoint[ik], l);
@@ -388,17 +428,12 @@ std::shared_ptr<Parallel_Common::SharedDoubleBuffer> Center2_Orb::Orb11::init_ra
                     integrand.data(),
                     dk,
                     integral);
-                orbital->Table_r.at(l)[0] =
+                task.values[0] =
                     ModuleBase::FOUR_PI / ModuleBase::Mathzone_Add1::dualfac(2 * l + 1) * integral;
             }
         }
     }
-    if (storage)
-    {
-        storage->publish();
-    }
-    ModuleBase::timer::end("Center2_Orb", "init_radial_table");
-    return storage;
+    ModuleBase::timer::end("Center2_Orb", "build_radial_tables");
 }
 
 double Center2_Orb::Orb11::cal_overlap(const ModuleBase::Vector3<double>& RA,

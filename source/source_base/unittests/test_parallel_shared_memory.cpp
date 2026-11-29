@@ -3,50 +3,74 @@
 #include "source_base/parallel_global.h"
 #include "source_base/global_variable.h"
 #include <gtest/gtest.h>
+#include <stdexcept>
+#include <type_traits>
+#include <utility>
+
+static_assert(std::is_same<decltype(std::declval<Parallel_Common::SharedDoubleBuffer&>().data()),
+                           const double*>::value,
+              "Published shared buffers must expose only const data");
 
 TEST(SharedDoubleBuffer, PrivateContext)
 {
     const Parallel_Common::SharedMemoryContext context;
-    EXPECT_FALSE(context.allocate(16, 1));
+    int calls = 0;
+    const std::function<void(double*)> initialize = [&calls](double* values)
+    {
+        EXPECT_EQ(values, nullptr);
+        ++calls;
+    };
+    EXPECT_FALSE(context.build(16, 1, initialize));
+    EXPECT_EQ(calls, 1);
 }
 
 #ifdef __MPI
 TEST(SharedDoubleBuffer, EmptySelfAndIncompatibleLayouts)
 {
     const Parallel_Common::SharedMemoryContext self(MPI_COMM_SELF);
-    EXPECT_FALSE(self.allocate(8, 1));
     const Parallel_Common::SharedMemoryContext world(MPI_COMM_WORLD);
-    EXPECT_FALSE(world.allocate(0, 1));
+    const std::function<void(double*)> initialize = [](double* values)
+    {
+        EXPECT_EQ(values, nullptr);
+    };
+    EXPECT_FALSE(self.build(8, 1, initialize));
+    EXPECT_FALSE(world.build(0, 1, initialize));
     const int rank = Parallel_Common::comm_rank(MPI_COMM_WORLD);
     const std::size_t count = 8 + rank % 2;
-    EXPECT_FALSE(world.allocate(count, 1));
+    EXPECT_FALSE(world.build(count, 1, initialize));
     const std::uint64_t signature = 1 + rank % 2;
-    EXPECT_FALSE(world.allocate(8, signature));
+    EXPECT_FALSE(world.build(8, signature, initialize));
 }
 
-TEST(SharedDoubleBuffer, PublicationDetachAndRepeatedRelease)
+TEST(SharedDoubleBuffer, OneWriterAndRepeatedCollectiveRelease)
 {
     const Parallel_Common::SharedMemoryContext world(MPI_COMM_WORLD);
-    const int ranks = Parallel_Common::comm_size(MPI_COMM_WORLD);
     for (int cycle = 0; cycle < 3; ++cycle)
     {
         const std::size_t count = 64 + cycle;
         const std::uint64_t layout = cycle;
-        const std::shared_ptr<Parallel_Common::SharedDoubleBuffer> storage = world.allocate(count, layout);
-        if (ranks == 1)
+        int calls = 0;
+        const std::function<void(double*)> initialize = [&calls, count, cycle](double* values)
         {
-            EXPECT_FALSE(storage);
+            ++calls;
+            if (values)
+            {
+                for (std::size_t i = 0; i < count; ++i)
+                {
+                    values[i] = static_cast<double>(i + cycle);
+                }
+            }
+        };
+        const std::shared_ptr<const Parallel_Common::SharedDoubleBuffer> storage =
+            world.build(count, layout, initialize);
+        if (!storage)
+        {
+            EXPECT_EQ(calls, 1);
             continue;
         }
-        ASSERT_TRUE(storage);
-        if (storage->is_writer())
-        {
-            for (std::size_t i = 0; i < count; ++i)
-            {
-                storage->data()[i] = static_cast<double>(i + cycle);
-            }
-        }
-        storage->publish();
+        const int expected_calls = storage->node_rank() == 0 ? 1 : 0;
+        EXPECT_EQ(calls, expected_calls);
+        EXPECT_GT(storage->node_size(), 1);
         EXPECT_DOUBLE_EQ(storage->data()[2], 2.0 + cycle);
         EXPECT_DOUBLE_EQ(storage->data()[count - 1], static_cast<double>(count - 1 + cycle));
     }

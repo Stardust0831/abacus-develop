@@ -3,6 +3,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <memory>
 
 #ifdef __MPI
@@ -12,7 +13,8 @@
 namespace Parallel_Common
 {
 
-// The window must outlive its views and be released collectively before MPI finalization.
+// Published, read-only storage. All local owners must release it in the same
+// collective order before MPI finalization. Each node owns an independent copy.
 class SharedDoubleBuffer
 {
     friend class SharedMemoryContext;
@@ -20,16 +22,14 @@ class SharedDoubleBuffer
     ~SharedDoubleBuffer();
     SharedDoubleBuffer(const SharedDoubleBuffer&) = delete;
     SharedDoubleBuffer& operator=(const SharedDoubleBuffer&) = delete;
-    double* data() { return data_; }
     const double* data() const { return data_; }
     std::size_t size() const { return size_; }
     int node_rank() const { return node_rank_; }
     int node_size() const { return node_size_; }
-    bool is_writer() const { return node_rank_ == 0; }
-    void publish() const;
 
   private:
     SharedDoubleBuffer() = default;
+    void publish() const;
     double* data_ = nullptr;
     std::size_t size_ = 0;
     int node_rank_ = 0;
@@ -49,10 +49,19 @@ class SharedMemoryContext
 #ifdef __MPI
     explicit SharedMemoryContext(const MPI_Comm parent) : parent_(parent) {}
 #endif
-    std::shared_ptr<SharedDoubleBuffer> allocate(const std::size_t count,
-                                                const std::uint64_t layout) const;
+    // Collective over the supplied communicator. The callback fills count
+    // doubles on one rank per node; the returned buffer is already published.
+    // The callback receives nullptr to use the caller's existing private storage
+    // (serial, singleton, empty or incompatible layouts). Never retain the
+    // writable pointer. A shared initializer failure aborts the communicator.
+    std::shared_ptr<const SharedDoubleBuffer> build(
+        const std::size_t count,
+        const std::uint64_t layout,
+        const std::function<void(double*)>& initialize) const;
 
   private:
+    std::shared_ptr<SharedDoubleBuffer> allocate(const std::size_t count,
+                                                const std::uint64_t layout) const;
 #ifdef __MPI
     MPI_Comm parent_ = MPI_COMM_NULL;
 #endif

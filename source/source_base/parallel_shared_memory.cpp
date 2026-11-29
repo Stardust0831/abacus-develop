@@ -1,6 +1,7 @@
 #include "parallel_shared_memory.h"
 
 #include <cstdlib>
+#include <exception>
 #include <iostream>
 #include <limits>
 #include <string>
@@ -26,6 +27,44 @@ void check_shared_call(const int status, const char* operation, const MPI_Comm c
 }
 } // namespace
 #endif
+
+std::shared_ptr<const SharedDoubleBuffer> SharedMemoryContext::build(
+    const std::size_t count,
+    const std::uint64_t layout,
+    const std::function<void(double*)>& initialize) const
+{
+    const std::shared_ptr<SharedDoubleBuffer> storage = allocate(count, layout);
+    if (!storage)
+    {
+        initialize(nullptr);
+        return nullptr;
+    }
+    if (storage->node_rank() == 0)
+    {
+        try
+        {
+            initialize(storage->data_);
+        }
+        catch (const std::exception& error)
+        {
+            std::cerr << "Shared buffer initializer failed: " << error.what() << std::endl;
+#ifdef __MPI
+            MPI_Abort(parent_, MPI_ERR_OTHER);
+#endif
+            std::abort();
+        }
+        catch (...)
+        {
+            std::cerr << "Shared buffer initializer failed with an unknown exception" << std::endl;
+#ifdef __MPI
+            MPI_Abort(parent_, MPI_ERR_OTHER);
+#endif
+            std::abort();
+        }
+    }
+    storage->publish();
+    return storage;
+}
 
 std::shared_ptr<SharedDoubleBuffer> SharedMemoryContext::allocate(const std::size_t count,
                                                                 const std::uint64_t layout) const

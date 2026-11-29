@@ -101,7 +101,7 @@ void Center2_Orb::Orb21::init_radial_table(const std::vector<Orb21 *> &orbitals,
     Orb11::init_radial_table(pairs, use_gpu);
 }
 
-std::shared_ptr<Parallel_Common::SharedDoubleBuffer> Center2_Orb::Orb21::init_radial_table(
+std::shared_ptr<const Parallel_Common::SharedDoubleBuffer> Center2_Orb::Orb21::init_radial_table(
     const std::vector<Orb21*>& orbitals,
     const bool use_gpu,
     const Parallel_Common::SharedMemoryContext& sharing)

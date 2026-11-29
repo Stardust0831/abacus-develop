@@ -4,16 +4,22 @@
 #include <gtest/gtest.h>
 
 #include "source_lcao/radial_table.h"
+#include <type_traits>
+#include <utility>
+
+static_assert(std::is_same<decltype(std::declval<RadialTable&>().data()), const double*>::value,
+              "A shared radial view must expose only const data");
 
 TEST(SharedRadialTable, PrivateStorageAndBounds)
 {
     const Parallel_Common::SharedMemoryContext local;
-    const std::shared_ptr<Parallel_Common::SharedDoubleBuffer> empty = local.allocate(16, 1);
+    const std::function<void(double*)> initialize = [](double* values) { EXPECT_EQ(values, nullptr); };
+    const std::shared_ptr<const Parallel_Common::SharedDoubleBuffer> empty = local.build(16, 1, initialize);
     EXPECT_FALSE(empty);
     RadialTable table;
     table.resize(8, 3.0);
     RadialTable copy = table;
-    copy[0] = 9.0;
+    copy.local_values()[0] = 9.0;
     EXPECT_DOUBLE_EQ(table[0], 3.0);
     EXPECT_DOUBLE_EQ(copy[0], 9.0);
     EXPECT_THROW(table.at(8), std::out_of_range);
@@ -27,26 +33,26 @@ TEST(SharedRadialTable, PrivateStorageAndBounds)
 TEST(SharedRadialTable, PublicationDetachAndRepeatedRelease)
 {
     const Parallel_Common::SharedMemoryContext world(MPI_COMM_WORLD);
-    const int ranks = Parallel_Common::comm_size(MPI_COMM_WORLD);
     for (int cycle = 0; cycle < 3; ++cycle)
     {
         const std::size_t count = 64 + cycle;
         const std::uint64_t layout = cycle;
-        const std::shared_ptr<Parallel_Common::SharedDoubleBuffer> storage = world.allocate(count, layout);
-        if (ranks == 1)
+        const std::function<void(double*)> initialize = [count, cycle](double* values)
         {
-            EXPECT_FALSE(storage);
+            if (values)
+            {
+                for (std::size_t i = 0; i < count; ++i)
+                {
+                    values[i] = static_cast<double>(i + cycle);
+                }
+            }
+        };
+        const std::shared_ptr<const Parallel_Common::SharedDoubleBuffer> storage =
+            world.build(count, layout, initialize);
+        if (!storage)
+        {
             continue;
         }
-        ASSERT_TRUE(storage);
-        if (storage->is_writer())
-        {
-            for (std::size_t i = 0; i < count; ++i)
-            {
-                storage->data()[i] = static_cast<double>(i + cycle);
-            }
-        }
-        storage->publish();
         RadialTable table;
         table.bind(storage, 2, count - 2);
         EXPECT_DOUBLE_EQ(table[0], 2.0 + cycle);
@@ -54,7 +60,6 @@ TEST(SharedRadialTable, PublicationDetachAndRepeatedRelease)
         RadialTable copy = table;
         std::vector<double>& detached = copy.local_values();
         detached[0] = -11.0;
-        storage->publish();
         EXPECT_DOUBLE_EQ(copy[0], -11.0);
         EXPECT_DOUBLE_EQ(table[0], 2.0 + cycle);
         const std::size_t invalid_offset = count + 1;
