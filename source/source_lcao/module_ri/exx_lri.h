@@ -7,6 +7,7 @@
 #define EXX_LRI_H
 
 #include "lri_cv.h"
+#include "rirs_exchange.h"
 #include "ewald_vq.h"
 #include "source_hamilt/module_xc/exx_info.h"
 #include "source_basis/module_ao/orb_atomic_lm.h"
@@ -169,6 +170,7 @@ private:
     std::map<Conv_Coulomb_Pot_K::Coulomb_Method, Exx_Obj<Tdata>> exx_objs;
     //LRI_CV<Tdata> cv;
     RI::Exx<TA,Tcell,Ndim,Tdata> exx_lri;
+    std::shared_ptr<RI_RS::Exchange> rirs_exchange_;
     CoulombSettings coulomb_settings;
 
     friend class RPA_LRI<double, Tdata>;

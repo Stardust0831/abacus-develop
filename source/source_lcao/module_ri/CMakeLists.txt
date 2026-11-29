@@ -33,7 +33,13 @@ if(ENABLE_LIBRI)
       exx_lri_interface.cpp
       exx_lri_detail.cpp
       exx_workspace.cpp
+      rirs_fitting.cpp
+      rirs_sampling.cpp
+      rirs_exchange.cpp
       ri_util.cpp)
+    if(USE_CUDA)
+      list(APPEND objects rirs_gpu.cu)
+    endif()
   endif()
   add_library(ri OBJECT ${objects})
 
