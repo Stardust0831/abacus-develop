@@ -30,6 +30,7 @@ class Matrix_Orbs21
 
     void init_radial_table();
     void init_radial_table(const bool use_gpu);
+    void init_radial_table(const bool use_gpu, const Parallel_Common::SharedMemoryContext& sharing);
     void init_radial_table(const std::map<size_t, std::map<size_t, std::set<double>>>& Rs); // unit: ucell.lat0
 
     enum class Matrix_Order
@@ -72,6 +73,7 @@ class Matrix_Orbs21
     std::shared_ptr<ORB_gaunt_table> MGT;
 
   private:
+    std::shared_ptr<Parallel_Common::SharedDoubleBuffer> radial_storage_;
     ModuleBase::Sph_Bessel_Recursive::D2* psb_ = nullptr;
     const double lcao_dr_ = 0.01;
     double* lat0 = nullptr;                                                         // restore ucell.lat0

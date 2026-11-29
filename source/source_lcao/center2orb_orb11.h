@@ -7,6 +7,7 @@
 #define W_ABACUS_DEVELOP_ABACUS_DEVELOP_SOURCE_MODULE_HAMILT_LCAO_HAMILT_LCAODFT_CENTER2_ORB_ORB11_H
 
 #include "center2orb.h"
+#include "radial_table.h"
 #include "source_base/sph_bessel_recursive.h"
 #include "source_base/vector3.h"
 #include "source_basis/module_ao/orb_atomic_lm.h"
@@ -29,6 +30,10 @@ class Center2_Orb::Orb11
 
     /// Build full tables in bounded batches, using the same Simpson quadrature.
     static void init_radial_table(const std::vector<Orb11 *> &orbitals, const bool use_gpu);
+    static std::shared_ptr<Parallel_Common::SharedDoubleBuffer> init_radial_table(
+        const std::vector<Orb11*>& orbitals,
+        const bool use_gpu,
+        const Parallel_Common::SharedMemoryContext& sharing);
 
     double cal_overlap(const ModuleBase::Vector3<double>& RA,
                        const ModuleBase::Vector3<double>& RB, // unit: Bohr
@@ -55,8 +60,8 @@ class Center2_Orb::Orb11
     const ModuleBase::Sph_Bessel_Recursive::D2* psb_ = nullptr;
     const ORB_gaunt_table& MGT;
 
-    std::map<int, std::vector<double>> Table_r; // unit: Bohr/MOT.dr
-    std::map<int, std::vector<double>> Table_dr;
+    std::map<int, RadialTable> Table_r; // unit: Bohr/MOT.dr
+    std::map<int, RadialTable> Table_dr;
 
     // NOTE: the following variable is introduced during refactoring in order
     // to decouple this class with ORB_table_phi. Before, MOT.dr is widely
