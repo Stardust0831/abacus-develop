@@ -1,17 +1,47 @@
-# Node-shared read-only tables
+# Node-local shared memory
+
+Read-only data used by several MPI ranks on the same node can occupy one
+shared allocation. Each rank has its own address mapping and lightweight
+metadata, while the array's physical storage is shared. This is useful for
+lookup tables and other arrays that remain unchanged between construction
+and release.
 
 `source_base/parallel_shared_memory.h` provides `SharedMemoryContext` and
-`SharedDoubleBuffer` in `Parallel_Common`. The component manages a contiguous
-host array of doubles independently of RI, orbitals, and GPU backends.
+`SharedDoubleBuffer` in `Parallel_Common` for contiguous host arrays of
+`double`.
 
-Pass the communicator whose ranks build the same data. `build()` splits it
-into MPI shared-memory groups, checks the element count and layout identifier,
-then invokes the initializer on one rank per group. It publishes the written
-array before returning a read-only owner to every participant. Each node has
-its own copy; subsequent reads require no collective calls.
+## Memory model
+
+Construct a context with the communicator whose ranks participate in building
+the data. The component uses `MPI_Comm_split_type` with `MPI_COMM_TYPE_SHARED`
+to form shared-memory groups. Each group has an independent allocation; the
+component does not request separate groups for NUMA domains.
+
+All group members participate in `MPI_Win_allocate_shared`. Group rank zero
+requests the array storage, and the other ranks request zero bytes. Each rank
+obtains a local pointer through `MPI_Win_shared_query`. Pointer values may
+differ between processes even though they refer to the same storage.
+
+## Construction and access
+
+`build(count, layout, initialize)` is collective over the supplied communicator:
+
+1. Check that the element count and layout identifier agree within each group.
+2. Invoke `initialize(double*)` synchronously on group rank zero to fill the
+   allocated array.
+3. Publish the writes using window synchronization and a group barrier.
+4. Return `std::shared_ptr<const SharedDoubleBuffer>` on each rank.
+
+The layout identifier is defined by the caller. Matching counts and layouts
+do not check array contents; callers must also ensure that their input data
+agree within each group. After `build()` returns, reads through `data()` are
+ordinary host-memory accesses and require no MPI calls.
+
+For example, given a context named `sharing`:
 
 ```cpp
-const Parallel_Common::SharedMemoryContext sharing(calculation_comm);
+const std::size_t count = 16;
+const std::uint64_t layout_id = 1;
 std::vector<double> private_values;
 const std::function<void(double*)> initialize = [&private_values, count](double* values)
 {
@@ -32,25 +62,31 @@ if (table)
 {
     values = table->data();
 }
+// Use values while table or private_values still owns the storage.
 ```
 
-A default-constructed context works without MPI. Default contexts, singleton
-node groups, empty arrays, and mismatched layouts invoke the initializer with
-`nullptr` on each participating rank and return an empty owner. This lets an
-existing caller retain its own private storage representation.
+A default-constructed context uses private storage and also works in a serial
+build. Default contexts, singleton groups, empty arrays and incompatible layouts
+call the initializer with `nullptr` on each affected rank and return an empty
+owner. The initializer supplies private storage in that case, as shown above.
 
-The initializer may write only during its callback and must not retain the
-writable pointer. Published owners expose only `const double*`; the component
-has no update or copy-on-write API. The caller supplies the meaning of the
-layout identifier and must ensure matching input values; matching layouts do
-not establish matching scientific inputs.
+The writable pointer is valid for initialization only and must not be retained
+for later writes. Published owners expose `const double*`. This is a C++ access
+contract, not operating-system page protection. To change the contents, build
+a new buffer or create an explicitly owned private copy.
 
-Call `build()` in the same order on all communicator participants. Keep an
-owner alive for every view, then release the final owners in the same order
-within each shared-memory group, before MPI finalization. Rebuild changed data
-as a new buffer. MPI allocation errors and exceptions from a shared initializer
-abort the calculation rather than leaving readers waiting for publication.
+## Ownership and release
 
-The RI radial tables are one consumer. Their private, selective-update
-compatibility remains in `RadialTable`, outside this component. The component
-does not share GPU allocations or arbitrary C++ objects containing pointers.
+Keep an owner alive for every pointer or view into an array. Reference counting
+is local to each process. Releasing the last local owner invokes the buffer's
+destructor, which ends the window access epoch, collectively frees the MPI
+window, and releases the group communicator.
+
+All participants must call `build()` in the same order and release their final
+owners in the same order within each group. Release all buffers before MPI
+finalization, after local readers have finished. The context does not own the
+supplied communicator; keep that communicator valid for calls to `build()`.
+
+MPI allocation errors and exceptions from a shared initializer terminate the
+calculation so that other ranks do not wait indefinitely for publication.
+Exceptions from a private initializer propagate to its caller.
