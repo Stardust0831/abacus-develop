@@ -32,10 +32,12 @@ Periodic folding, additive MPI assembly and whole-block C/V/DM screening retain
 the existing ordering and thresholds. The final spin and energy factors are
 applied by the existing EXX caller.
 
-Each MPI rank owns rows of `W`. Four DGEMMs and an elementwise CUDA kernel form
-its contribution to `K`. The contraction includes host/device copies and a CUDA
-synchronization; MPI sums the contributions and restores the existing atom-block
-exchange interface. Use one visible GPU per local MPI rank as with GPU LRI.
+Rank zero constructs the selected grid and fit once, then distributes the same
+columns and coefficients on the EXX communicator. Each MPI rank owns rows of `W`.
+Four DGEMMs and an elementwise CUDA kernel form its contribution to `K`. The
+contraction includes host/device copies and a CUDA synchronization; MPI sums the
+contributions and restores the existing atom-block exchange interface. Use one
+visible GPU per local MPI rank as with GPU LRI.
 
 ## Private trial selection
 
@@ -47,9 +49,10 @@ these private environment variables:
 - `ABACUS_RIRS_MODE=verify`: SCF still uses RI-RS; also compute LRI exchange for
   the same density and print maximum-element and relative Frobenius errors.
   This diagnostic does not assert an application-specific accuracy tolerance.
-- `ABACUS_RIRS_POINTS`: maximum sampling points per AO, integer 1–64, required when enabled.
-  There is no generally validated default. The maximum is also bounded by the symmetric AO-product dimension. More points
-  generally reduce fitting error, but can increase cost and ill-conditioning.
+- `ABACUS_RIRS_POINTS`: maximum sampling points per AO, integer 1–64, required
+  when enabled. There is no generally validated default. The maximum is also
+  bounded by the symmetric AO-product dimension. More points generally reduce
+  fitting error, but can increase cost and ill-conditioning.
 
 The `RI_RS_GRID`, `RI_RS_FIT`, `RI_RS_GPU` and `RI_RS_VERIFY` records distinguish
 selection, retained fitting rank, actual GPU contractions and numerical checks.
@@ -60,12 +63,14 @@ the implemented scope fail rather than silently selecting the reference path.
 ## Limits and verification
 
 This is a prototype, not an established reduction of memory or elapsed time.
-It still computes the original LRI integrals during initialization. Grid
-selection, the auxiliary metric and fitted coefficients are currently replicated
-across MPI ranks; only the effective interaction and GPU intermediates are
-partitioned. The dense grid interaction has quadratic storage, and setup cost
-can dominate a short SCF. Increasing the rank count does not remove replicated
-storage. Sparse screened LRI can be preferable for large insulating supercells.
+It still computes the original LRI integrals during initialization. The auxiliary
+metric and fitted coefficients are replicated across MPI ranks during setup;
+orbital samples remain replicated during SCF. Selection and Gram-eigensolver
+workspaces exist on rank zero. The effective interaction and GPU intermediates
+are partitioned. The dense grid interaction has quadratic storage, and setup
+cost can dominate a short SCF. Increasing the rank count does not remove
+replicated storage. Sparse screened LRI can be preferable for large insulating
+supercells.
 
 The unit tests cover dependent/zero product columns, exact symmetric-product
 reconstruction, uneven partitions including empty partitions, and GPU exchange

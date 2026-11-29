@@ -3,6 +3,7 @@
 #include "rirs_gpu.h"
 #include "rirs_sampling.h"
 #include "source_base/module_external/blas_connector.h"
+#include "source_base/parallel_device.h"
 #include "source_base/timer.h"
 
 #include <RI/comm/mix/Communicate_Tensors_Map_Judge.h>
@@ -30,6 +31,17 @@ void sum(std::vector<double> &data, const MPI_Comm &comm)
     }
     const int count = data.size();
     RI::MPI_Wrapper::mpi_allreduce(data.data(), count, MPI_SUM, comm);
+}
+
+void broadcast(std::vector<double> &data, const MPI_Comm &comm)
+{
+    if (data.size() > static_cast<std::size_t>(std::numeric_limits<int>::max()))
+    {
+        throw std::overflow_error("RI-RS: broadcast exceeds the supported MPI count");
+    }
+    const int count = data.size();
+    const int root = 0;
+    Parallel_Common::bcast_data(data.data(), count, comm, root);
 }
 } // namespace
 
@@ -112,8 +124,26 @@ void Exchange::prepare(
         }
         auxiliary_offsets_[atom + 1] = auxiliary_offsets_[atom] + naux;
     }
-    grid_ = sample_periodic_orbitals(cell, orbitals, points_per_orbital_);
-    const int ngrid = grid_.selected.size();
+    // Every rank must contract the same point columns, even when pivot choices
+    // or the numerical rank are sensitive to roundoff near linear dependence.
+    grid_ = ProductGrid();
+    if (rank_ == 0)
+    {
+        grid_ = sample_periodic_orbitals(cell, orbitals, points_per_orbital_);
+    }
+    RI::MPI_Wrapper::mpi_allreduce(grid_.nao, MPI_MAX, comm_);
+    int ngrid = grid_.selected.size();
+    RI::MPI_Wrapper::mpi_allreduce(ngrid, MPI_MAX, comm_);
+    if (rank_ != 0)
+    {
+        grid_.selected.assign(ngrid, 0);
+        const std::size_t sample_size = static_cast<std::size_t>(grid_.nao) * ngrid;
+        grid_.orbitals.resize(sample_size);
+    }
+    // Only rank 0 contributes indices; the existing integer reduction wrapper
+    // distributes this small metadata vector on the EXX communicator.
+    RI::MPI_Wrapper::mpi_allreduce(grid_.selected.data(), ngrid, MPI_SUM, comm_);
+    broadcast(grid_.orbitals, comm_);
     first_ = ngrid * rank_ / ranks_;
     count_ = ngrid * (rank_ + 1) / ranks_ - first_;
     if (rank_ == 0)
@@ -249,7 +279,17 @@ void Exchange::fit(const TensorMap<double> &raw_coefficients, double threshold)
     sum(projection, comm_);
     int retained_rank = 0;
     const double cutoff = 1.0e-11;
-    const std::vector<double> fitted = fit_coefficients(grid_, naux, projection, cutoff, retained_rank);
+    std::vector<double> fitted;
+    if (rank_ == 0)
+    {
+        fitted = fit_coefficients(grid_, naux, projection, cutoff, retained_rank);
+    }
+    else
+    {
+        fitted.resize(projection.size());
+    }
+    broadcast(fitted, comm_);
+    RI::MPI_Wrapper::mpi_allreduce(retained_rank, MPI_MAX, comm_);
     interaction_ = interaction_rows(naux, ngrid, first_, count_, fitted, metric_);
     std::vector<double>().swap(metric_);
     if (rank_ == 0)
