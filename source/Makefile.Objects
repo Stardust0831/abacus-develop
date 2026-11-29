@@ -956,8 +956,15 @@ OBJS_MODULE_RI=conv_coulomb_pot_k.o\
       gaussian_abfs.o\
       exx_lri_detail.o\
       exx_workspace.o\
+      rirs_fitting.o\
+      rirs_sampling.o\
+      rirs_exchange.o\
       ri_util.o\
       singular_value.o\
+
+ifeq ($(GPU), CUDA)
+OBJS_MODULE_RI += rirs_gpu.o
+endif
 
 OBJS_MODULE_RPA=rpa_lri.o\
       rpa_lri_detail.o\

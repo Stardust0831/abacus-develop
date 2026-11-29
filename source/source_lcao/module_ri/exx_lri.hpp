@@ -30,6 +30,7 @@
 #include <fstream>
 #include <stdexcept>
 #include <string>
+#include <type_traits>
 
 #if defined(__GLIBC__)
 #include <malloc.h>
@@ -66,6 +67,8 @@ void Exx_LRI<Tdata>::init(
     this->mpi_comm = mpi_comm_in;
     this->p_kv = &kv_in;
     this->orb_cutoff_ = orb.cutoffs();
+    const bool rirs_real = std::is_same<Tdata, double>::value;
+    this->rirs_exchange_ = RI_RS::Exchange::from_environment(mpi_comm_in, kv_in, this->info, use_gpu, rirs_real);
 
     this->lcaos = Exx_Abfs::Construct_Orbs::change_orbs( orb, this->info.kmesh_times );
     Exx_Abfs::Construct_Orbs::filter_empty_orbs(this->lcaos);
@@ -278,6 +281,10 @@ void Exx_LRI<Tdata>::cal_exx_ions(const UnitCell& ucell,
     std::map<TA, std::map<TAC, std::array<RI::Tensor<Tdata>, Ndim>>> dVs;
     const bool calculate_stress = PARAM.inp.cal_stress;
     const bool cal_dCV = (PARAM.inp.cal_force || calculate_stress) && !this->info.unfold_hybrid_images;
+    if (this->rirs_exchange_)
+    {
+        this->rirs_exchange_->prepare(ucell, this->lcaos, this->abfs, cal_dCV);
+    }
     if (this->info.unfold_hybrid_images && calculate_stress)
     {
         throw std::invalid_argument("Unfolded hybrid RI stress is not yet implemented");
@@ -329,7 +336,11 @@ void Exx_LRI<Tdata>::cal_exx_ions(const UnitCell& ucell,
     }
     if (write_cv && GlobalV::MY_RANK == 0)
         { LRI_CV_Tools::write_Vs_abf(Vs, PARAM.globalv.global_out_dir + "Vs"); }
-    if (!this->info.unfold_hybrid_images)
+    if (this->rirs_exchange_)
+    {
+        this->rirs_exchange_->set_metric(Vs, this->info.V_threshold);
+    }
+    if (!this->info.unfold_hybrid_images && (!this->rirs_exchange_ || this->rirs_exchange_->verify()))
     {
         this->exx_lri.set_Vs(std::move(Vs), this->info.V_threshold);
     }
@@ -398,7 +409,14 @@ void Exx_LRI<Tdata>::cal_exx_ions(const UnitCell& ucell,
         this->exx_lri.set_parallel(this->mpi_comm, atoms_pos, latvec, this->hybrid_images_period_);
         this->exx_lri.set_Vs(Vs, this->info.V_threshold);
     }
-    this->exx_lri.set_Cs(std::move(Cs), this->info.C_threshold);
+    if (this->rirs_exchange_)
+    {
+        this->rirs_exchange_->fit(Cs, this->info.C_threshold);
+    }
+    if (!this->rirs_exchange_ || this->rirs_exchange_->verify())
+    {
+        this->exx_lri.set_Cs(std::move(Cs), this->info.C_threshold);
+    }
 
     if (cal_dCV)
     {
@@ -903,6 +921,11 @@ void Exx_LRI<Tdata>::cal_exx_elec(const std::vector<std::map<TA, std::map<TAC, R
     ModuleBase::TITLE("Exx_LRI","cal_exx_elec");
     ModuleBase::timer::start("Exx_LRI", "cal_exx_elec");
 
+    if (this->rirs_exchange_ && p_symrot)
+    {
+        throw std::invalid_argument("RI-RS pilot requires exx symmetry reconstruction disabled");
+    }
+
     const std::vector<std::tuple<std::set<TA>, std::set<TA>>> judge
         = RI_2D_Comm::get_2D_judge(ucell, pv.para_2d());
 
@@ -928,7 +951,24 @@ void Exx_LRI<Tdata>::cal_exx_elec(const std::vector<std::map<TA, std::map<TAC, R
         const std::string suffix = ((PARAM.inp.cal_force || PARAM.inp.cal_stress) ? std::to_string(is) : "");
 
         this->exx_lri.set_Ds(Ds[is], this->info.dm_threshold, suffix);
-        this->exx_lri.cal_Hs({ "","",suffix });
+        if (this->rirs_exchange_)
+        {
+            std::map<TA, std::map<TAC, RI::Tensor<Tdata>>> fitted_exchange;
+            const std::string density_name = "Ds_" + suffix;
+            const double fitted_energy = this->rirs_exchange_->calculate(
+                this->exx_lri.post_2D.saves.at(density_name), this->info.dm_threshold, fitted_exchange);
+            if (this->rirs_exchange_->verify())
+            {
+                this->exx_lri.cal_Hs({"", "", suffix});
+                this->rirs_exchange_->compare(fitted_exchange, this->exx_lri.Hs);
+            }
+            this->exx_lri.Hs = std::move(fitted_exchange);
+            this->exx_lri.energy = fitted_energy;
+        }
+        else
+        {
+            this->exx_lri.cal_Hs({ "","",suffix });
+        }
 
         if (this->info.unfold_hybrid_images)
         {

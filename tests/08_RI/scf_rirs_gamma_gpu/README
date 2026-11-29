@@ -1,0 +1,6 @@
+Perturbed two-atom periodic Si HSE, real Gamma FP64, energy-only.
+Run with ABACUS_RIRS_MODE=verify and ABACUS_RIRS_POINTS=16.
+The energy reference is the original LRI contraction on the same input.
+The full 351-dimensional product space checks the periodic integration,
+MPI reduction and SCF plumbing; it does not demonstrate rank compression.
+Requires CUDA, LibRI GPU and Libxc CUDA; no force/stress support.

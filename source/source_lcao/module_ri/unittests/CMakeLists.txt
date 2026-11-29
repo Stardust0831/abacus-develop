@@ -1,6 +1,15 @@
 abacus_disable_feature_definitions(__MLALGO)
 abacus_disable_feature_definitions(__CUDA)
 abacus_disable_feature_definitions(__ROCM)
+addtest(TARGET MODULE_RI_rirs_fitting SOURCES test_rirs_fitting.cpp
+                                              ../rirs_fitting.cpp)
+if(USE_CUDA)
+  addtest(
+    TARGET MODULE_RI_rirs_gpu
+    LIBS CUDA::cublas CUDA::cudart
+    KEEP_FEATURE_DEFINITIONS __CUDA
+    SOURCES test_rirs_gpu.cpp ../rirs_gpu.cu)
+endif()
 addtest(TARGET MODULE_RI_smooth_cut_coulomb SOURCES test_smooth_cut_coulomb.cpp
                                                     ../smooth_cut_coulomb.cpp)
 if(ENABLE_LCAO)

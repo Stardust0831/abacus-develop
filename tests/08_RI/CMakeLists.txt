@@ -53,3 +53,25 @@ else()
   set_tests_properties(08_RI_librpa_symmetry PROPERTIES PROCESSORS 2 TIMEOUT
                                                         1800)
 endif()
+
+if(USE_CUDA
+   AND ENABLE_LIBRI_GPU
+   AND ENABLE_LIBXC_CUDA
+   AND ENABLE_MPI)
+  add_test(
+    NAME 08_RI_rirs_gpu
+    COMMAND ${BASH} ../integrate/Autotest.sh -a ${ABACUS_BIN_PATH} -n 2 -o 1 -f
+            CASES_RIRS_GPU.txt
+    WORKING_DIRECTORY ${ABACUS_TEST_DIR}/08_RI)
+  set_tests_properties(
+    08_RI_rirs_gpu
+    PROPERTIES PROCESSORS
+               2
+               TIMEOUT
+               1200
+               LABELS
+               "RI;GPU"
+               ENVIRONMENT
+               "OMP_NUM_THREADS=1;ABACUS_RIRS_MODE=verify;ABACUS_RIRS_POINTS=16"
+  )
+endif()
