@@ -1,7 +1,7 @@
 #ifndef ABACUS_RADIAL_TABLE_H
 #define ABACUS_RADIAL_TABLE_H
 
-#include "source_base/parallel_common.h"
+#include "source_base/parallel_shared_memory.h"
 #include <cstddef>
 #include <memory>
 #include <stdexcept>
