@@ -1,9 +1,7 @@
 #include "source_base/parallel_shared_memory.h"
-#include "source_base/parallel_common.h"
+#include "source_base/parallel_comm.h"
 #include "source_base/parallel_global.h"
-#include "source_base/global_variable.h"
 #include <gtest/gtest.h>
-#include <stdexcept>
 #include <type_traits>
 #include <utility>
 
@@ -35,7 +33,15 @@ TEST(SharedDoubleBuffer, EmptySelfAndIncompatibleLayouts)
     };
     EXPECT_FALSE(self.build(8, 1, initialize));
     EXPECT_FALSE(world.build(0, 1, initialize));
-    const int rank = Parallel_Common::comm_rank(MPI_COMM_WORLD);
+    const std::function<void(double*)> initialize_probe = [](double* values)
+    {
+        if (values)
+        {
+            values[0] = 0.0;
+        }
+    };
+    const std::shared_ptr<const Parallel_Common::SharedDoubleBuffer> probe = world.build(1, 0, initialize_probe);
+    const int rank = probe ? probe->node_rank() : 0;
     const std::size_t count = 8 + rank % 2;
     EXPECT_FALSE(world.build(count, 1, initialize));
     const std::uint64_t signature = 1 + rank % 2;

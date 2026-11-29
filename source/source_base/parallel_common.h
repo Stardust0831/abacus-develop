@@ -12,13 +12,6 @@ namespace Parallel_Common
 {
 
 #ifdef __MPI
-inline int comm_rank(const MPI_Comm comm)
-{
-    int rank = 0;
-    MPI_Comm_rank(comm, &rank);
-    return rank;
-}
-
 inline int comm_size(const MPI_Comm comm)
 {
     int size = 0;

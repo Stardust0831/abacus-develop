@@ -1,6 +1,5 @@
-#include "source_base/parallel_common.h"
+#include "source_base/parallel_comm.h"
 #include "source_base/parallel_global.h"
-#include "source_base/global_variable.h"
 #include <gtest/gtest.h>
 
 #include "source_lcao/radial_table.h"

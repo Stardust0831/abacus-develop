@@ -124,5 +124,4 @@ void bcast_mpi_offset(MPI_Offset& object, const MPI_Comm& comm)
 }
 #endif
 
-
 } // namespace Parallel_Common

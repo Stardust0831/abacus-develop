@@ -13,7 +13,6 @@ class RadialTable
 {
   public:
     std::size_t size() const { return storage_ ? length_ : local_.size(); }
-    std::size_t capacity() const { return storage_ ? length_ : local_.capacity(); }
     const double* data() const { return storage_ ? storage_->data() + offset_ : local_.data(); }
     const double& operator[](const std::size_t index) const { return data()[index]; }
     const double& at(const std::size_t index) const
