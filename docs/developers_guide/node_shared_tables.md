@@ -73,7 +73,7 @@ owner. The initializer supplies private storage in that case, as shown above.
 The writable pointer is valid for initialization only and must not be retained
 for later writes. Published owners expose `const double*`. This is a C++ access
 contract, not operating-system page protection. To change the contents, build
-a new buffer or create an explicitly owned private copy.
+a new buffer and release the old owners after their readers have finished.
 
 ## Ownership and release
 

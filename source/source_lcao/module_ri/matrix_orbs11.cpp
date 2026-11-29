@@ -116,7 +116,7 @@ void Matrix_Orbs11::init_radial_table(const bool use_gpu, const Parallel_Common:
             }
         }
     }
-    this->radial_storage_ = Center2_Orb::Orb11::init_radial_table(orbitals, use_gpu, sharing);
+    Center2_Orb::Orb11::init_radial_table(orbitals, use_gpu, sharing);
     ModuleBase::timer::end("Matrix_Orbs11", "init_radial_table");
 }
 
