@@ -950,13 +950,22 @@ void Exx_LRI<Tdata>::cal_exx_elec(const std::vector<std::map<TA, std::map<TAC, R
     {
         const std::string suffix = ((PARAM.inp.cal_force || PARAM.inp.cal_stress) ? std::to_string(is) : "");
 
-        this->exx_lri.set_Ds(Ds[is], this->info.dm_threshold, suffix);
         if (this->rirs_exchange_)
         {
+            std::map<TA, std::map<TAC, RI::Tensor<Tdata>>> unique_density;
+            if (this->rirs_exchange_->verify())
+            {
+                this->exx_lri.set_Ds(Ds[is], this->info.dm_threshold, suffix);
+                const std::string density_name = "Ds_" + suffix;
+                unique_density = this->exx_lri.post_2D.saves.at(density_name);
+            }
+            else
+            {
+                unique_density = this->exx_lri.post_2D.set_tensors_map2(Ds[is]);
+            }
             std::map<TA, std::map<TAC, RI::Tensor<Tdata>>> fitted_exchange;
-            const std::string density_name = "Ds_" + suffix;
             const double fitted_energy = this->rirs_exchange_->calculate(
-                this->exx_lri.post_2D.saves.at(density_name), this->info.dm_threshold, fitted_exchange);
+                unique_density, this->info.dm_threshold, fitted_exchange);
             if (this->rirs_exchange_->verify())
             {
                 this->exx_lri.cal_Hs({"", "", suffix});
@@ -967,6 +976,7 @@ void Exx_LRI<Tdata>::cal_exx_elec(const std::vector<std::map<TA, std::map<TAC, R
         }
         else
         {
+            this->exx_lri.set_Ds(Ds[is], this->info.dm_threshold, suffix);
             this->exx_lri.cal_Hs({ "","",suffix });
         }
 
