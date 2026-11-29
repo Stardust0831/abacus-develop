@@ -7,8 +7,7 @@
 #include <stdexcept>
 #include <vector>
 
-// Private storage for independent updates, or a view into a collectively owned
-// immutable table. The enclosing matrix retains the window during local updates.
+// Private writable storage, or an immutable view into a collectively owned table.
 class RadialTable
 {
   public:
@@ -40,12 +39,7 @@ class RadialTable
     {
         if (storage_)
         {
-            const double* first = data();
-            const double* last = first + length_;
-            local_.assign(first, last);
-            storage_.reset();
-            offset_ = 0;
-            length_ = 0;
+            throw std::logic_error("Shared radial tables are read-only");
         }
         return local_;
     }

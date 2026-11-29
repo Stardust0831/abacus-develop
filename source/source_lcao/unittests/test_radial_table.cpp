@@ -29,7 +29,7 @@ TEST(SharedRadialTable, PrivateStorageAndBounds)
 }
 
 #ifdef __MPI
-TEST(SharedRadialTable, PublicationDetachAndRepeatedRelease)
+TEST(SharedRadialTable, PublicationReadOnlyAndRepeatedRelease)
 {
     const Parallel_Common::SharedMemoryContext world(MPI_COMM_WORLD);
     for (int cycle = 0; cycle < 3; ++cycle)
@@ -57,9 +57,12 @@ TEST(SharedRadialTable, PublicationDetachAndRepeatedRelease)
         EXPECT_DOUBLE_EQ(table[0], 2.0 + cycle);
         EXPECT_DOUBLE_EQ(table.at(count - 3), static_cast<double>(count - 1 + cycle));
         RadialTable copy = table;
-        std::vector<double>& detached = copy.local_values();
-        detached[0] = -11.0;
-        EXPECT_DOUBLE_EQ(copy[0], -11.0);
+        EXPECT_EQ(copy.data(), table.data());
+        EXPECT_THROW(copy.local_values(), std::logic_error);
+        EXPECT_THROW(copy.resize(count), std::logic_error);
+        EXPECT_THROW(copy.resize(count, 0.0), std::logic_error);
+        EXPECT_EQ(copy.data(), table.data());
+        EXPECT_DOUBLE_EQ(copy[0], 2.0 + cycle);
         EXPECT_DOUBLE_EQ(table[0], 2.0 + cycle);
         const std::size_t invalid_offset = count + 1;
         EXPECT_THROW(copy.bind(storage, invalid_offset, 1), std::out_of_range);
