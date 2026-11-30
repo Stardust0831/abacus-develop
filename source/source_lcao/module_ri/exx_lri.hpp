@@ -15,6 +15,7 @@
 #include "ri_2d_comm.h"
 #include "ri_util.h"
 #include "exx_lri_detail.h"
+#include "exx_tensor_handoff.h"
 #include "source_lcao/module_ri/exx_abfs_ctor_orbs.h"
 #include "source_lcao/module_ri/exx_abfs_io.h"
 #include "source_lcao/module_ri/conv_coulomb_pot_k.h"
@@ -331,7 +332,8 @@ void Exx_LRI<Tdata>::cal_exx_ions(const UnitCell& ucell,
         { LRI_CV_Tools::write_Vs_abf(Vs, PARAM.globalv.global_out_dir + "Vs"); }
     if (!this->info.unfold_hybrid_images)
     {
-        this->exx_lri.set_Vs(std::move(Vs), this->info.V_threshold);
+        this->exx_lri.set_Vs(Vs, this->info.V_threshold);
+        Vs.clear();
     }
 
     if (cal_dCV)
@@ -375,6 +377,12 @@ void Exx_LRI<Tdata>::cal_exx_ions(const UnitCell& ucell,
             }
         }
     }
+    // C/dC generation is the last consumer of the integral lookup caches.
+    // Release their aliases before constructing the distributed tensor copies.
+    for (std::pair<const Conv_Coulomb_Pot_K::Coulomb_Method, Exx_Obj<Tdata>>& object : this->exx_objs)
+    {
+        object.second.cv.clear_cache();
+    }
     if (write_cv && GlobalV::MY_RANK == 0)
         { LRI_CV_Tools::write_Cs_ao(Cs, PARAM.globalv.global_out_dir + "Cs"); }
     if (this->info.unfold_hybrid_images)
@@ -397,25 +405,26 @@ void Exx_LRI<Tdata>::cal_exx_ions(const UnitCell& ucell,
         this->hybrid_images_period_ = image_period;
         this->exx_lri.set_parallel(this->mpi_comm, atoms_pos, latvec, this->hybrid_images_period_);
         this->exx_lri.set_Vs(Vs, this->info.V_threshold);
+        Vs.clear();
     }
-    this->exx_lri.set_Cs(std::move(Cs), this->info.C_threshold);
+    this->exx_lri.set_Cs(Cs, this->info.C_threshold);
+    Cs.clear();
 
     if (cal_dCV)
     {
         std::array<std::map<TA, std::map<TAC, RI::Tensor<Tdata>>>, Ndim>
             dCs_order = LRI_CV_Tools::change_order(std::move(dCs));
-        this->exx_lri.set_dCs(std::move(dCs_order), this->info.C_grad_threshold);
-        if(calculate_stress)
+        if (calculate_stress)
         {
+            // cal_dMRs still needs the original, unfolded derivatives below.
+            this->exx_lri.set_dCs(dCs_order, this->info.C_grad_threshold);
             std::array<std::array<std::map<TA,std::map<TAC,RI::Tensor<Tdata>>>,3>,3> dCRs = LRI_CV_Tools::cal_dMRs(ucell,dCs_order);
             this->exx_lri.set_dCRs(std::move(dCRs), this->info.C_grad_R_threshold);
         }
-    }
-    // Electronic, force and stress contractions use LibRI's distributed tensors.
-    // The original integral lookup caches are no longer needed for this ionic step.
-    for (std::pair<const Conv_Coulomb_Pot_K::Coulomb_Method, Exx_Obj<Tdata>>& object : this->exx_objs)
-    {
-        object.second.cv.clear_cache();
+        else
+        {
+            set_exx_dCs_and_release(this->exx_lri, dCs_order, this->info.C_grad_threshold);
+        }
     }
     ModuleBase::timer::end("Exx_LRI", "cal_exx_ions");
 }
