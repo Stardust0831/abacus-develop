@@ -10,6 +10,10 @@ if(ENABLE_LCAO)
   add_library(module_ri_libri_usage INTERFACE)
   target_link_libraries(module_ri_libri_usage INTERFACE LibRI::LibRI)
   addtest(
+    TARGET MODULE_RI_exx_tensor_handoff
+    LIBS base parameter device module_ri_libri_usage
+    SOURCES test_exx_tensor_handoff.cpp)
+  addtest(
     TARGET MODULE_RI_lri_cv
     LIBS base parameter device module_ri_libri_usage
     SOURCES test_lri_cv.cpp ../lri_cv.cpp
