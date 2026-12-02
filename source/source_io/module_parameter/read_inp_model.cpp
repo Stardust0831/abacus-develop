@@ -13,6 +13,7 @@ void ReadInput::item_model()
     // Electric field and dipole correction
     {
         Input_Item item("efield_flag");
+        item.domain.require_when("efield_flag==true", "symmetry in [0, -1]", {{"symmetry", InputValue("0")}});
         item.annotation = "add electric field";
         item.category = "Electric field and dipole correction";
         item.type = "Boolean";

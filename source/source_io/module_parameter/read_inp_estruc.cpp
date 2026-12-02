@@ -3,6 +3,9 @@
 #include "read_input.h"
 #include "read_input_tool.h"
 
+#include <cmath>
+#include <limits>
+
 namespace ModuleIO
 {
 void ReadInput::item_elec_stru()
@@ -12,6 +15,9 @@ void ReadInput::item_elec_stru()
     // Please preserve this ordering when adding new parameters.
     {
         Input_Item item("basis_type");
+        item.add_choice_requirement("lcao_in_pw", "init_wfc==nao");
+        item.add_choice_requirement("pw", "gamma_only==false");
+        item.domain.require_when("basis_type in [pw, lcao_in_pw] or calculation==get_wf", "bx==1 and by==1 and bz==1");
         item.domain.set_choices({"pw", "lcao", "lcao_in_pw"});
         item.annotation = "PW; LCAO in pw; LCAO";
         item.category = "Electronic structure";
@@ -23,15 +29,7 @@ void ReadInput::item_elec_stru()
         item.default_value = "pw";
         item.unit = "";
         read_sync_string(input.basis_type);
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            if (para.input.towannier90)
-            {
-                if (para.input.basis_type == "lcao_in_pw")
-                {
-                    para.input.basis_type = "lcao";
-                }
-            }
-        };
+        item.default_when("towannier90==true and basis_type==lcao_in_pw", "lcao");
         this->add_item(item);
     }
     // Electronic Structure
@@ -77,54 +75,17 @@ Then the user has to correct the input file and restart the calculation.)";
         - cusolver (if compiling option `USE_CUDA` has been set))";
         item.unit = "";
         read_sync_string(input.ks_solver);
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            if (para.input.ks_solver == "default")
-            {
-                if (para.input.basis_type == "pw")
-                {
-                    para.input.ks_solver = "cg";
-                    ModuleBase::GlobalFunc::AUTO_SET("ks_solver", "cg");
-                }
-                else if (para.input.basis_type == "lcao")
-                {
-                    if (para.input.device == "gpu")
-                    {
-                        para.input.ks_solver = "cusolver";
-                        ModuleBase::GlobalFunc::AUTO_SET("ks_solver", "cusolver");
-                    }
-                    else
-                    {
 #ifdef __ELPA
-                        para.input.ks_solver = "genelpa";
-                        ModuleBase::GlobalFunc::AUTO_SET("ks_solver", "genelpa");
+        const std::string cpu_lcao_solver = "genelpa";
+#elif defined(__MPI)
+        const std::string cpu_lcao_solver = "scalapack_gvx";
 #else
-#ifdef __MPI
-                        para.input.ks_solver = "scalapack_gvx";
-                        ModuleBase::GlobalFunc::AUTO_SET("ks_solver", "scalapack_gvx");
-#else
-                        para.input.ks_solver = "lapack";
-                        ModuleBase::GlobalFunc::AUTO_SET("ks_solver", "lapack");
+        const std::string cpu_lcao_solver = "lapack";
 #endif
-#endif
-                    }
-                }
-            }
-            if (para.input.towannier90)
-            {
-                if (para.input.basis_type == "lcao_in_pw")
-                {
-#ifdef __ELPA
-                    para.input.ks_solver = "genelpa";
-#else
-#ifdef __MPI
-                    para.input.ks_solver = "scalapack_gvx";
-#else
-                    para.input.ks_solver = "lapack";
-#endif
-#endif
-                }
-            };
-        };
+        item.default_when("towannier90==true and basis_type==lcao_in_pw", cpu_lcao_solver);
+        item.default_when("ks_solver==default and basis_type==pw", "cg");
+        item.default_when("ks_solver==default and basis_type==lcao and device==gpu", "cusolver");
+        item.default_when("ks_solver==default and basis_type==lcao", cpu_lcao_solver);
         item.check_value = [](const Input_Item& item, const Parameter& para) {
             const std::string& ks_solver = para.input.ks_solver;
             if (para.input.basis_type == "lcao")
@@ -294,6 +255,8 @@ Then the user has to correct the input file and restart the calculation.)";
     }
     {
         Input_Item item("dft_functional");
+        item.domain.require_when("dft_functional in [hf, pbe0]", "rdmft_power_alpha==1");
+        item.add_choice_requirement("muller", "rdmft_power_alpha==0.5");
         item.annotation = "exchange correlation functional";
         item.category = "Electronic structure";
         item.type = "String";
@@ -546,13 +509,37 @@ When omitted, the value is `2` for `esolver_type=tddft` and `0` otherwise. Expli
         //`smearing_sigma` = 1/2 *kB* `smearing_sigma_temp`.
         // NOTE: Use 'item' as the variable name for automatic documentation generation.
         Input_Item item("smearing_sigma_temp");
+        item.domain.set_rule("value>=0");
+        item.domain.bind(AvailabilityValueKind::Real, [](const Parameter& para) {
+            const double temperature = para.inp.smearing_sigma / 3.166815e-6;
+            return InputValue(temperature);
+        });
         item.category = "Electronic structure";
         item.type = "Real";
         item.description = "Energy range for smearing, smearing_sigma = 1/2 kB smearing_sigma_temp.";
         item.default_value = "2 * smearing_sigma / kB.";
         item.unit = "K";
-        item.read_value
-            = [](const Input_Item& item, Parameter& para) { para.input.smearing_sigma = 3.166815e-6 * doublevalue; };
+        item.read_value = [this](const Input_Item& item, Parameter& para) {
+            const double sigma = 3.166815e-6 * doublevalue;
+            if (this->is_explicit("smearing_sigma"))
+            {
+                for (const Input_Item* supplied : this->readvalue_items)
+                {
+                    if (supplied->label != "smearing_sigma") { continue; }
+                    const double requested = std::stod(supplied->str_values.front());
+                    const double tolerance = 1e-12 * std::max(1.0, std::abs(sigma));
+                    if (std::abs(requested - sigma) > tolerance)
+                    {
+                        const std::string requirement = input_product(
+                            "smearing_sigma", {"smearing_sigma_temp"}, {}, 3.166815e-6, 1.0);
+                        const std::string message = this->input_conflict(para, "smearing_sigma_temp", "", requirement, {"smearing_sigma"});
+                        throw std::invalid_argument(message);
+                    }
+                }
+                return;
+            }
+            para.input.smearing_sigma = sigma;
+        };
         // only to set smearing_sigma, so no need to write to output INPUT file
         // or bcast.
         this->add_item(item);
@@ -592,23 +579,8 @@ For spin-polarized calculations (nspin=2 or nspin=4) that are difficult to conve
         item.default_value = "0.8 for nspin=1, 0.4 for nspin=2 and nspin=4.";
         item.unit = "";
         read_sync_double(input.mixing_beta);
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            if (para.input.mixing_beta < 0.0)
-            {
-                if (para.input.nspin == 1)
-                {
-                    para.input.mixing_beta = 0.8;
-                }
-                else if (para.input.nspin == 2)
-                {
-                    para.input.mixing_beta = 0.4;
-                }
-                else if (para.input.nspin == 4) // I will add this
-                {
-                    para.input.mixing_beta = 0.4;
-                }
-            }
-        };
+        item.default_when("mixing_beta<0 and nspin==1", 0.8);
+        item.default_when("mixing_beta<0 and nspin in [2, 4]", 0.4);
         this->add_item(item);
     }
     {
@@ -627,22 +599,11 @@ If SCF convergence is difficult with spin polarization (nspin=2 or nspin=4), try
         item.default_value = "4*mixing_beta, but the maximum value is 1.6.";
         item.unit = "";
         read_sync_double(input.mixing_beta_mag);
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            if (para.input.mixing_beta_mag < 0.0)
-            {
-                if (para.input.nspin == 2 || para.input.nspin == 4)
-                {
-                    if (para.input.mixing_beta <= 0.4)
-                    {
-                        para.input.mixing_beta_mag = 4 * para.input.mixing_beta;
-                    }
-                    else
-                    {
-                        para.input.mixing_beta_mag = 1.6; // 1.6 can be discussed
-                    }
-                }
-            }
-        };
+        item.domain.default_from("mixing_beta_mag<0 and nspin in [2, 4]", "min(4 * mixing_beta, 1.6)",
+                                 [](const Parameter& para) {
+                                     const double value = std::min(4 * para.inp.mixing_beta, 1.6);
+                                     return InputValue(value);
+                                 });
         this->add_item(item);
     }
     {
@@ -656,30 +617,6 @@ For systems that are difficult to converge, one could try increasing the value o
         item.default_value = "8";
         item.unit = "";
         read_sync_int(input.mixing_ndim);
-        this->add_item(item);
-    }
-    {
-        Input_Item item("mixing_restart");
-        item.annotation = "threshold to restart mixing during SCF";
-        item.category = "Electronic structure";
-        item.type = "Real";
-        item.description = "If the density difference between input and output drho is smaller than mixing_restart, SCF will restart at next step which means SCF will restart by using output charge density from perivos iteration as input charge density directly, and start a new mixing. Notice that mixing_restart will only take effect once in one SCF.";
-        item.default_value = "0";
-        item.unit = "";
-        read_sync_double(input.mixing_restart);
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            if (para.input.sc_mag_switch == 1)
-            {// for DeltaSpin calculation, the mixing_restart should be same as sc_scf_thr
-                if(para.input.sc_scf_thr != 10.0)
-                {
-                    para.input.mixing_restart = para.input.sc_scf_thr;
-                }
-                else
-                {// no mixing_restart until oscillation happen in PW base
-                    para.input.mixing_restart = para.input.scf_thr / 10.0;
-                }
-            }
-        };
         this->add_item(item);
     }
     {
@@ -782,6 +719,7 @@ This setting takes effect only when the selected exchange-correlation functional
     }
     {
         Input_Item item("gamma_only");
+        item.add_choice_requirement("true", "basis_type==lcao", "nspin!=4");
         item.annotation = "Only for localized orbitals set and gamma point. If "
                           "set to 1, a fast algorithm is used";
         item.category = "Electronic structure";
@@ -790,35 +728,11 @@ This setting takes effect only when the selected exchange-correlation functional
 * 0: more than one k-point is used and the ABACUS is slower compared to the gamma only algorithm.
 * 1: ABACUS uses gamma only, the algorithm is faster and you don't need to specify the k-points file.
 
-Note: If gamma_only is set to 1, the KPT file will be overwritten. So make sure to turn off gamma_only for multi-k calculations.)";
+For a PW Gamma calculation, specify a Gamma-only mesh in KPT and use gamma_only=0.)";
         item.default_value = "0";
         item.unit = "";
         item.set_availability("basis_type==lcao");
         read_sync_bool(input.gamma_only);
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            if (para.input.basis_type == "pw" && para.input.gamma_only)
-            {
-                para.input.gamma_only = false;
-                GlobalV::ofs_warning << " WARNING : gamma_only has not been implemented for pw yet" << std::endl;
-                GlobalV::ofs_warning << "gamma_only is not supported in the pw model" << std::endl;
-                GlobalV::ofs_warning << " the INPUT parameter gamma_only has been reset to 0" << std::endl;
-                GlobalV::ofs_warning << " and a new KPT is generated with gamma point as the only k point"<< std::endl;
-                GlobalV::ofs_warning << " Auto generating k-points file: " << para.input.kpoint_file << std::endl;
-                std::ofstream ofs(para.input.kpoint_file.c_str());
-                ofs << "K_POINTS" << std::endl;
-                ofs << "0" << std::endl;
-                ofs << "Gamma" << std::endl;
-                ofs << "1 1 1 0 0 0" << std::endl;
-                ofs.close();
-            }
-            if (para.input.basis_type == "lcao" && para.input.gamma_only)
-            {
-                if (para.input.nspin == 4)
-                {
-                    ModuleBase::WARNING_QUIT("NOTICE", "nspin=4 (soc or noncollinear-spin) does not support gamma\n only calculation");
-                }
-            }
-        };
         this->add_item(item);
     }
     {
@@ -830,12 +744,6 @@ Note: If gamma_only is set to 1, the KPT file will be overwritten. So make sure 
         item.default_value = "100";
         item.unit = "";
         read_sync_int(input.scf_nmax);
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            if (para.input.calculation == "nscf")
-            {
-                para.input.scf_nmax = 1;
-            }
-        };
         this->add_item(item);
     }
     {
@@ -845,29 +753,42 @@ Note: If gamma_only is set to 1, the KPT file will be overwritten. So make sure 
         item.category = "Electronic structure";
         item.type = "Real";
         item.description = "It's the density threshold for electronic iteration. It represents the charge density error between two sequential densities from electronic iterations. Usually for local orbitals, usually 1e-6 may be accurate enough.";
-        item.default_value = "1.0e-9 (plane-wave basis), or 1.0e-7 (localized atomic orbital basis).";
+        item.default_value = "1.0e-9 (PW SCF), 1.0e-6 (PW NSCF), or 1.0e-7 (localized atomic orbital basis).";
         item.unit = "Ry if scf_thr_type=1, dimensionless if scf_thr_type=2";
         read_sync_double(input.scf_thr);
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            if (para.input.scf_thr == -1.0)
+        item.default_when("scf_thr==-1 and basis_type in [lcao, lcao_in_pw]", 1.0e-7);
+        item.default_when("scf_thr==-1 and basis_type==pw and calculation!=nscf", 1.0e-9);
+        item.default_when("scf_thr==-1 and basis_type==pw and calculation==nscf", 1.0e-6);
+        this->add_item(item);
+    }
+    {
+        Input_Item item("mixing_restart");
+        item.annotation = "threshold to restart mixing during SCF";
+        item.category = "Electronic structure";
+        item.type = "Real";
+        item.description = "If the density difference between input and output drho is smaller than mixing_restart, SCF will restart at next step which means SCF will restart by using output charge density from perivos iteration as input charge density directly, and start a new mixing. Notice that mixing_restart will only take effect once in one SCF.";
+        item.default_value = "0 normally; sc_scf_thr for DeltaSpin, or scf_thr/10 when sc_scf_thr=10";
+        item.unit = "";
+        read_sync_double(input.mixing_restart);
+        item.reset_value = [this](const Input_Item& item, Parameter& para) {
+            if (para.input.sc_mag_switch == 1)
             {
-                if (para.input.basis_type == "lcao" || para.input.basis_type == "lcao_in_pw")
+                double required_restart = para.input.sc_scf_thr;
+                if (para.input.sc_scf_thr == 10.0) { required_restart = para.input.scf_thr / 10.0; }
+                // Account for the rounding of the division, without treating
+                // a physically different threshold as the same request.
+                const double tolerance = 8 * std::numeric_limits<double>::epsilon() * std::abs(required_restart);
+                if (item.is_explicit() && std::abs(para.input.mixing_restart - required_restart) <= tolerance) { return; }
+                std::string when = "sc_mag_switch==true and sc_scf_thr!=10";
+                std::string requirement = input_product("mixing_restart", {"sc_scf_thr"}, {}, 1.0, 1.0);
+                if (para.input.sc_scf_thr == 10.0)
                 {
-                    para.input.scf_thr = 1.0e-7;
+                    when = "sc_mag_switch==true and sc_scf_thr==10";
+                    requirement = input_product("mixing_restart", {"scf_thr"}, {}, 1.0, 10.0);
                 }
-                else if (para.input.basis_type == "pw" && para.input.calculation != "nscf")
-                {
-                    para.input.scf_thr = 1.0e-9;
-                }
-                else if (para.input.basis_type == "pw" && para.input.calculation == "nscf")
-                {
-                    para.input.scf_thr = 1.0e-6;
-                    // In NSCF calculation, the diagonalization threshold is set
-                    // to 0.1*scf/nelec. In other words, the scf_thr is used to
-                    // control diagonalization convergence threthod in NSCF. In
-                    // this case, the default 1.0e-9 is too strict. renxi
-                    // 20230908
-                }
+                const std::string threshold = para.input.sc_scf_thr == 10.0 ? "scf_thr" : "sc_scf_thr";
+                this->reset_or_require(para, "mixing_restart", para.input.mixing_restart, required_restart,
+                    when, requirement, {threshold});
             }
         };
         this->add_item(item);
@@ -896,19 +817,8 @@ Note: If gamma_only is set to 1, the KPT file will be overwritten. So make sure 
         item.default_value = "1 (plane-wave basis), or 2 (localized atomic orbital basis).";
         item.unit = "";
         read_sync_int(input.scf_thr_type);
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            if (para.input.scf_thr_type == -1)
-            {
-                if (para.input.basis_type == "lcao" || para.input.basis_type == "lcao_in_pw")
-                {
-                    para.input.scf_thr_type = 2;
-                }
-                else if (para.input.basis_type == "pw")
-                {
-                    para.input.scf_thr_type = 1;
-                }
-            }
-        };
+        item.default_when("scf_thr_type==-1 and basis_type in [lcao, lcao_in_pw]", 2);
+        item.default_when("scf_thr_type==-1 and basis_type==pw", 1);
         this->add_item(item);
     }
     {
@@ -939,6 +849,7 @@ Note: If gamma_only is set to 1, the KPT file will be overwritten. So make sure 
     }
     {
         Input_Item item("scf_os_ndim");
+        item.domain.set_rule("value>0");
         item.annotation = "number of old iterations used for oscillation detection";
         item.category = "Electronic structure";
         item.type = "Integer";
@@ -946,12 +857,8 @@ Note: If gamma_only is set to 1, the KPT file will be overwritten. So make sure 
         item.default_value = "mixing_ndim";
         item.unit = "";
         read_sync_int(input.scf_os_ndim);
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            if (para.input.scf_os_ndim <= 0) // default value
-            {
-                para.input.scf_os_ndim = para.input.mixing_ndim;
-            }
-        };
+        item.domain.default_from("scf_os_ndim<=0", "mixing_ndim",
+                                 [](const Parameter& para) { return InputValue(para.inp.mixing_ndim); });
         this->add_item(item);
     }
     {
@@ -1046,15 +953,7 @@ Use case: When experimental or high-level theoretical results suggest that the S
         item.default_value = "0.01";
         item.unit = "";
         read_sync_double(input.pw_diag_thr);
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            if (para.input.calculation == "get_s" && para.input.basis_type == "pw")
-            {
-                if (para.input.pw_diag_thr > 1.0e-3)
-                {
-                    para.input.pw_diag_thr = 1.0e-5;
-                }
-            }
-        };
+        item.default_when("calculation==get_s and basis_type==pw and pw_diag_thr>0.001", 1.0e-5);
         this->add_item(item);
     }
     {
@@ -1156,19 +1055,16 @@ Use case: When experimental or high-level theoretical results suggest that the S
     }
     {
         Input_Item item("lcao_ecut");
+        item.domain.set_rule("value>0");
+        item.domain.set_active_when("basis_type==lcao");
         item.annotation = "energy cutoff for LCAO";
         item.category = "Numerical atomic orbitals related variables";
         item.type = "Real";
         item.description = "Energy cutoff (in Ry) for two-center integrals in LCAO. The two-center integration table are obtained via a k space integral whose upper limit is about sqrt(lcao_ecut).";
         item.default_value = "ecutwfc";
         item.unit = "";
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            if (para.input.lcao_ecut == 0 && para.input.basis_type == "lcao")
-            {
-                para.input.lcao_ecut = para.input.ecutwfc;
-                ModuleBase::GlobalFunc::AUTO_SET("lcao_ecut", para.input.ecutwfc);
-            }
-        };
+        item.domain.default_from("lcao_ecut==0 and basis_type==lcao", "ecutwfc",
+                                 [](const Parameter& para) { return InputValue(para.inp.ecutwfc); });
         read_sync_double(input.lcao_ecut);
         this->add_item(item);
     }
@@ -1226,15 +1122,6 @@ Use case: When experimental or high-level theoretical results suggest that the S
         item.default_value = "0";
         item.unit = "";
         read_sync_int(input.bx);
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            if (para.input.basis_type == "pw" || para.input.basis_type == "lcao_in_pw"
-                || para.input.calculation == "get_wf")
-            {
-                para.input.bx = 1;
-                para.input.by = 1;
-                para.input.bz = 1;
-            }
-        };
         this->add_item(item);
     }
     {

@@ -145,9 +145,39 @@ void ReadInput::item_system()
     }
     {
         Input_Item item("calculation");
+        item.domain.require_when("calculation==md", "symmetry in [0, -1]", {{"symmetry", InputValue("0")}});
+        item.add_choice_requirement("md", "md_restart==true or md_tfirst<0", "init_vel==true");
+        item.domain.require_when("calculation in [get_wf, get_pchg]", "init_wfc==file");
+        item.add_choice_requirement("nscf", "scf_nmax==1");
+        item.domain.require_when("calculation in [nscf, get_s]", "init_chg in [file, dm, dm_no_renormalize, hr]",
+                                 {{"init_chg", InputValue("file")}});
+        item.domain.require_when("calculation in [get_wf, get_pchg]", "init_chg==atomic and out_proj_band==false");
+        item.domain.require_when("calculation in [scf, nscf, get_s, get_pchg, get_wf, test_memory, test_neighbour, gen_bessel]", "relax_nmax in [0, 1]",
+                                 {{"relax_nmax", InputValue(1)}});
         item.domain.set_choices({"scf", "relax", "md", "cell-relax", "nscf", "get_s", "get_wf", "get_pchg", "gen_bessel", "gen_opt_abfs", "test_memory", "test_neighbour"});
         item.domain.add_requirement("calculation in [get_pchg, get_wf]", "basis_type!=pw");
         item.domain.add_requirement("calculation==gen_bessel", "basis_type==pw");
+        item.add_choice_requirement("md", "cal_force==true");
+        for (const std::string& choice : {"relax", "cell-relax"})
+        {
+            item.add_choice_requirement(choice, "cal_force==true");
+        }
+        item.add_choice_requirement("cell-relax", "cal_stress==true");
+        item.add_choice_requirement("md", "esolver_type in [lj, dp] or md_type in [msst, npt]",
+                                    "cal_stress==true");
+        for (const std::string& choice : {"get_wf", "get_pchg", "get_s"})
+        {
+            item.add_choice_requirement(choice, "cal_force==false");
+        }
+        for (const std::string& choice : {"get_wf", "get_pchg"})
+        {
+            item.add_choice_requirement(choice, "out_chg[0]==1");
+            item.add_choice_requirement(choice, "out_pot[0]==0");
+            item.add_choice_requirement(choice, "out_dmk[0]==0");
+            item.add_choice_requirement(choice, "out_dmr[0]==0");
+            item.add_choice_requirement(choice, "out_band[0]==0");
+            item.add_choice_requirement(choice, "out_dos[0] in [0, 2]");
+        }
         item.annotation = "scf; relax; md; cell-relax; nscf; get_s; get_wf; get_pchg; gen_bessel; gen_opt_abfs; test_memory; test_neighbour";
         item.category = "System variables";
         item.type = "String";
@@ -235,6 +265,8 @@ Socket mode always computes energy. Force and stress extraction follows cal_forc
     }
     {
         Input_Item item("esolver_type");
+        item.add_choice_requirement("tddft", "symmetry==-1");
+        item.add_choice_requirement("tddft", "exx_separate_loop==false");
         item.annotation = "the energy solver: ksdft, sdft, ofdft, tdofdft, tddft, lj, dp, ks-lr, lr, dfpt";
         item.category = "System variables";
         item.type = "String";
@@ -339,50 +371,18 @@ Socket mode always computes energy. Force and stress extraction follows cal_forc
 [NOTE] When symmetry is enabled (value 1), k-points are reduced to the irreducible Brillouin zone (IBZ). For explicit k-point lists with custom weights (see KPT file), the custom weights are preserved during symmetry reduction. For Monkhorst-Pack grids, uniform weights are used.)";
         item.default_value = "1 normally; 0 or -1 depending on the calculation and enabled features.";
         read_sync_string(input.symmetry);
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            if (para.input.symmetry == "default")
-            {
-                if (para.input.lspinorb == 1)
-                {
-                    para.input.symmetry = "-1";
-                }
-                else if (para.input.gamma_only || para.input.calculation == "nscf" || para.input.calculation == "get_s"
-                    || para.input.calculation == "get_pchg" || para.input.calculation == "get_wf")
-                {
-                    para.input.symmetry = "0"; // if md or exx, symmetry will be
-                                               // force-set to 0 or -1 later
-                }
-                else
-                {
-                    para.input.symmetry = "1";
-                }
-            }
-            if (para.input.calculation == "md")
-            {
-                para.input.symmetry = "0";
-            }
-            if (para.input.efield_flag)
-            {
-                para.input.symmetry = "0";
-            }
-            if (para.input.esolver_type == "tddft")
-            {
-                para.input.symmetry = "-1";
-            }
-            if (para.input.qo_switch)
-            {
-                para.input.symmetry = "-1"; // disable kpoint reduce
-            }
-            if (para.input.berry_phase)
-            {
-                para.input.symmetry = "-1"; // disable kpoint reduce
-            }
+        item.default_when("symmetry==default and lspinorb==true", "-1");
+        item.default_when("symmetry==default and (gamma_only==true or calculation in [nscf, get_s, get_pchg, get_wf])", "0");
+        item.default_when("symmetry==default", "1");
+        item.reset_value = [this](const Input_Item& item, Parameter& para) {
             // Per-atom SCCS cavity widths can differ between equivalent atoms,
             // which the symmetry analysis does not see.
             const bool sccs_full = para.input.imp_sol == 2 && para.input.sccs_solvent_mode == "full";
             if (sccs_full && para.input.sccs_corespread.size() > 1 && para.input.symmetry == "1")
             {
-                para.input.symmetry = "0";
+                const std::string requirement = "count(sccs_corespread) <= 1 or symmetry in [0, -1]";
+                this->reset_or_require(para, "symmetry", para.input.symmetry, "0",
+                    "imp_sol==2 and sccs_solvent_mode==full", requirement, {"sccs_corespread"});
             }
         };
         this->add_item(item);
@@ -426,26 +426,6 @@ Socket mode always computes energy. Force and stress extraction follows cal_forc
         item.description = R"(If set to True, calculate the force at the end of the electronic iteration.
 In socket_driver mode, this flag controls whether the returned frame advertises forces; it is not forced on by the socket protocol.)";
         item.default_value = "False";
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            std::vector<std::string> use_force = {"cell-relax", "relax", "md"};
-            std::vector<std::string> not_use_force = {"get_wf", "get_pchg", "get_s"};
-            if (std::find(use_force.begin(), use_force.end(), para.input.calculation) != use_force.end())
-            {
-                if (!para.input.cal_force)
-                {
-                    ModuleBase::GlobalFunc::AUTO_SET("cal_force", "true");
-                }
-                para.input.cal_force = true;
-            }
-            else if (std::find(not_use_force.begin(), not_use_force.end(), para.input.calculation) != not_use_force.end())
-            {
-                if (para.input.cal_force)
-                {
-                    ModuleBase::GlobalFunc::AUTO_SET("cal_force", "false");
-                }
-                para.input.cal_force = false;
-            }
-        };
         read_sync_bool(input.cal_force);
         this->add_item(item);
     }
@@ -463,7 +443,7 @@ In socket_driver mode, this flag controls whether the returned frame advertises 
         item.default_value = "1";
         item.unit = "";
         read_sync_int(input.kpar);
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
+        item.reset_value = [this](const Input_Item& item, Parameter& para) {
 #ifdef __LCAO
             if (para.inp.basis_type == "lcao")
             {
@@ -478,7 +458,11 @@ In socket_driver mode, this flag controls whether the returned frame advertises 
             {
                 if (GlobalV::NPROC != para.input.kpar * para.input.bndpar)
                 {
-                    para.input.kpar = GlobalV::NPROC / para.input.bndpar;
+                    const int total_processes = GlobalV::NPROC;
+                    const int required_kpar = total_processes / para.input.bndpar;
+                    const std::string requirement = input_product("kpar", {}, {"bndpar"}, total_processes, 1.0);
+                    this->reset_or_require(para, "kpar", para.input.kpar, required_kpar,
+                        "device==gpu and basis_type==pw and bndpar>0", requirement, {});
                     ModuleBase::WARNING("ReadInput",
                         "kpar is not compatible with the number of processors, auto set kpar value.");
                 }
@@ -552,7 +536,7 @@ In socket_driver mode, this flag controls whether the returned frame advertises 
 * With BPCG, distribute contiguous ranges of global Kohn-Sham bands among the band groups. nbands does not need to be divisible by bndpar, but bndpar cannot exceed a positive nbands. Groups with lower indices receive one additional band when necessary.
 * In SDFT, distribute stochastic orbitals among the band groups. When the deterministic Kohn-Sham eigensolver is not BPCG, band group 0 calculates the deterministic orbitals and broadcasts them to the other groups.
 * bndpar must be positive and no greater than the number of MPI processes. When bndpar is greater than 1, kpar * bndpar must divide the number of MPI processes exactly.
-[NOTE] For PW calculations on GPU, if the input kpar * bndpar differs from the number of MPI processes, ABACUS automatically sets the effective kpar to NPROC / bndpar.)";
+[NOTE] For PW calculations on GPU, kpar * bndpar = NPROC, where NPROC is the number of MPI processes.)";
         item.default_value = "1";
         item.unit = "";
         item.set_availability("(basis_type==pw and esolver_type==sdft) or "
@@ -709,37 +693,22 @@ For `basis_type=lcao`, the file options are:
 
 The selected format is required; ABACUS does not automatically detect or fall back to the other format. The files must use a compatible NAO basis, match the current k-point and spin setup, and contain enough bands. File initialization matches independent files without geometry-step indices. Files accumulated with `out_app_flag` or files under `WFC/` with a `g*` geometry-step index are not supported.
 
-For `basis_type=lcao_in_pw`, `init_wfc` is automatically set to `nao`.
+For `basis_type=lcao_in_pw`, `init_wfc` must be `nao`.
 
-[NOTE] For `calculation=get_wf` or `calculation=get_pchg`, non-file initialization choices are automatically changed to the file option appropriate for the selected basis. An explicitly selected file format is preserved. If `basis_type=lcao_in_pw` is also used, the final value is `nao`.)";
+[NOTE] For `calculation=get_wf` or `calculation=get_pchg`, file initialization is required.)";
         item.default_value = "atomic";
         item.unit = "";
         item.read_value = [](const Input_Item& item, Parameter& para) {
             parse_init_wfc(item.str_values, para.input);
         };
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            if ((para.input.calculation == "get_pchg" || para.input.calculation == "get_wf")
-                && para.input.init_wfc != "file")
-            {
-                para.input.init_wfc = "file";
-                para.input.init_wfc_file_format.clear();
-            }
-            if (para.input.basis_type == "lcao_in_pw")
-            {
-                if (para.input.init_wfc != "nao")
-                {
-                    para.input.init_wfc = "nao";
-                    GlobalV::ofs_warning << "init_wfc is set to nao when "
-                                            "basis_type is lcao_in_pw"
-                                         << std::endl;
-                }
-                para.input.init_wfc_file_format.clear();
-            }
-            else if (para.input.init_wfc == "file" && para.input.init_wfc_file_format.empty())
+        item.reset_value = [](const Input_Item&, Parameter& para) {
+            if (para.input.init_wfc != "file") { para.input.init_wfc_file_format.clear(); }
+            else if (para.input.init_wfc_file_format.empty())
             {
                 para.input.init_wfc_file_format = para.input.basis_type == "lcao" ? "txt" : "binary";
             }
         };
+        sync_string(input.init_wfc);
         item.get_final_value = [](Input_Item& item, const Parameter& para) {
             item.final_value << para.input.init_wfc;
             if (para.input.init_wfc == "file")
@@ -747,7 +716,6 @@ For `basis_type=lcao_in_pw`, `init_wfc` is automatically set to `nao`.
                 item.final_value << " " << para.input.init_wfc_file_format;
             }
         };
-        add_string_bcast(input.init_wfc);
         add_string_bcast(input.init_wfc_file_format);
         item.check_value = [](const Input_Item& item, const Parameter& para) {
             const std::vector<std::string> valid_methods
@@ -786,24 +754,6 @@ For `basis_type=lcao_in_pw`, `init_wfc` is automatically set to `nao`.
 * auto: Abacus first attempts to read the density from a file; if not found, it defaults to using atomic density.)";
         item.default_value = "atomic";
         read_sync_string(input.init_chg);
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            if (para.input.calculation == "get_pchg" || para.input.calculation == "get_wf")
-            {
-                para.input.init_chg = "atomic";
-            }
-            if (para.input.calculation == "nscf" || para.input.calculation == "get_s")
-            {
-                // dm and hr are valid options for nscf calculation (e.g., band structure, wannier90)
-                if (para.input.init_chg != "file" && 
-                    para.input.init_chg != "dm" && 
-                    para.input.init_chg != "dm_no_renormalize" &&
-                    para.input.init_chg != "hr")
-                {
-                    ModuleBase::GlobalFunc::AUTO_SET("init_chg", para.input.init_chg);
-                    para.input.init_chg = "file";
-                }
-            }
-        };
         item.check_value = [](const Input_Item& item, const Parameter& para) {
             const std::vector<std::string> init_chgs = {"atomic", "file", "wfc", "auto", "dm", "dm_no_renormalize", "hr"};
             if (std::find(init_chgs.begin(), init_chgs.end(), para.input.init_chg) == init_chgs.end())
@@ -822,15 +772,6 @@ For `basis_type=lcao_in_pw`, `init_wfc` is automatically set to `nao`.
         item.description = R"(* True: read the atom velocity (atomic unit : 1 a.u. = 21.877 Angstrom/fs) from the atom file (STRU) and determine the initial temperature md_tfirst. If md_tfirst is unset or less than zero, init_vel is autoset to be true.
 * False: assign value to atom velocity using Gaussian distributed random numbers.)";
         item.default_value = "False";
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            if (para.input.calculation == "md")
-            {
-                if (para.input.mdp.md_tfirst < 0 || para.input.mdp.md_restart)
-                {
-                    para.input.init_vel = true;
-                }
-            }
-        };
         read_sync_bool(input.init_vel);
         this->add_item(item);
     }
@@ -861,20 +802,6 @@ Legal values are 0 and 1. For calculation=scf or relax, mem_saver must be 0; set
         item.description = R"(If set to True, calculate the stress at the end of the electronic iteration.
 In socket_driver mode, this flag independently controls whether the returned frame advertises stress/virial.)";
         item.default_value = "False";
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            if (para.input.calculation == "md")
-            {
-                if (para.input.esolver_type == "lj" || para.input.esolver_type == "dp"
-                    || para.input.mdp.md_type == "msst" || para.input.mdp.md_type == "npt")
-                {
-                    para.input.cal_stress = true;
-                }
-            }
-            else if (para.input.calculation == "cell-relax")
-            {
-                para.input.cal_stress = true;
-            }
-        };
         read_sync_bool(input.cal_stress);
         this->add_item(item);
     }
@@ -1143,19 +1070,15 @@ PW RT-TDDFT does not support DFT+U or spin constraints at any precision.)";
     }
     {
         Input_Item item("cell_factor");
+        item.domain.set_rule("value>0");
         item.annotation = "used in the construction of the pseudopotential tables";
         item.category = "System variables";
         item.type = "Real";
         item.description = "Used in the construction of the pseudopotential tables. "
-                          "For cell-relax calculations, this is automatically set to 2.0.";
+                          "For cell-relax calculations, the default is 2.0.";
         item.default_value = "1.2";
         read_sync_double(input.cell_factor);
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            if (para.input.calculation == "cell-relax" && para.input.cell_factor < 2.0)
-            {
-                para.input.cell_factor = 2.0; // follows QE
-            }
-        };
+        item.default_when("calculation==cell-relax and cell_factor<2", 2.0);
         this->add_item(item);
     }
     {
@@ -1199,7 +1122,7 @@ molecular dynamics can explicitly set second-order if the external driver
 updates structures smoothly enough for second-order extrapolation.)";
         item.default_value = "default";
         read_sync_string(input.chg_extrap);
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
+        item.reset_value = [this](const Input_Item& item, Parameter& para) {
             if (para.input.chg_extrap == "default" && para.input.calculation == "md")
             {
                 para.input.chg_extrap = "second-order";
@@ -1215,7 +1138,12 @@ updates structures smoothly enough for second-order extrapolation.)";
             }
             if (para.input.calculation == "get_wf" || para.input.calculation == "get_pchg")
             {
-                para.input.chg_extrap = "atomic";
+                if (item.is_explicit() && item.str_values.front() != "default")
+                {
+                    this->reset_or_require(para, "chg_extrap", para.input.chg_extrap, "atomic",
+                        "calculation in [get_wf, get_pchg]");
+                }
+                else { para.input.chg_extrap = "atomic"; }
             }
         };
         this->add_item(item);
@@ -1234,23 +1162,13 @@ updates structures smoothly enough for second-order extrapolation.)";
         item.default_value = "50 for PW basis, 100 for LCAO basis";
         item.unit = "Ry";
         read_sync_double(input.ecutwfc);
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            if (para.input.ecutwfc == 0)
-            { // 0 means no input value
-                if (para.input.ecutrho > 0)
-                {
-                    para.input.ecutwfc = para.input.ecutrho / 4.0;
-                }
-                else if (para.input.basis_type == "lcao")
-                {
-                    para.input.ecutwfc = 100;
-                }
-                else
-                {
-                    para.input.ecutwfc = 50;
-                }
-            }
-        };
+        item.domain.default_from("ecutwfc==0 and ecutrho>0", "ecutrho / 4",
+                                 [](const Parameter& para) {
+                                     const double value = para.inp.ecutrho / 4.0;
+                                     return InputValue(value);
+                                 });
+        item.default_when("ecutwfc==0 and basis_type==lcao", 100.0);
+        item.default_when("ecutwfc==0", 50.0);
         this->add_item(item);
     }
     {
@@ -1265,12 +1183,13 @@ updates structures smoothly enough for second-order extrapolation.)";
         item.default_value = "4*ecutwfc";
         item.unit = "Ry";
         read_sync_double(input.ecutrho);
+        item.domain.default_from("ecutrho<=0", "4 * ecutwfc",
+                                 [](const Parameter& para) {
+                                     const double value = 4.0 * para.inp.ecutwfc;
+                                     return InputValue(value);
+                                 });
         item.reset_value = [](const Input_Item& item, Parameter& para) {
             Input_para& input = para.input;
-            if (input.ecutrho <= 0.0)
-            {
-                input.ecutrho = 4.0 * input.ecutwfc;
-            }
             if (input.nx * input.ny * input.nz == 0 && input.ecutrho / input.ecutwfc > 4 + 1e-8)
             {
                 para.sys.double_grid = true;
@@ -1552,13 +1471,6 @@ updates structures smoothly enough for second-order extrapolation.)";
         item.description = "The name of the k-point file that includes the k-point information of Brillouin zone.";
         item.default_value = "KPT";
         read_sync_string(input.kpoint_file);
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            if (para.input.stru_file == "")
-            {
-                GlobalV::ofs_warning << "kpoint_file is set to KPT when stru_file is not set" << std::endl;
-                para.input.stru_file = "KPT";
-            }
-        };
         this->add_item(item);
     }
     {

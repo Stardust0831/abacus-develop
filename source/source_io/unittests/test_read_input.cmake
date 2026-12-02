@@ -3,6 +3,8 @@ set(input_file "${CASE_DIR}/INPUT")
 set(contents "INPUT_PARAMETERS\nbasis_type pw\nntype 1\n")
 set(expected_exit 1)
 set(expected_manual "input-main.html")
+set(expected_details)
+set(reader_flags)
 
 if(INPUT_CASE STREQUAL "missing_file")
   file(REMOVE "${input_file}")
@@ -23,39 +25,89 @@ elseif(INPUT_CASE STREQUAL "duplicate_string_eof")
   string(APPEND contents "basis_type")
   set(expected "The parameter basis_type has been read twice")
   set(expected_manual "input-main.html#basis-type")
+elseif(INPUT_CASE STREQUAL "missing_vector_value")
+  string(APPEND contents "bse_spin_types")
+  set(expected "The following is required:\n  count(bse_spin_types) >= 1")
+  set(expected_manual "input-main.html#bse-spin-types")
+  set(expected_details "bse_spin_types = <empty> (explicitly set in INPUT)")
 elseif(INPUT_CASE STREQUAL "invalid_value")
   string(APPEND contents "nspin 2abc\n")
   set(expected "Expected one Integer from {1, 2, 4}")
   set(expected_manual "input-main.html#nspin")
 elseif(INPUT_CASE STREQUAL "invalid_dependency")
   string(APPEND contents "nspin 2\nnoncolin true\n")
-  set(expected "Requires nspin==4")
+  set(expected "nspin = 4")
   set(expected_manual "input-main.html#nspin")
+elseif(INPUT_CASE STREQUAL "explicit_force_conflict")
+  string(APPEND contents "calculation md\nmd_tfirst 300\ncal_force false\n")
+  set(expected "INPUT requirement not satisfied for 'calculation'")
+  set(expected_manual "input-main.html#calculation")
+  set(expected_details
+      "calculation = md (explicitly set in INPUT)"
+      "cal_force = false (explicitly set in INPUT)"
+      "When calculation = md, the following is required:\n  cal_force = true"
+      "Current settings:")
+elseif(INPUT_CASE STREQUAL "explicit_cross_parameter_conflict")
+  string(APPEND contents "bse_mem_save true\nbse_ri_hartree false\n")
+  set(expected "INPUT requirement not satisfied for 'bse_mem_save'")
+  set(expected_manual "input-main.html#bse-mem-save")
+  set(expected_details
+      "bse_mem_save = true (explicitly set in INPUT)"
+      "bse_ri_hartree = false (explicitly set in INPUT)"
+      "When bse_mem_save = true, the following is required:\n  bse_ri_hartree = true"
+      "Current settings:")
+elseif(INPUT_CASE STREQUAL "explicit_unit_conflict")
+  string(APPEND contents "smearing_sigma_temp 1000\nsmearing_sigma 0.1\n")
+  set(expected
+      "The following is required:\n  smearing_sigma = 3.166815e-06 * smearing_sigma_temp"
+  )
+  set(expected_manual "input-main.html#smearing-sigma-temp")
+  set(expected_details
+      "smearing_sigma = 0.1 (explicitly set in INPUT)"
+      "smearing_sigma_temp = 1000 (explicitly set in INPUT)"
+      "Current settings:")
+elseif(INPUT_CASE STREQUAL "explicit_inferred_ntype_conflict")
+  file(WRITE "${CASE_DIR}/STRU"
+       "ATOMIC_SPECIES\nSi 28 Si.upf\nO 16 O.upf\nLATTICE_CONSTANT\n1.0\n")
+  set(contents "INPUT_PARAMETERS\nstru_file ${CASE_DIR}/STRU\norbital_corr 2\n")
+  set(reader_flags --infer-ntype)
+  set(expected "The following is required:\n  count(orbital_corr) = ntype")
+  set(expected_manual "input-main.html#orbital-corr")
+  set(expected_details
+      "ntype = 2 (resolved)" "orbital_corr = 2 (explicitly set in INPUT)"
+      "Current settings:")
 elseif(INPUT_CASE STREQUAL "unsupported_libxc_cuda")
   string(APPEND contents "device gpu\ndevice_xc gpu\n")
-  set(expected "device_xc gpu requires ABACUS built with -DENABLE_LIBXC_CUDA=ON.")
+  set(expected
+      "device_xc gpu requires ABACUS built with -DENABLE_LIBXC_CUDA=ON.")
   set(expected_manual "input-main.html#device-xc")
 elseif(INPUT_CASE STREQUAL "out_dmk_zero_precision")
   string(APPEND contents "out_dmk 1 0\n")
-  set(expected "Invalid INPUT parameter 'out_dmk': precision must be a positive integer.")
+  set(expected
+      "Invalid INPUT parameter 'out_dmk': precision must be a positive integer."
+  )
   set(expected_manual "")
 elseif(INPUT_CASE STREQUAL "out_hsk_zero_precision")
   string(APPEND contents "out_hsk 1 0\n")
-  set(expected "Invalid INPUT parameter 'out_hsk': precision must be a positive integer.")
+  set(expected
+      "Invalid INPUT parameter 'out_hsk': precision must be a positive integer."
+  )
   set(expected_manual "")
 elseif(INPUT_CASE STREQUAL "out_mat_tk_zero_precision")
   string(APPEND contents "out_mat_tk 1 0\n")
-  set(expected "Invalid INPUT parameter 'out_mat_tk': precision must be a positive integer.")
+  set(expected
+      "Invalid INPUT parameter 'out_mat_tk': precision must be a positive integer."
+  )
   set(expected_manual "")
 elseif(INPUT_CASE STREQUAL "out_mat_p_invalid_boolean")
   string(APPEND contents "out_mat_p maybe\n")
-  set(expected "Invalid INPUT parameter 'out_mat_p': supplied 'maybe'")
+  set(expected "out_mat_p = maybe (explicitly set in INPUT)")
 elseif(INPUT_CASE STREQUAL "out_mat_p_invalid_precision")
   string(APPEND contents "out_mat_p 1 8junk\n")
-  set(expected "Invalid INPUT parameter 'out_mat_p': supplied '1 8junk'")
+  set(expected "out_mat_p = 1 8junk (explicitly set in INPUT)")
 elseif(INPUT_CASE STREQUAL "out_mat_p_extra_token")
   string(APPEND contents "out_mat_p 1 8 9\n")
-  set(expected "Invalid INPUT parameter 'out_mat_p': supplied '1 8 9'")
+  set(expected "out_mat_p = 1 8 9 (explicitly set in INPUT)")
 elseif(INPUT_CASE STREQUAL "valid")
   string(APPEND contents "nspin 2\n")
   set(expected_exit 0)
@@ -72,10 +124,12 @@ elseif(INPUT_CASE MATCHES "^dftu_alpha_")
     message(FATAL_ERROR "Unknown invalid alpha test case: ${INPUT_CASE}")
   endif()
   string(APPEND contents "dftu_dc mixed\ndftu_alpha ${alpha}\n")
-  set(expected "Invalid INPUT parameter 'dftu_alpha'")
+  set(expected "INPUT requirement not satisfied for 'dftu_alpha'")
   set(expected_manual "input-main.html#dftu-alpha")
 elseif(INPUT_CASE MATCHES "^dftu_")
-  set(contents "INPUT_PARAMETERS\nsuffix dftu_dc_bcast\nntype 1\nbasis_type lcao\nks_solver genelpa\ndft_functional PBE\nsymmetry 0\ndft_plus_u 1\norbital_corr 2\nhubbard_u 2\nnspin 2\necutwfc 100\n")
+  set(contents
+      "INPUT_PARAMETERS\nsuffix dftu_dc_bcast\nntype 1\nbasis_type lcao\nks_solver genelpa\ndft_functional PBE\nsymmetry 0\ndft_plus_u 1\norbital_corr 2\nhubbard_u 2\nnspin 2\necutwfc 100\n"
+  )
   if(INPUT_CASE STREQUAL "dftu_default")
     set(expected_dc "fll 1")
   elseif(INPUT_CASE STREQUAL "dftu_fll")
@@ -107,7 +161,7 @@ endif()
 
 execute_process(
   COMMAND "${MPIEXEC_EXECUTABLE}" ${MPIEXEC_NUMPROC_FLAG} 4 ${MPIEXEC_PREFLAGS}
-          "${READER}" ${MPIEXEC_POSTFLAGS} "${input_file}"
+          "${READER}" ${MPIEXEC_POSTFLAGS} "${input_file}" ${reader_flags}
   WORKING_DIRECTORY "${CASE_DIR}"
   RESULT_VARIABLE result
   OUTPUT_VARIABLE output
@@ -128,7 +182,7 @@ if(NOT exit_count EQUAL 4)
 endif()
 if(expected_exit EQUAL 1)
   foreach(diagnostic IN ITEMS "${input_file}" "${expected}"
-                              "${expected_manual}")
+                              "${expected_manual}" ${expected_details})
     string(FIND "${output}" "${diagnostic}" found)
     if(found EQUAL -1)
       message(FATAL_ERROR "Missing diagnostic '${diagnostic}':\n${output}")
@@ -136,9 +190,12 @@ if(expected_exit EQUAL 1)
   endforeach()
 endif()
 if(DEFINED expected_dc)
-  string(REGEX MATCHALL "DFTU DC received: ${expected_dc}[\r\n]" received "${output}")
+  string(REGEX MATCHALL "DFTU DC received: ${expected_dc}[\r\n]" received
+               "${output}")
   list(LENGTH received received_count)
   if(NOT received_count EQUAL 4)
-    message(FATAL_ERROR "Only ${received_count} of 4 ranks received ${expected_dc}:\n${output}")
+    message(
+      FATAL_ERROR
+        "Only ${received_count} of 4 ranks received ${expected_dc}:\n${output}")
   endif()
 endif()

@@ -3,6 +3,10 @@
 #include "read_input.h"
 #include "read_input_tool.h"
 
+#include <cmath>
+#include <iomanip>
+#include <limits>
+
 namespace ModuleIO
 {
 
@@ -45,31 +49,15 @@ void ReadInput::item_relax()
     }
     {
         Input_Item item("relax_nmax");
+        item.domain.set_rule("value>=0");
+        item.domain.set_active_when("calculation!=md");
         item.annotation = "number of ion iteration steps";
         item.category = "Geometry relaxation";
         item.type = "Integer";
         item.description = "The maximal number of ionic iteration steps. If set to 0, the code performs a quick \"dry run\", stopping just after initialization. This is useful to check for input correctness and to have the summary printed.";
         item.default_value = "1 for SCF, 50 for relax and cell-relax calcualtions";
         item.unit = "";
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            const std::string& calculation = para.input.calculation;
-            const std::vector<std::string> singlelist
-                = {"scf", "nscf", "get_s", "get_pchg", "get_wf", "test_memory", "test_neighbour", "gen_bessel"};
-            if (std::find(singlelist.begin(), singlelist.end(), calculation) != singlelist.end())
-            {
-                if (para.input.relax_nmax != 0)
-                {
-                    para.input.relax_nmax = 1;
-                }
-            }
-            else if (calculation == "relax" || calculation == "cell-relax")
-            {
-                if (para.input.relax_nmax < 0)
-                {
-                    para.input.relax_nmax = 50;
-                }
-            }
-        };
+        item.default_when("calculation in [relax, cell-relax] and relax_nmax<0", 50);
         read_sync_int(input.relax_nmax);
         this->add_item(item);
     }
@@ -94,26 +82,34 @@ void ReadInput::item_relax()
         item.description = "Threshold of the force convergence. The threshold is compared with the largest force among all of the atoms. The recommended value for using atomic orbitals is 0.04 eV/Angstrom (0.0016 Ry/Bohr). The parameter is equivalent to force_thr_ev except for the unit, you can choose either you like.";
         item.default_value = "0.001";
         item.unit = "Ry/Bohr (25.7112 eV/Angstrom)";
-        // read_sync_double(input.force_thr);
         item.read_value = [](const Input_Item& item, Parameter& para) { para.input.force_thr = doublevalue; };
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            if (para.input.force_thr == -1 && para.input.force_thr_ev == -1)
+        item.reset_value = [this](const Input_Item& item, Parameter& para) {
+            const bool force_set = this->is_explicit("force_thr");
+            const bool ev_set = this->is_explicit("force_thr_ev");
+            if (force_set && ev_set)
             {
-                para.input.force_thr = 1.0e-3; // default value
-                para.input.force_thr_ev = para.input.force_thr * 13.6058 / 0.529177;
+                const double expected_ev = para.input.force_thr * 13.6058 / 0.529177;
+                const double tolerance = 1e-12 * std::max(1.0, std::abs(expected_ev));
+                if (std::abs(para.input.force_thr_ev - expected_ev) > tolerance)
+                {
+                    const std::string requirement = input_product("force_thr_ev", {"force_thr"}, {}, 13.6058, 0.529177);
+                    const std::string message = this->input_conflict(para, "force_thr", "", requirement, {"force_thr_ev"});
+                    throw std::invalid_argument(message);
+                }
+                return;
             }
-            else if (para.input.force_thr == -1 && para.input.force_thr_ev != -1)
+            if (!force_set && para.input.force_thr == -1)
             {
-                para.input.force_thr = para.input.force_thr_ev / 13.6058 * 0.529177;
+                if (para.input.force_thr_ev == -1) { para.input.force_thr = 1.0e-3; }
+                else { para.input.force_thr = para.input.force_thr_ev / 13.6058 * 0.529177; }
             }
-            else
-            {
-                // if both force_thr and force_thr_ev are set, use force_thr
-                ModuleBase::WARNING("ReadInput", "both force_thr and force_thr_ev are set, use force_thr");
-                para.input.force_thr_ev = para.input.force_thr * 13.6058 / 0.529177;
-            }
+            if (!ev_set) { para.input.force_thr_ev = para.input.force_thr * 13.6058 / 0.529177; }
         };
         sync_double(input.force_thr);
+        item.get_final_value = [](Input_Item& item, const Parameter& para) {
+            item.final_value << std::setprecision(std::numeric_limits<double>::max_digits10)
+                             << para.inp.force_thr;
+        };
         this->add_item(item);
     }
     {
@@ -127,6 +123,10 @@ void ReadInput::item_relax()
         item.unit = "eV/Angstrom (0.03889 Ry/Bohr)";
         item.read_value = [](const Input_Item& item, Parameter& para) { para.input.force_thr_ev = doublevalue; };
         sync_double(input.force_thr_ev);
+        item.get_final_value = [](Input_Item& item, const Parameter& para) {
+            item.final_value << std::setprecision(std::numeric_limits<double>::max_digits10)
+                             << para.inp.force_thr_ev;
+        };
         this->add_item(item);
     }
     {

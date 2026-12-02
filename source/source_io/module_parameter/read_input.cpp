@@ -36,6 +36,28 @@ std::string longstring(const std::vector<std::string>& words)
     return FmtCore::join(" ", words);
 }
 
+std::string ReadInput::input_conflict(const Parameter& param,
+                                     const std::string& label,
+                                     const std::string& when,
+                                     const std::string& requirement,
+                                     const std::vector<std::string>& related) const
+{
+    const AvailabilityExpr condition = parse_availability(when);
+    std::vector<std::string> references = input_references(condition);
+    references.insert(references.end(), related.begin(), related.end());
+    references.push_back(label);
+    InputValues values;
+    InputRequests requests;
+    for (const std::pair<std::string, Input_Item>& entry : this->input_lists)
+    {
+        if (std::find(references.begin(), references.end(), entry.first) == references.end()) { continue; }
+        if (entry.second.domain.bound()) { values[entry.first] = entry.second.domain.value(param); }
+        if (entry.second.is_explicit()) { requests[entry.first] = longstring(entry.second.str_values); }
+    }
+    const std::string formatted_when = format_input_condition(condition);
+    return input_diagnostic(label, formatted_when, requirement, values, requests);
+}
+
 namespace
 {
 const std::array<std::string, 7> true_literals = {"true", "1", "t", "yes", "y", "on", ".true."};
@@ -194,6 +216,25 @@ bool filter_nonascii_and_comment(std::ifstream& ifs,
 }
 
 
+bool ReadInput::is_read(const std::string& name) const
+{
+    for (const std::pair<std::string, Input_Item>& entry : this->input_lists)
+    {
+        if (entry.first == name) { return entry.second.is_read(); }
+    }
+    return false;
+}
+
+bool ReadInput::is_explicit(const std::string& name) const
+{
+    const std::string label = FmtCore::lower(name);
+    for (const std::pair<std::string, Input_Item>& entry : this->input_lists)
+    {
+        if (entry.first == label) { return entry.second.is_explicit(); }
+    }
+    return false;
+}
+
 ReadInput::ReadInput(const int& rank)
 {
     this->rank = rank;
@@ -232,6 +273,14 @@ ReadInput::ReadInput(const int& rank)
         for (const std::pair<std::string, Input_Item>& entry : this->input_lists)
         {
             entry.second.domain.validate_schema(entry.first, bound_types);
+            for (const InputRequirement& rule : entry.second.domain.requirements())
+            {
+                if (!rule.resolve_defaults) { continue; }
+                for (const std::string& target : rule.references())
+                {
+                    default_rules_[target].push_back(&rule);
+                }
+            }
             validate_availability_expr(entry.first,
                                        entry.second.get_availability_expr(),
                                        parameter_types);
@@ -269,7 +318,35 @@ void ReadInput::read_parameters(Parameter& param, const std::string& filename_in
     this->set_global_dir(param.inp, param.sys); 
     if (this->check_ntype_flag && this->rank == 0)
     {
+        const bool infer_ntype = param.inp.ntype == 0;
         check_ntype(param.globalv.global_in_stru, param.input.ntype);
+        if (infer_ntype)
+        {
+            // Resolve and validate per-species lists once their size is known,
+            // before broadcast helpers can pad or truncate the original input.
+            for (std::pair<std::string, Input_Item>& entry : this->input_lists)
+            {
+                if (entry.first != "qo_strategy" && entry.first != "qo_screening_coeff"
+                    && entry.first != "orbital_corr" && entry.first != "hubbard_u") { continue; }
+                try
+                {
+                    entry.second.reset_value(entry.second, param);
+                }
+                catch (const std::invalid_argument& error)
+                {
+                    input_error += error.what();
+                }
+            }
+        }
+    }
+#ifdef __MPI
+    Parallel_Common::bcast_string(input_error);
+#endif
+    if (!input_error.empty())
+    {
+        const std::string message = "Invalid parameters in " + filename_in + ":\n" + input_error;
+        ModuleBase::WARNING_QUIT("ReadInput", message);
+        return;
     }
 
     // 3. broadcast input parameters
@@ -390,6 +467,8 @@ std::string ReadInput::read_txt_input(Parameter& param, const std::string& filen
 {
     ModuleBase::TITLE("ReadInput", "read_txt_input");
 
+    this->clear();
+
     std::stringstream ascii_stream;
 
     std::ifstream ifs(filename.c_str(), std::ios::in);
@@ -438,20 +517,20 @@ std::string ReadInput::read_txt_input(Parameter& param, const std::string& filen
         if (it != this->input_lists.end()) // find the keyword
         {
             Input_Item* p_item = &(it->second);
-            // Preserve the legacy EOF handling until a domain declares the
-            // required token count. Some legacy readers accept empty values.
-            if (ascii_stream.eof() && p_item->domain.empty())
-            {
-                break;
-            }
-            if (std::find(readvalue_items.begin(), readvalue_items.end(), p_item) != readvalue_items.end())
+            if (p_item->is_explicit())
             {
                 return "The parameter " + p_item->label + " has been read twice. Specify it only once.\nSee "
                        + input_manual_link(p_item->label) + "\n";
             }
+            p_item->explicit_in_input_ = true;
             this->readvalue_items.push_back(p_item);
             // qianrui delete '/' 2024-07-10, because path has '/' head.
             read_information(ascii_stream, p_item->str_values, "#!");
+            if (p_item->str_values.empty())
+            {
+                const std::string requirement = "count(" + p_item->label + ") >= 1";
+                return input_diagnostic(p_item->label, "", "explicit", requirement);
+            }
         }
         else // otherwise, it should be a comment or an unrecognized parameter
         {
@@ -484,7 +563,34 @@ std::string ReadInput::read_txt_input(Parameter& param, const std::string& filen
     return this->prepare_input(param);
 }
 
+void ReadInput::resolve_defaults(Input_Item& item, Parameter& param, const InputValues& requested)
+{
+    if (item.is_explicit()) { return; }
+    const std::map<std::string, std::vector<const InputRequirement*>>::const_iterator rules
+        = default_rules_.find(item.label);
+    if (!item.domain.has_defaults() && rules == default_rules_.end()) { return; }
+    InputValues values;
+    for (const std::pair<std::string, Input_Item>& entry : input_lists)
+    {
+        if (entry.second.domain.bound()) { values[entry.first] = entry.second.domain.value(param); }
+    }
+    item.domain.apply_default(param, values);
+    values[item.label] = item.domain.value(param);
+    if (rules == default_rules_.end()) { return; }
+    for (const InputValues::value_type& request : requested) { values[request.first] = request.second; }
+    for (const InputRequirement* rule : rules->second)
+    {
+        InputValue required;
+        if (rule->default_for(item.label, values, required))
+        {
+            item.domain.assign(param, required);
+            values[item.label] = required;
+        }
+    }
+}
+
 std::string ReadInput::prepare_input(Parameter& param)
+try
 {
     // Validate original tokens before any reader or default hook can discard
     // an invalid value. In particular, std::stoi alone accepts numeric prefixes.
@@ -516,9 +622,10 @@ std::string ReadInput::prepare_input(Parameter& param)
         }
         if (!valid)
         {
-            errors += input_diagnostic(item->label, longstring(item->str_values), "supplied",
-                                       starts_with_boolean ? "Expected a Boolean and an optional Integer."
-                                                           : "Expected one Integer and an optional precision Integer.");
+            const std::string supplied = longstring(item->str_values);
+            const std::string expected = starts_with_boolean ? "Expected a Boolean and an optional Integer."
+                                                             : "Expected one Integer and an optional precision Integer.";
+            errors += input_diagnostic(item->label, supplied, "explicit", expected);
         }
     }
 
@@ -531,7 +638,16 @@ std::string ReadInput::prepare_input(Parameter& param)
     for (ModuleIO::Input_Item*& readvalue_item: this->readvalue_items)
     {
         readvalue_item->read_value(*readvalue_item, param);
+        if (readvalue_item->domain.bound())
+        {
+            const InputValue value = readvalue_item->domain.value(param);
+            const std::string supplied = longstring(readvalue_item->str_values);
+            const InputRequests requests = {{readvalue_item->label, supplied}};
+            errors += readvalue_item->domain.validate_size(readvalue_item->label, value, requests);
+        }
     }
+
+    if (!errors.empty()) { return errors; }
 
 #if !defined(ABACUS_LIBXC_CUDA) || !defined(__CUDA)
     // Return a shared input error before the device reset hook probes rank 0 for a GPU.
@@ -543,9 +659,11 @@ std::string ReadInput::prepare_input(Parameter& param)
 #endif
 
     InputValues supplied_values;
+    InputRequests requests;
     for (const Input_Item* item : this->readvalue_items)
     {
         if (item->domain.bound()) { supplied_values[item->label] = item->domain.value(param); }
+        requests[item->label] = longstring(item->str_values);
     }
 
     // 2) reset this value when some conditions are met
@@ -553,6 +671,7 @@ std::string ReadInput::prepare_input(Parameter& param)
     for (std::pair<std::string, ModuleIO::Input_Item>& input_item: this->input_lists)
     {
         Input_Item* resetvalue_item = &(input_item.second);
+        this->resolve_defaults(*resetvalue_item, param, supplied_values);
         if (resetvalue_item->reset_value != nullptr) 
         {
             resetvalue_item->reset_value(*resetvalue_item, param);
@@ -613,7 +732,7 @@ std::string ReadInput::prepare_input(Parameter& param)
     }
     for (const std::pair<std::string, Input_Item>& entry : this->input_lists)
     {
-        errors += entry.second.domain.validate_requirements(entry.first, requested_values);
+        errors += entry.second.domain.validate_requirements(entry.first, requested_values, requests);
     }
     if (!errors.empty()) { return errors; }
 
@@ -629,26 +748,23 @@ std::string ReadInput::prepare_input(Parameter& param)
     }
     return errors;
 }
+catch (const std::invalid_argument& error)
+{
+    return error.what();
+}
 
 void ReadInput::normalize_occ_mat_options(Parameter& param)
 {
+    this->require_consistent_alias(param, "init_occ_mat", "omc", param.inp.init_occ_mat, param.inp.omc);
     // init_occ_mat is the current name of the former omc parameter; keep
     // accepting omc so that INPUT files written by older versions still work.
-    const auto item_is_read = [this](const std::string& label) {
-        const std::vector<std::pair<std::string, ModuleIO::Input_Item>>::iterator item = std::find_if(
-            this->input_lists.begin(),
-            this->input_lists.end(),
-            [&label](const std::pair<std::string, Input_Item>& entry) { return entry.first == label; });
-        return item != this->input_lists.end() && item->second.is_read();
-    };
-
-    const bool init_occ_mat_is_read = item_is_read("init_occ_mat");
-    const bool omc_is_read = item_is_read("omc");
+    const bool init_occ_mat_is_read = this->is_read("init_occ_mat");
+    const bool omc_is_read = this->is_read("omc");
     if (init_occ_mat_is_read)
     {
         if (omc_is_read)
         {
-            ModuleBase::WARNING("ReadInput", "both init_occ_mat and omc are set; init_occ_mat takes precedence");
+            ModuleBase::WARNING("ReadInput", "both init_occ_mat and omc are set; use init_occ_mat alone");
         }
     }
     else
@@ -659,21 +775,20 @@ void ReadInput::normalize_occ_mat_options(Parameter& param)
 
 void ReadInput::normalize_hs_output_options(Parameter& param)
 {
-    const auto item_is_read = [this](const std::string& label) {
-        const std::vector<std::pair<std::string, ModuleIO::Input_Item>>::iterator item = std::find_if(
-            this->input_lists.begin(),
-            this->input_lists.end(),
-            [&label](const std::pair<std::string, Input_Item>& entry) { return entry.first == label; });
-        return item != this->input_lists.end() && item->second.is_read();
-    };
-
-    const bool out_hsk_is_read = item_is_read("out_hsk");
-    const bool out_mat_hs_is_read = item_is_read("out_mat_hs");
+    this->require_consistent_alias(param, "out_hsk", "out_mat_hs", param.inp.out_hsk, param.inp.out_mat_hs);
+    this->require_consistent_alias(param, "out_hsr", "out_mat_hs2", param.inp.out_hsr, param.inp.out_mat_hs2);
+    if (this->is_explicit("out_hsr") && this->is_explicit("out_hsr_npz"))
+    {
+        const bool npz_requested = param.inp.out_hsr[0] == 3;
+        this->require_consistent_alias(param, "out_hsr", "out_hsr_npz", npz_requested, param.inp.out_hsr_npz);
+    }
+    const bool out_hsk_is_read = this->is_read("out_hsk");
+    const bool out_mat_hs_is_read = this->is_read("out_mat_hs");
     if (out_hsk_is_read)
     {
         if (out_mat_hs_is_read)
         {
-            ModuleBase::WARNING("ReadInput", "both out_hsk and out_mat_hs are set; out_hsk takes precedence");
+            ModuleBase::WARNING("ReadInput", "both out_hsk and out_mat_hs are set; use out_hsk alone");
         }
     }
     else
@@ -681,9 +796,9 @@ void ReadInput::normalize_hs_output_options(Parameter& param)
         param.input.out_hsk = param.input.out_mat_hs;
     }
 
-    const bool out_hsr_is_read = item_is_read("out_hsr");
-    const bool out_mat_hs2_is_read = item_is_read("out_mat_hs2");
-    const bool out_hsr_npz_is_read = item_is_read("out_hsr_npz");
+    const bool out_hsr_is_read = this->is_read("out_hsr");
+    const bool out_mat_hs2_is_read = this->is_read("out_mat_hs2");
+    const bool out_hsr_npz_is_read = this->is_read("out_hsr_npz");
     param.input.out_hsr_npz_compat = false;
     if (out_hsr_is_read)
     {
@@ -691,9 +806,8 @@ void ReadInput::normalize_hs_output_options(Parameter& param)
         {
             ModuleBase::WARNING(
                 "ReadInput",
-                "out_hsr is set together with out_mat_hs2 or out_hsr_npz; out_hsr takes precedence");
+                "out_hsr is set together with out_mat_hs2 or out_hsr_npz; use out_hsr alone");
         }
-        param.input.out_hsr_npz = false;
     }
     else if (param.input.out_mat_hs2[0] != 0)
     {
@@ -708,25 +822,35 @@ void ReadInput::normalize_hs_output_options(Parameter& param)
 
     if (param.input.qo_switch)
     {
+        if ((this->is_explicit("out_hsk") || this->is_explicit("out_mat_hs")) && param.input.out_hsk[0] != 1)
+        {
+            const std::string label = this->is_explicit("out_hsk") ? "out_hsk" : "out_mat_hs";
+            const InputValue text_format(1);
+            const std::string element = label + "[0]";
+            const std::string requirement = input_equality(element, text_format);
+            const std::string message = this->input_conflict(param, label, "qo_switch==true", requirement, {});
+            throw std::invalid_argument(message);
+        }
         param.input.out_hsk[0] = 1;
     }
 
     // Merge the legacy out_mat_h_* aliases into their canonical k-space names.
     // Each alias is accepted for backward compatibility; when both names are
-    // present the canonical new name takes precedence. out_mat_h_t is an alias
+    // present their explicit values must agree. out_mat_h_t is an alias
     // for out_mat_tk because both produce the T(k) NAO text matrices (the
     // former via the redundant write_h_t path, now removed).
     const auto merge_alias = [&](const char* new_label, const char* old_label,
                                  std::vector<int>& new_val, const std::vector<int>& old_val) {
-        const bool new_is_read = item_is_read(new_label);
-        const bool old_is_read = item_is_read(old_label);
+        this->require_consistent_alias(param, new_label, old_label, new_val, old_val);
+        const bool new_is_read = this->is_read(new_label);
+        const bool old_is_read = this->is_read(old_label);
         if (new_is_read)
         {
             if (old_is_read)
             {
                 ModuleBase::WARNING("ReadInput",
                                     std::string("both ") + new_label + " and " + old_label
-                                        + " are set; " + new_label + " takes precedence");
+                                        + " are set; use " + new_label + " alone");
             }
         }
         else if (old_is_read)
@@ -745,24 +869,17 @@ void ReadInput::normalize_hs_output_options(Parameter& param)
 
 void ReadInput::normalize_out_eband_alias(Parameter& param)
 {
-    const auto item_is_read = [this](const std::string& label) {
-        const std::vector<std::pair<std::string, ModuleIO::Input_Item>>::iterator item = std::find_if(
-            this->input_lists.begin(),
-            this->input_lists.end(),
-            [&label](const std::pair<std::string, Input_Item>& entry) { return entry.first == label; });
-        return item != this->input_lists.end() && item->second.is_read();
-    };
-
+    this->require_consistent_alias(param, "out_eband", "out_eband_terms", param.inp.out_eband, param.inp.out_eband_terms_compat);
     // out_eband_terms is the legacy spelling of out_eband. Accepting it keeps
     // existing INPUT files working instead of aborting on an unknown keyword;
-    // the canonical out_eband wins when both are present.
-    const bool out_eband_is_read = item_is_read("out_eband");
-    const bool out_eband_terms_is_read = item_is_read("out_eband_terms");
+    // both explicit spellings must agree.
+    const bool out_eband_is_read = this->is_read("out_eband");
+    const bool out_eband_terms_is_read = this->is_read("out_eband_terms");
     if (out_eband_is_read)
     {
         if (out_eband_terms_is_read)
         {
-            ModuleBase::WARNING("ReadInput", "both out_eband and out_eband_terms are set; out_eband takes precedence");
+            ModuleBase::WARNING("ReadInput", "both out_eband and out_eband_terms are set; use out_eband alone");
         }
     }
     else if (out_eband_terms_is_read)
@@ -773,18 +890,11 @@ void ReadInput::normalize_out_eband_alias(Parameter& param)
 
 void ReadInput::normalize_td_output_frequency(Parameter& param)
 {
-    const auto item_is_read = [this](const std::string& label) {
-        const std::vector<std::pair<std::string, ModuleIO::Input_Item>>::iterator item = std::find_if(
-            this->input_lists.begin(),
-            this->input_lists.end(),
-            [&label](const std::pair<std::string, Input_Item>& entry) { return entry.first == label; });
-        return item != this->input_lists.end() && item->second.is_read();
-    };
-
+    this->require_consistent_alias(param, "out_freq_ion", "out_freq_td", param.inp.out_freq_ion, param.inp.out_freq_td_compat);
     // out_freq_td is the legacy RT-TDDFT spelling of out_freq_ion. Both counted
     // completed electronic evolution steps, so the value can be forwarded
-    // unchanged. The canonical out_freq_ion wins when both are present.
-    if (!item_is_read("out_freq_td"))
+    // unchanged. Both explicit spellings must agree.
+    if (!this->is_read("out_freq_td"))
     {
         return;
     }
@@ -794,9 +904,9 @@ void ReadInput::normalize_td_output_frequency(Parameter& param)
         return;
     }
     ModuleBase::WARNING("ReadInput", "out_freq_td is deprecated; use out_freq_ion instead");
-    if (item_is_read("out_freq_ion"))
+    if (this->is_read("out_freq_ion"))
     {
-        ModuleBase::WARNING("ReadInput", "both out_freq_ion and out_freq_td are set; out_freq_ion takes precedence");
+        ModuleBase::WARNING("ReadInput", "both out_freq_ion and out_freq_td are set; use out_freq_ion alone");
         return;
     }
     if (param.input.out_freq_td_compat > 0)
@@ -827,6 +937,7 @@ void ReadInput::write_txt_input(const Parameter& param, const std::string& filen
             continue;
 }
         p_item->get_final_value(*p_item, param);
+        if (p_item->final_value.str().empty()) { continue; }
         if (p_item->label == "ks_solver")
         {
             ofs << "\n#Parameters (2.Electronic structure)" << std::endl;

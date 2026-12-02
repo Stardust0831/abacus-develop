@@ -103,7 +103,12 @@ void validate_condition(
         fail(owner, "parameter '" + condition.param + "' has no machine-readable type");
     }
 
-    const AvailabilityValueKind kind = parameter->second;
+    AvailabilityValueKind kind = parameter->second;
+    if (condition.index >= 0)
+    {
+        if (!is_vector(kind)) { fail(owner, "indexing requires a vector parameter: " + condition.param); }
+        kind = element_kind(kind);
+    }
     if (condition.op == "contains" && !is_vector(kind))
     {
         fail(owner, "vector containment requires a vector parameter, but '" + condition.param

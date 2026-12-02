@@ -5,7 +5,9 @@
 #include "source_io/module_parameter/parameter.h"
 
 #include <fstream>
+#include <map>
 #include <sstream>
+#include <stdexcept>
 #include <string>
 
 namespace ModuleIO
@@ -24,6 +26,7 @@ class ReadInput
         {
             item.second.final_value.str("");
             item.second.str_values.clear();
+            item.second.explicit_in_input_ = false;
         }
         readvalue_items.clear();
     }
@@ -36,6 +39,10 @@ class ReadInput
     {
         return input_lists;
     }
+
+    /// Query original INPUT keyword presence on the parsing rank.
+    /// Keyword names are case insensitive, as in the INPUT reader.
+    bool is_explicit(const std::string& name) const;
     /**
      * @brief read in parameters from input file
      *
@@ -62,6 +69,85 @@ class ReadInput
     bool check_ntype_flag = true; ///< check ntype from STRU file
 
   private:
+    bool is_read(const std::string& name) const;
+    void resolve_defaults(Input_Item& item, Parameter& param, const InputValues& requested);
+    std::map<std::string, std::vector<const InputRequirement*>> default_rules_;
+    std::string input_conflict(const Parameter& param,
+                               const std::string& label,
+                               const std::string& when,
+                               const std::string& requirement,
+                               const std::vector<std::string>& related) const;
+
+    template <typename T>
+    void require_consistent_alias(const Parameter& param,
+                                  const std::string& name,
+                                  const std::string& alias,
+                                  const T& value,
+                                  const T& alias_value) const
+    {
+        if (this->is_explicit(name) && this->is_explicit(alias) && value != alias_value)
+        {
+            const std::string requirement = "equivalent(" + name + ", " + alias + ")";
+            const std::string message = this->input_conflict(param, name, "", requirement, {alias});
+            throw std::invalid_argument(message);
+        }
+    }
+
+    /// Fill an omitted value; reject a conflicting explicit request with its rule.
+    /// Exceptions are collected before MPI broadcasts in read_parameters.
+    template <typename T, typename U>
+    void reset_or_require(const Parameter& param,
+                          const std::string& label,
+                          T& value,
+                          const U& required,
+                          const std::string& when,
+                          const std::string& requirement,
+                          const std::vector<std::string>& related) const
+    {
+        const T resolved = required;
+        if (this->is_explicit(label))
+        {
+            if (value != resolved)
+            {
+                const std::string message = this->input_conflict(param, label, when, requirement, related);
+                throw std::invalid_argument(message);
+            }
+            return;
+        }
+        value = resolved;
+    }
+
+    template <typename T, typename U>
+    void reset_or_require(const Parameter& param,
+                          const std::string& label,
+                          T& value,
+                          const U& required,
+                          const std::string& when) const
+    {
+        const T resolved = required;
+        const InputValue expected(resolved);
+        const std::string requirement = input_equality(label, expected);
+        this->reset_or_require(param, label, value, required, when, requirement, {});
+    }
+
+    template <typename T>
+    void resize_default_vector(const Parameter& param,
+                               const std::string& label,
+                               std::vector<T>& values,
+                               const int size,
+                               const T& fill,
+                               const std::string& size_parameter) const
+    {
+        if (values.size() == static_cast<std::size_t>(size)) { return; }
+        if (this->is_explicit(label))
+        {
+            const std::string requirement = "count(" + label + ") = " + size_parameter;
+            const std::string message = this->input_conflict(param, label, "", requirement, {size_parameter});
+            throw std::invalid_argument(message);
+        }
+        values.resize(size, fill);
+    }
+
     /**
      * @brief read INPUT file of txt format
      *

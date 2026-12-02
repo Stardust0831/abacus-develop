@@ -42,16 +42,14 @@ void ReadInput::item_bse()
     }
     {
         Input_Item item("bse_mem_save");
+        item.add_choice_requirement("true", "bse_ri_hartree==true");
+        item.add_choice_requirement("true", "bse_continue==0");
         item.annotation = "whether to save memory by adding V and W to BSE matrix directly";
         item.category = "Bethe-Salpeter Equation";
         item.type = "Boolean";
         item.description
-            = "Whether to save memory by adding V and W directly to the BSE matrix. When enabled, "
-              "bse_ri_hartree is enabled and bse_continue is reset to 0.";
+            = "Whether to save memory by adding V and W directly to the BSE matrix.";
         item.default_value = "false";
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            if (para.input.bse_mem_save == true) { para.input.bse_continue=0; para.input.bse_ri_hartree=true; }
-            };
         read_sync_bool(input.bse_mem_save);
         this->add_item(item);
     }
@@ -186,6 +184,7 @@ void ReadInput::item_bse()
     }
     {
         Input_Item item("exciton_fixed_coordinate");
+        item.domain.set_size(6);
         item.annotation = "fixed hole and electron Cartesian coordinates (Bohr): hx hy hz ex ey ez";
         item.category = "Linear Response TDDFT";
         item.type = "Vector of Real (6 values)";
@@ -195,12 +194,6 @@ void ReadInput::item_bse()
         item.default_value = "0.0 0.0 0.0 0.0 0.0 0.0";
         item.read_value = [](const Input_Item& item, Parameter& para) {
             parse_expression(item.str_values, para.input.exciton_fixed_coordinate);
-        };
-        item.check_value = [](const Input_Item&, const Parameter& para) {
-            if (para.input.exciton_fixed_coordinate.size() != 6)
-            {
-                ModuleBase::WARNING_QUIT("ReadInput", "exciton_fixed_coordinate should have exactly 6 values");
-            }
         };
         sync_doublevec(input.exciton_fixed_coordinate, 6, 0.0);
         this->add_item(item);

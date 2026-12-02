@@ -21,7 +21,7 @@ void finish_reader()
 
 int main(int argc, char** argv)
 {
-    if (argc != 2)
+    if (argc != 2 && argc != 3)
     {
         return 2;
     }
@@ -40,7 +40,8 @@ int main(int argc, char** argv)
 
     const std::string filename = argv[1];
     ModuleIO::ReadInput reader(rank);
-    reader.check_ntype_flag = false;
+    const bool infer_ntype = argc == 3 && std::string(argv[2]) == "--infer-ntype";
+    reader.check_ntype_flag = infer_ntype;
     Parameter input;
     reader.read_parameters(input, filename);
     if (input.inp.suffix == "dftu_dc_bcast")

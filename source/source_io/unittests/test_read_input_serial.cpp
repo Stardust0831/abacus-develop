@@ -154,6 +154,239 @@ class InputTest : public testing::Test
     }
 };
 
+TEST_F(InputTest, ExplicitPresenceSurvivesDefaults)
+{
+    const std::string filename = testing::TempDir() + "abacus_explicit_INPUT";
+    write_input(filename, "ntype 1\nCAL_FORCE false\nmixing_beta 0\nscf_thr 1e-9\npseudo_dir ./pseudo\n");
+    ModuleIO::ReadInput reader(0);
+    reader.check_ntype_flag = false;
+    Parameter param;
+    reader.read_parameters(param, filename);
+    EXPECT_TRUE(reader.is_explicit("cal_force"));
+    EXPECT_TRUE(reader.is_explicit("CAL_FORCE"));
+    EXPECT_TRUE(reader.is_explicit("mixing_beta"));
+    EXPECT_TRUE(reader.is_explicit("scf_thr"));
+    EXPECT_TRUE(reader.is_explicit("pseudo_dir"));
+    EXPECT_FALSE(reader.is_explicit("ecutwfc"));
+    EXPECT_FALSE(reader.is_explicit("unknown_keyword"));
+    EXPECT_FALSE(param.inp.cal_force);
+    EXPECT_DOUBLE_EQ(param.inp.mixing_beta, 0.0);
+    EXPECT_DOUBLE_EQ(param.inp.scf_thr, 1e-9);
+    for (const std::pair<std::string, ModuleIO::Input_Item>& entry : reader.get_input_lists())
+    {
+        const ModuleIO::Input_Item copy(entry.second);
+        EXPECT_EQ(copy.is_explicit(), entry.second.is_explicit());
+    }
+    reader.clear();
+    EXPECT_FALSE(reader.is_explicit("cal_force"));
+    EXPECT_FALSE(reader.is_explicit("pseudo_dir"));
+    EXPECT_EQ(std::remove(filename.c_str()), 0);
+}
+
+TEST_F(InputTest, ExplicitPresenceIsResetForEachInputFile)
+{
+    const std::string filename = testing::TempDir() + "abacus_explicit_reuse_INPUT";
+    ModuleIO::ReadInput reader(0);
+    reader.check_ntype_flag = false;
+    write_input(filename, "ntype 1\ncal_force 0\n");
+    Parameter first;
+    reader.read_parameters(first, filename);
+    EXPECT_TRUE(reader.is_explicit("cal_force"));
+    write_input(filename, "ntype 1\npseudo_dir ./pseudo");
+    Parameter second;
+    reader.read_parameters(second, filename);
+    EXPECT_FALSE(reader.is_explicit("cal_force"));
+    EXPECT_TRUE(reader.is_explicit("pseudo_dir"));
+    EXPECT_EQ(std::remove(filename.c_str()), 0);
+}
+
+TEST_F(InputTest, RejectsExplicitValuesThatContextWouldOverwrite)
+{
+    const std::string filename = testing::TempDir() + "abacus_explicit_conflict_INPUT";
+    const std::vector<std::pair<std::string, std::string>> cases = {
+        {"calculation md\nmd_tfirst 300\ncal_force false\n", "cal_force"},
+        {"calculation cell-relax\ncal_stress false\n", "cal_stress"},
+        {"calculation md\nmd_tfirst 300\nsymmetry 1\n", "symmetry"},
+        {"gamma_only true\n", "gamma_only"},
+        {"calculation nscf\nscf_nmax 20\n", "scf_nmax"},
+        {"calculation nscf\ninit_chg atomic\n", "init_chg"},
+        {"calculation relax\nrelax_nmax -1\n", "relax_nmax"},
+        {"bx 2\n", "bx"},
+        {"by 2\n", "by"},
+        {"bz 2\n", "bz"},
+        {"bse_mem_save true\nbse_continue 1\n", "bse_continue"},
+        {"bse_mem_save true\nbse_ri_hartree false\n", "bse_ri_hartree"},
+        {"deepks_out_unittest true\ndeepks_scf false\n", "deepks_scf"},
+        {"deepks_out_unittest true\ndeepks_out_labels 0\n", "deepks_out_labels"},
+        {"of_wt_rho0 0.1\nof_hold_rho0 false\n", "of_hold_rho0"},
+        {"of_kinetic vw\nof_read_kernel true\n", "of_read_kernel"},
+        {"of_full_pw false\nof_full_pw_dim 1\n", "of_full_pw_dim"},
+        {"of_ml_nkernel 2\nof_ml_kernel 1 2 3\n", "of_ml_kernel"},
+        {"of_kinetic mpn\nof_ml_gamma true\n", "of_ml_gamma"},
+        {"of_kinetic cpn5\nof_ml_nkernel 2\n", "of_ml_nkernel"},
+        {"dft_functional hf\nrdmft_power_alpha 0.6\n", "rdmft_power_alpha"},
+        {"exx_symmetry_realspace true\nsymmetry 0\n", "exx_symmetry_realspace"},
+        {"nspin 2\nsc_mag_switch true\nmixing_restart 0\n", "mixing_restart"},
+        {"md_prec_level 2\n", "md_prec_level"},
+        {"md_pmode iso\nmd_pcouple none\n", "md_pcouple"},
+        {"md_dt 1\ntd_dt 0.25\nestep_per_md 2\n", "md_dt"},
+        {"force_thr 0.001\nforce_thr_ev 0.1\n", "The following is required:\n  force_thr_ev = 13.6058 * force_thr / 0.529177"},
+        {"smearing_sigma 0.1\nsmearing_sigma_temp 1000\n", "The following is required:\n  smearing_sigma = 3.166815e-06 * smearing_sigma_temp"},
+        {"smearing_sigma_temp 1000\nsmearing_sigma 0.1\n", "The following is required:\n  smearing_sigma = 3.166815e-06 * smearing_sigma_temp"},
+        {"out_hsk 0\nout_mat_hs 1\n", "The following is required:\n  equivalent(out_hsk, out_mat_hs)"},
+        {"out_hsr 1\nout_hsr_npz true\n", "The following is required:\n  equivalent(out_hsr, out_hsr_npz)"},
+        {"out_mat_tk 0\nout_mat_h_t 1\n", "The following is required:\n  equivalent(out_mat_tk, out_mat_h_t)"},
+        {"init_occ_mat 0\nomc 1\n", "The following is required:\n  equivalent(init_occ_mat, omc)"},
+        {"out_eband false\nout_eband_terms true\n", "The following is required:\n  equivalent(out_eband, out_eband_terms)"},
+        {"qo_strategy all all\n", "qo_strategy"},
+        {"qo_basis pswfc\nqo_screening_coeff 0.1 0.2\n", "qo_screening_coeff"},
+        {"orbital_corr 2 2\n", "orbital_corr"},
+        {"hubbard_u 2 3\n", "hubbard_u"},
+        {"abs_wavelen_range 200 300 400\n", "abs_wavelen_range"},
+        {"exciton_fixed_coordinate 0 0 0\n", "exciton_fixed_coordinate"},
+        {"qo_basis pswfc\nqo_screening_coeff\n", "qo_screening_coeff"},
+        {"calculation md\nmd_tfirst 300\nout_level\n", "out_level"},
+        {"td_supsine_tstart\n", "td_supsine_tstart"},
+        {"td_supsine_tend\n", "td_supsine_tend"},
+    };
+    for (const std::pair<std::string, std::string>& test : cases)
+    {
+        SCOPED_TRACE(test.first);
+        const std::string values = "ntype 1\n" + test.first;
+        expect_invalid_input(filename, values, test.second);
+    }
+}
+
+TEST_F(InputTest, RequirementValidationDoesNotRepairExplicitForce)
+{
+    const std::string filename = testing::TempDir() + "abacus_explicit_force_requirement_INPUT";
+    const std::string values = "ntype 1\ncalculation md\nmd_tfirst 300\ncal_force false\n";
+    Parameter param;
+    testing::internal::CaptureStdout();
+    EXPECT_THROW(read_parameters(filename, values, param), std::runtime_error);
+    const std::string output = testing::internal::GetCapturedStdout();
+    EXPECT_FALSE(param.inp.cal_force);
+    EXPECT_THAT(output, testing::HasSubstr("calculation = md (explicitly set in INPUT)"));
+    EXPECT_THAT(output, testing::HasSubstr("When calculation = md, the following is required:\n  cal_force = true"));
+}
+
+TEST_F(InputTest, RejectsExplicitPrivateDefaultSentinels)
+{
+    const std::string filename = testing::TempDir() + "abacus_explicit_sentinel_INPUT";
+    const std::vector<std::string> values = {
+        "mixing_beta -1", "mixing_beta_mag -1", "scf_thr -1", "scf_os_ndim 0",
+        "ecutwfc 0", "ecutrho 0", "out_freq_ion -1", "out_freq_elec 0",
+        "md_nstep -1", "md_dt 0", "td_dt -1", "md_tlast -1", "md_tfreq 0", "md_pfreq 0"
+    };
+    for (const std::string& value : values)
+    {
+        SCOPED_TRACE(value);
+        const std::string input = "ntype 1\n" + value + "\n";
+        expect_invalid_input(filename, input, "INPUT requirement not satisfied for");
+    }
+}
+
+TEST_F(InputTest, PreservesExplicitValuesAndResolvesOnlyMissingDefaults)
+{
+    const std::string filename = testing::TempDir() + "abacus_explicit_preserved_INPUT";
+    Parameter md;
+    const std::string md_values = "ntype 1\ncalculation md\nmd_tfirst 300\nmd_nstep 0\n"
+                                  "symmetry -1\nmixing_beta 0\ncal_force true\nout_stru 0\n";
+    ASSERT_NO_THROW(read_parameters(filename, md_values, md));
+    EXPECT_EQ(md.mdp.md_nstep, 0);
+    EXPECT_EQ(md.inp.symmetry, "-1");
+    EXPECT_DOUBLE_EQ(md.inp.mixing_beta, 0.0);
+    EXPECT_EQ(md.inp.out_stru, 0);
+    EXPECT_TRUE(md.inp.cal_force);
+    EXPECT_DOUBLE_EQ(md.mdp.md_tlast, 300.0);
+
+    Parameter relax;
+    const std::string relax_values = "ntype 1\ncalculation cell-relax\ncell_factor 1.4\n";
+    ASSERT_NO_THROW(read_parameters(filename, relax_values, relax));
+    EXPECT_DOUBLE_EQ(relax.inp.cell_factor, 1.4);
+    EXPECT_TRUE(relax.inp.cal_force);
+    EXPECT_TRUE(relax.inp.cal_stress);
+
+    for (const std::string restart : {"", "mixing_restart 1e-10\n"})
+    {
+        Parameter spin;
+        const std::string spin_values = "ntype 1\nnspin 2\nsc_mag_switch true\nsc_scf_thr 10\n" + restart;
+        ASSERT_NO_THROW(read_parameters(filename, spin_values, spin));
+        EXPECT_DOUBLE_EQ(spin.inp.scf_thr, 1e-9);
+        EXPECT_DOUBLE_EQ(spin.inp.mixing_restart, 1e-10);
+    }
+
+    for (const std::string widths : {"smearing_sigma 0.003166815\nsmearing_sigma_temp 1000\n",
+                                      "smearing_sigma_temp 1000\nsmearing_sigma 0.003166815\n"})
+    {
+        Parameter smear;
+        const std::string input = "ntype 1\n" + widths;
+        ASSERT_NO_THROW(read_parameters(filename, input, smear));
+        EXPECT_DOUBLE_EQ(smear.inp.smearing_sigma, 0.003166815);
+    }
+
+    Parameter derived;
+    const std::string derived_values = "ntype 1\nnspin 2\nsc_mag_switch true\nsc_scf_thr 10\n"
+                                       "scf_thr 1.23e-9\nmixing_restart 1.23e-10\n";
+    ASSERT_NO_THROW(read_parameters(filename, derived_values, derived));
+    EXPECT_DOUBLE_EQ(derived.inp.mixing_restart, 1.23e-10);
+}
+
+TEST_F(InputTest, ExplicitAutomaticRequestsKeepTheirOriginalTokens)
+{
+    const std::string filename = testing::TempDir() + "abacus_explicit_auto_INPUT";
+    write_input(filename, "ntype 1\ndiago_proc 0\nread_file_dir auto\nchg_extrap default\n");
+    ModuleIO::ReadInput reader(0);
+    reader.check_ntype_flag = false;
+    Parameter param;
+    reader.read_parameters(param, filename);
+    EXPECT_TRUE(reader.is_explicit("diago_proc"));
+    EXPECT_TRUE(reader.is_explicit("read_file_dir"));
+    EXPECT_TRUE(reader.is_explicit("chg_extrap"));
+    EXPECT_EQ(param.inp.diago_proc, 1);
+    EXPECT_EQ(param.inp.chg_extrap, "atomic");
+    for (const std::pair<std::string, ModuleIO::Input_Item>& entry : reader.get_input_lists())
+    {
+        if (entry.first == "read_file_dir") { EXPECT_EQ(entry.second.str_values.front(), "auto"); }
+        if (entry.first == "chg_extrap") { EXPECT_EQ(entry.second.str_values.front(), "default"); }
+    }
+    EXPECT_EQ(std::remove(filename.c_str()), 0);
+}
+
+TEST_F(InputTest, ResolvedContextualDefaultsCanBeReadAgain)
+{
+    const std::string filename = testing::TempDir() + "abacus_explicit_roundtrip_INPUT";
+    const std::string written = filename + ".written";
+    const std::vector<std::string> cases = {
+        "calculation md\nmd_tfirst 300\nmd_dt 0.1234567890123\n",
+        "calculation md\nmd_tfirst 300\nesolver_type tddft\ntd_dt 0.1234567890123\nestep_per_md 3\n",
+        "calculation nscf\n",
+        "nspin 2\nsc_mag_switch true\nsc_scf_thr 10\nscf_thr 1.234567890123e-8\n",
+    };
+    for (const std::string& values : cases)
+    {
+        SCOPED_TRACE(values);
+        ModuleIO::ReadInput reader(0);
+        reader.check_ntype_flag = false;
+        const std::string input = "ntype 1\n" + values;
+        write_input(filename, input);
+        Parameter original;
+        ASSERT_NO_THROW(reader.read_parameters(original, filename));
+        reader.write_parameters(original, written);
+        ModuleIO::ReadInput rereader(0);
+        rereader.check_ntype_flag = false;
+        Parameter restored;
+        EXPECT_NO_THROW(rereader.read_parameters(restored, written));
+        EXPECT_DOUBLE_EQ(restored.mdp.md_dt, original.mdp.md_dt);
+        if (original.inp.esolver_type == "tddft")
+        {
+            EXPECT_DOUBLE_EQ(restored.inp.td_dt, original.inp.td_dt);
+        }
+        EXPECT_EQ(std::remove(filename.c_str()), 0);
+        EXPECT_EQ(std::remove(written.c_str()), 0);
+    }
+}
+
 TEST_F(InputTest, Selfconsistent_Read)
 {
     ModuleIO::ReadInput readinput(0);
@@ -272,7 +505,7 @@ TEST_F(InputTest, DeviceExxGpuMdEffectiveSymmetry)
     }
     const std::string filename = testing::TempDir() + "device_exx_gpu_md_INPUT";
     const std::string input = "basis_type lcao\ndft_functional hse\nks_solver lapack\ndevice gpu\ndevice_exx gpu\n"
-                              "calculation md\nmd_type nve\nmd_tfirst 300\nsymmetry 1\n";
+                              "calculation md\nmd_type nve\nmd_tfirst 300\n";
     Parameter param;
     ASSERT_NO_THROW(read_parameters(filename, input, param));
     EXPECT_EQ(param.inp.calculation, "md");
@@ -304,7 +537,8 @@ TEST_F(InputTest, ValidateRelaxMethodScalar)
     }
     const std::string invalid_method_message
         = "Expected one String from {cg, cg_trad, bfgs, bfgs_trad, sd, cg_bfgs, lbfgs}.";
-    for (const std::string invalid : {"", "none", "cg 1", "cg 2", "bfgs 1", "bfgs 2", "sd 1", "cg_trad 1", "cg 2 extra"})
+    expect_invalid_input("relax_empty_INPUT", "relax_method\n", "count(relax_method) >= 1");
+    for (const std::string invalid : {"none", "cg 1", "cg 2", "bfgs 1", "bfgs 2", "sd 1", "cg_trad 1", "cg 2 extra"})
     {
         expect_invalid_input("relax_invalid_INPUT", "relax_method " + invalid + "\n",
                              invalid_method_message);
@@ -319,13 +553,13 @@ TEST_F(InputTest, ValidateNoncollinearSpin)
 
     expect_invalid_input("noncolin_missing_nspin_INPUT",
                          "noncolin 1\n",
-                         "Requires nspin==4");
+                         "nspin = 4");
     expect_invalid_input("noncolin_invalid_nspin_INPUT",
                          "noncolin 1\nnspin 2\n",
-                         "Requires nspin==4");
+                         "nspin = 4");
     expect_invalid_input("soc_missing_nspin_INPUT",
                          "lspinorb 1\n",
-                         "Requires nspin==4");
+                         "nspin = 4");
 }
 
 TEST_F(InputTest, ValidateSdftStochasticBands)
@@ -408,7 +642,7 @@ TEST_F(InputTest, RejectComplexLrForcesBeforeSCF)
     const std::string reason = "currently require gamma_only=1";
     const std::string cg = base + "cal_force 1\nlr_grad_solver cg\n";
     const std::string lapack = base + "cal_force 1\nlr_grad_solver lapack\n";
-    const std::string relax = base + "calculation relax\ncal_force 0\n";
+    const std::string relax = base + "calculation relax\n";
     expect_invalid_input("complex_force_cg_INPUT", cg, reason);
     expect_invalid_input("complex_force_lapack_INPUT", lapack, reason);
     expect_invalid_input("complex_relax_INPUT", relax, reason);
@@ -432,10 +666,11 @@ TEST_F(InputTest, ValidateDeepksOutputFrequency)
 
     expect_invalid_input("deepks_freq_negative_INPUT",
                          "deepks_out_freq_elec -1\n",
-                         "Invalid INPUT parameter 'deepks_out_freq_elec': supplied '-1'. Expected one Integer satisfying value>=0.");
+                         "INPUT requirement not satisfied for 'deepks_out_freq_elec'.\n\n"
+                         "The following is required:\n  Expected one Integer satisfying value>=0.");
     expect_invalid_input("deepks_freq_missing_base_INPUT",
                          "deepks_out_freq_elec 2\n",
-                         "Requires deepks_out_base!=none");
+                         "deepks_out_base != none");
 
     Parameter enabled_param;
     testing::internal::CaptureStdout();

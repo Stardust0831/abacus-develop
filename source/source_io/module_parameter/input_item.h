@@ -25,6 +25,7 @@ class Input_Item
     {
         label = item.label;
         str_values = item.str_values;
+        explicit_in_input_ = item.explicit_in_input_;
         final_value.str(item.final_value.str());
         // Documentation fields
         category = item.category;
@@ -52,6 +53,27 @@ class Input_Item
     std::string default_value; ///< default value as string
     std::string unit;          ///< unit of measurement (empty if none)
     InputDomain domain;       ///< shared runtime validation and legal-value metadata
+
+    /// Attach a prerequisite to one option of this parameter.
+    void add_choice_requirement(const std::string& choice, const std::string& require)
+    {
+        domain.add_choice_requirement(label, choice, "", require);
+    }
+
+    /// An option may impose an additional prerequisite only in a given context.
+    void add_choice_requirement(const std::string& choice, const std::string& when,
+                                const std::string& require)
+    {
+        domain.add_choice_requirement(label, choice, when, require);
+    }
+
+    template <typename T>
+    void default_when(const std::string& when, const T& value)
+    {
+        const InputValue resolved(value);
+        domain.default_when(when, resolved);
+    }
+
     /// Set and validate the canonical availability expression. An empty value
     /// means that the item is always available.
     void set_availability(const std::string& value)
@@ -74,6 +96,13 @@ class Input_Item
         return !str_values.empty();
     }
 
+    /// Whether the keyword occurred in INPUT, including an explicitly empty value.
+    /// Defaults and normalization never change the origin of a request.
+    bool is_explicit() const
+    {
+        return explicit_in_input_;
+    }
+
     size_t get_size() const ///< get size of the input item
     {
         return str_values.size();
@@ -87,14 +116,17 @@ class Input_Item
     std::function<void(const Input_Item&, Parameter&)> read_value = [](const Input_Item& item, Parameter& param) {};
     /// check value function
     std::function<void(const Input_Item&, const Parameter&)> check_value = nullptr;
-    /// reset this value when some conditions are met
-    /// e.g. should only reset the value of this item
+    /// Resolve contextual defaults. Check is_explicit() for every affected
+    /// keyword: preserve valid requests and reject conflicts. Public auto/default
+    /// choices and equivalent representations may still be resolved.
     std::function<void(const Input_Item&, Parameter&)> reset_value = nullptr;
     /// get final_value function for output INPUT file
     std::function<void(Input_Item&, const Parameter&)> get_final_value = nullptr;
     // ====== !!! Do not add any more functions here.  ======
 
   private:
+    friend class ReadInput;
+    bool explicit_in_input_ = false;
     AvailabilityExpr availability_expr_;   ///< parsed condition tree
 };
 

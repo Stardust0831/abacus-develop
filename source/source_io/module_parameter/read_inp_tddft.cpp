@@ -7,6 +7,7 @@
 #include <cctype>
 #include <array>
 #include <cmath>
+#include <iomanip>
 #include <limits>
 
 namespace ModuleIO
@@ -388,20 +389,23 @@ Only effective for `lin_solver=gmres`; ignored otherwise.)";
     {
         Input_Item item("td_dt");
         item.domain.set_rule("value>0");
+        item.domain.set_active_when("esolver_type==tddft");
         item.annotation = "time step for evolving wavefunction";
         item.category = "Real-Time TDDFT (Common)";
         item.type = "Real";
-        item.description = R"(The time step used for electronic propagation. If `td_dt` is not specified, it is set to `md_dt / estep_per_md`. If `td_dt` is specified explicitly, `md_dt` is reset to `td_dt * estep_per_md`.)";
+        item.description = R"(The time step used for electronic propagation. The ionic and electronic time steps satisfy `md_dt = td_dt * estep_per_md`.)";
         item.default_value = "md_dt / estep_per_md";
         item.unit = "fs";
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            if (para.input.td_dt == -1.0)
-            {
-                GlobalV::ofs_running << "td_dt don't exist, set td_dt with md_dt" << std::endl;
-                para.input.td_dt = para.input.mdp.md_dt / para.input.estep_per_md;
-            }
-        };
+        item.domain.default_from("td_dt==-1", "md_dt / estep_per_md",
+                                 [](const Parameter& para) {
+                                     const double value = para.mdp.md_dt / para.inp.estep_per_md;
+                                     return InputValue(value);
+                                 });
         read_sync_double(input.td_dt);
+        item.get_final_value = [](Input_Item& item, const Parameter& para) {
+            item.final_value << std::setprecision(std::numeric_limits<double>::max_digits10)
+                             << para.inp.td_dt;
+        };
         this->add_item(item);
     }
     {
@@ -1393,14 +1397,18 @@ At `nspin = 2` this selects only the relaxation target; single-point runs still 
     }
     {
         Input_Item item("abs_wavelen_range");
+        item.domain.set_size(2);
+        const std::vector<double> default_range(2, 0.0);
+        item.default_when("", default_range);
         item.annotation = "the range of wavelength(nm) to output the absorption spectrum ";
         item.category = "Linear Response TDDFT";
         item.type = "Real Real";
-        item.description = "The range of the wavelength for the absorption spectrum calculation.";
+        item.description = "The range of the wavelength for the absorption spectrum calculation. Specify the lower and upper wavelengths.";
         item.default_value = "0.0 0.0";
         item.unit = "nm";
         item.read_value = [](const Input_Item& item, Parameter& para) {
             size_t count = item.get_size();
+            para.input.abs_wavelen_range.clear();
             for (int i = 0; i < count; i++)
             {
                 para.input.abs_wavelen_range.push_back(std::stod(item.str_values[i]));

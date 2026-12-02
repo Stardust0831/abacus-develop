@@ -173,13 +173,6 @@ void ReadInput::item_exx()
 * True: A two-step method is employed, i.e. in the inner iterations, density matrix is updated, while in the outer iterations, is calculated based on density matrix that converges in the inner iteration.)";
         item.default_value = "True";
         item.unit = "";
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            if (para.input.esolver_type == "tddft" && para.input.exx_separate_loop)
-            {
-                GlobalV::ofs_running << "For RT-TDDFT with hybrid functionals, only exx_separate_loop = 0 is supported" << std::endl;
-                para.input.exx_separate_loop = false;
-            }
-        };
         read_sync_bool(input.exx_separate_loop);
         this->add_item(item);
     }
@@ -642,6 +635,7 @@ Use the same scheme for consistent SCF and NSCF bands. A source configuration mi
     }
     {
         Input_Item item("exx_symmetry_realspace");
+        item.domain.add_requirement("exx_symmetry_realspace==true", "symmetry==1");
         item.annotation = "whether to reduce real-space sector in Hexx calculation";
         item.category = "Exact Exchange (LCAO)";
         item.type = "Boolean";
@@ -653,9 +647,7 @@ For multi-k calculations, D(k) is averaged over the unitary little group of each
         item.unit = "";
         item.set_availability("symmetry==1 and (dft_functional in [hse, hf, pbe0, scan0] or (basis_type==lcao and rpa==true))");
         read_sync_bool(input.exx_symmetry_realspace);
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            if (para.input.symmetry != "1") { para.input.exx_symmetry_realspace = false; }
-            };
+        item.default_when("symmetry!=1", false);
         this->add_item(item);
     }
     {
@@ -724,7 +716,7 @@ void ReadInput::item_dftu()
         item.default_value = "0";
         item.unit = "";
         read_sync_int(input.dft_plus_u);
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
+        item.reset_value = [this](const Input_Item& item, Parameter& para) {
             bool all_minus1 = true;
             for (int& val: para.input.l_channel)
             {
@@ -738,7 +730,9 @@ void ReadInput::item_dftu()
             {
                 if (para.input.dft_plus_u != 0)
                 {
-                    para.input.dft_plus_u = 0;
+                    const std::string requirement = "any(orbital_corr != -1)";
+                    this->reset_or_require(para, "dft_plus_u", para.input.dft_plus_u, 0,
+                        "dft_plus_u!=0", requirement, {"orbital_corr"});
                     ModuleBase::WARNING("ReadInput", "No atoms are correlated, DFT+U is closed!!!");
                 }
             }
@@ -837,10 +831,15 @@ SOC, spin constraints, force/stress, restart, EXX, U ramping, Yukawa U, occupati
         item.unit = "";
         item.read_value = [](const Input_Item& item, Parameter& para) {
             size_t count = item.get_size();
+            para.input.l_channel.clear();
             for (int i = 0; i < count; i++)
             {
                 para.input.l_channel.push_back(std::stoi(item.str_values[i]));
             }
+        };
+        item.reset_value = [this](const Input_Item& item, Parameter& para) {
+            if (para.input.ntype == 0) { return; }
+            this->resize_default_vector(para, "orbital_corr", para.input.l_channel, para.input.ntype, -1, "ntype");
         };
 
         item.check_value = [](const Input_Item& item, const Parameter& para) {
@@ -877,11 +876,17 @@ SOC, spin constraints, force/stress, restart, EXX, U ramping, Yukawa U, occupati
         item.unit = "";
         item.read_value = [](const Input_Item& item, Parameter& para) {
             size_t count = item.get_size();
+            para.input.hubbard_u_eV.clear();
+            para.sys.hubbard_u.clear();
             for (int i = 0; i < count; i++)
             {
                 para.input.hubbard_u_eV.push_back(std::stod(item.str_values[i]));
                 para.sys.hubbard_u.push_back(para.input.hubbard_u_eV[i] / ModuleBase::Ry_to_eV);
             }
+        };
+        item.reset_value = [this](const Input_Item& item, Parameter& para) {
+            if (para.input.ntype == 0) { return; }
+            this->resize_default_vector(para, "hubbard_u", para.input.hubbard_u_eV, para.input.ntype, 0.0, "ntype");
         };
         item.check_value = [](const Input_Item& item, const Parameter& para) {
             if (!item.is_read())
@@ -954,7 +959,7 @@ SOC, spin constraints, force/stress, restart, EXX, U ramping, Yukawa U, occupati
             para.input.uramping_eV = doublevalue;
             para.sys.uramping = para.input.uramping_eV / ModuleBase::Ry_to_eV;
         };
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
+        item.reset_value = [this](const Input_Item& item, Parameter& para) {
             bool all_minus1 = true;
             for (int& val: para.input.l_channel)
             {
@@ -968,6 +973,12 @@ SOC, spin constraints, force/stress, restart, EXX, U ramping, Yukawa U, occupati
             {
                 if (para.sys.uramping != 0.0)
                 {
+                    if (item.is_explicit() && para.input.uramping_eV > 0.0)
+                    {
+                        const std::string requirement = "any(orbital_corr != -1)";
+                        const std::string message = this->input_conflict(para, "uramping", "uramping>0", requirement, {"orbital_corr"});
+                        throw std::invalid_argument(message);
+                    }
                     para.sys.uramping = 0.0;
                     ModuleBase::WARNING("ReadInput", "No atoms are correlated, U-ramping is closed!!!");
                 }
@@ -1000,8 +1011,7 @@ SOC, spin constraints, force/stress, restart, EXX, U ramping, Yukawa U, occupati
         item.annotation = "legacy alias for init_occ_mat";
         item.category = "DFT+U correction";
         item.type = "Integer";
-        item.description = "Legacy alias for init_occ_mat with the same meaning. If both omc and "
-                           "init_occ_mat are present, init_occ_mat takes precedence.";
+        item.description = "Legacy alias for init_occ_mat with the same meaning.";
         item.default_value = "0";
         item.unit = "";
         read_sync_int(input.omc);

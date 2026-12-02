@@ -200,6 +200,7 @@ When false (default), both the direction and magnitude of the magnetic moment ar
     // Quasiatomic Orbital analysis
     {
         Input_Item item("qo_switch");
+        item.add_choice_requirement("true", "symmetry==-1 and out_wfc_lcao==1");
         item.annotation = "switch to control quasiatomic orbital analysis";
         item.category = "Quasiatomic Orbital (QO) analysis";
         item.type = "Boolean";
@@ -229,17 +230,16 @@ When false (default), both the direction and magnitude of the magnetic moment ar
         item.annotation = "strategy to generate generate radial orbitals";
         item.category = "Quasiatomic Orbital (QO) analysis";
         item.type = "Vector of String (1 or n values where n is the number of atomic types)";
-        item.description = "Strategy to generate radial orbitals for QO analysis. For hydrogen: energy-valence, for pswfc and szv: all";
+        item.description = "Strategy to generate radial orbitals for QO analysis. For hydrogen: energy-valence, for pswfc and szv: all. Provide one value for all species or exactly ntype values.";
         item.default_value = "for hydrogen: energy-valence, for pswfc and szv: all";
         item.unit = "";
         item.read_value = [](const Input_Item& item, Parameter& para) {
-            size_t count = item.get_size();
-            for (int i = 0; i < count; i++)
-            {
-                para.input.qo_strategy.push_back(item.str_values[i]);
-            }
+            para.input.qo_strategy = item.str_values;
         };
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
+        item.reset_value = [this](const Input_Item& item, Parameter& para) {
+            // ntype may still need to be inferred from STRU. Do not truncate
+            // an explicit list before that count is known.
+            if (para.input.ntype == 0) { return; }
             if (para.input.qo_strategy.size() != para.input.ntype)
             {
                 if (para.input.qo_strategy.size() == 1)
@@ -264,7 +264,7 @@ When false (default), both the direction and magnitude of the magnetic moment ar
                                                  "unexpected/unknown "
                                                  "qo_basis is found. Please check it.");
                     }
-                    para.input.qo_strategy.resize(para.input.ntype, default_strategy);
+                    this->resize_default_vector(para, "qo_strategy", para.input.qo_strategy, para.input.ntype, default_strategy, "ntype");
                 }
             }
         };
@@ -276,34 +276,37 @@ When false (default), both the direction and magnitude of the magnetic moment ar
         item.annotation = "rescale the shape of radial orbitals";
         item.category = "Quasiatomic Orbital (QO) analysis";
         item.type = "Vector of Real (n values where n is the number of atomic types; 1 value allowed for qo_basis=pswfc)";
-        item.description = "The screening coefficient for each atom type to rescale the shape of radial orbitals";
+        item.description = "The screening coefficient for each atom type to rescale the shape of radial orbitals. Provide ntype values, or one value for qo_basis=pswfc.";
         item.default_value = "0.1";
         item.unit = "Bohr^-1";
         item.read_value = [](const Input_Item& item, Parameter& para) {
             size_t count = item.get_size();
+            para.input.qo_screening_coeff.clear();
             for (int i = 0; i < count; i++)
             {
                 para.input.qo_screening_coeff.push_back(std::stod(item.str_values[i]));
             }
         };
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            if (!item.is_read())
+        item.reset_value = [this](const Input_Item& item, Parameter& para) {
+            if (para.input.ntype == 0) { return; }
+            if (!item.is_explicit() && !item.is_read())
             {
                 return;
             }
             if (para.input.qo_screening_coeff.size() != para.input.ntype)
             {
-                if (para.input.qo_basis == "pswfc")
+                if (para.input.qo_basis == "pswfc" && para.input.qo_screening_coeff.size() == 1)
                 {
-                    double default_screening_coeff
-                        = (para.input.qo_screening_coeff.size() == 1) ? para.input.qo_screening_coeff[0] : 0.1;
+                    const double default_screening_coeff = para.input.qo_screening_coeff[0];
                     para.input.qo_screening_coeff.resize(para.input.ntype, default_screening_coeff);
                 }
                 else
                 {
-                    ModuleBase::WARNING_QUIT("ReadInput",
-                                             "qo_screening_coeff should have the same number of "
-                                             "elements as ntype");
+                    const std::string requirement = "(count(qo_screening_coeff) = ntype) or "
+                        "((qo_basis = pswfc) and (count(qo_screening_coeff) = 1))";
+                    const std::string message = this->input_conflict(
+                        para, "qo_screening_coeff", "", requirement, {"ntype", "qo_basis"});
+                    throw std::invalid_argument(message);
                 }
             }
         };
@@ -804,16 +807,6 @@ When false (default), both the direction and magnitude of the magnetic moment ar
         item.default_value = "0.656";
         item.unit = "";
         read_sync_double(input.rdmft_power_alpha);
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            if( para.input.dft_functional == "hf" || para.input.dft_functional == "pbe0" )
-            {
-                para.input.rdmft_power_alpha = 1.0;
-            }
-            else if( para.input.dft_functional == "muller" )
-            {
-                para.input.rdmft_power_alpha = 0.5;
-            }
-        };
         this->add_item(item);
     }
 
