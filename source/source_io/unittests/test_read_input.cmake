@@ -3,6 +3,7 @@ set(input_file "${CASE_DIR}/INPUT")
 set(contents "INPUT_PARAMETERS\nbasis_type pw\nntype 1\n")
 set(expected_exit 1)
 set(expected_manual "input-main.html")
+set(expected_details)
 set(reader_flags)
 
 if(INPUT_CASE STREQUAL "missing_file")
@@ -33,17 +34,25 @@ elseif(INPUT_CASE STREQUAL "invalid_dependency")
   set(expected "Requires nspin==4")
   set(expected_manual "input-main.html#nspin")
 elseif(INPUT_CASE STREQUAL "explicit_force_conflict")
-  string(APPEND contents "calculation relax\ncal_force false\n")
+  string(APPEND contents "calculation md\nmd_tfirst 300\ncal_force false\n")
   set(expected "Invalid INPUT parameter 'cal_force': explicit 'false'")
   set(expected_manual "input-main.html#cal-force")
+  set(expected_details
+      "calculation = md (explicit)" "When: calculation==md"
+      "Requirement: Requires cal_force==true."
+      "Reason: Molecular dynamics requires atomic forces." "Action:")
 elseif(INPUT_CASE STREQUAL "explicit_cross_parameter_conflict")
   string(APPEND contents "bse_mem_save true\nbse_ri_hartree false\n")
   set(expected "Invalid INPUT parameter 'bse_ri_hartree': explicit 'false'")
   set(expected_manual "input-main.html#bse-ri-hartree")
+  set(expected_details "bse_mem_save = true (explicit)"
+                       "When: bse_mem_save==true" "Reason:" "Action:")
 elseif(INPUT_CASE STREQUAL "explicit_unit_conflict")
   string(APPEND contents "smearing_sigma_temp 1000\nsmearing_sigma 0.1\n")
   set(expected "smearing_sigma and smearing_sigma_temp specify inconsistent")
-  set(expected_manual "")
+  set(expected_manual "input-main.html#smearing-sigma-temp")
+  set(expected_details "smearing_sigma = 0.1 (explicit)" "Requirement:"
+                       "Reason:" "Action:")
 elseif(INPUT_CASE STREQUAL "explicit_inferred_ntype_conflict")
   file(WRITE "${CASE_DIR}/STRU"
        "ATOMIC_SPECIES\nSi 28 Si.upf\nO 16 O.upf\nLATTICE_CONSTANT\n1.0\n")
@@ -51,6 +60,8 @@ elseif(INPUT_CASE STREQUAL "explicit_inferred_ntype_conflict")
   set(reader_flags --infer-ntype)
   set(expected "requires exactly 2 values")
   set(expected_manual "input-main.html#orbital-corr")
+  set(expected_details "ntype = 2 (resolved)" "Requirement:" "Reason:"
+                       "Action:")
 elseif(INPUT_CASE STREQUAL "unsupported_libxc_cuda")
   string(APPEND contents "device gpu\ndevice_xc gpu\n")
   set(expected
@@ -157,7 +168,7 @@ if(NOT exit_count EQUAL 4)
 endif()
 if(expected_exit EQUAL 1)
   foreach(diagnostic IN ITEMS "${input_file}" "${expected}"
-                              "${expected_manual}")
+                              "${expected_manual}" ${expected_details})
     string(FIND "${output}" "${diagnostic}" found)
     if(found EQUAL -1)
       message(FATAL_ERROR "Missing diagnostic '${diagnostic}':\n${output}")

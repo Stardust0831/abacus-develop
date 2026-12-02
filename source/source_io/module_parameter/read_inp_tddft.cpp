@@ -973,7 +973,10 @@ In the velocity and hybrid gauges, ABACUS obtains the vector potential actually 
         item.reset_value = [](const Input_Item& item, Parameter& para) {
             if (item.is_explicit() && item.str_values.empty())
             {
-                throw std::invalid_argument("td_supsine_tstart requires a step list or default.\n");
+                const std::string supplied = longstring(item.str_values);
+                const std::string message = input_diagnostic(item.label, supplied, "explicit",
+                                                              "td_supsine_tstart requires a step list or default.");
+                throw std::invalid_argument(message);
             }
             std::vector<std::string> tokens = item.is_read() ? item.str_values : std::vector<std::string>(1, "default");
             for (std::string& token: tokens)
@@ -1003,7 +1006,10 @@ In the velocity and hybrid gauges, ABACUS obtains the vector potential actually 
         item.reset_value = [](const Input_Item& item, Parameter& para) {
             if (item.is_explicit() && item.str_values.empty())
             {
-                throw std::invalid_argument("td_supsine_tend requires a step list or default.\n");
+                const std::string supplied = longstring(item.str_values);
+                const std::string message = input_diagnostic(item.label, supplied, "explicit",
+                                                              "td_supsine_tend requires a step list or default.");
+                throw std::invalid_argument(message);
             }
             std::vector<std::string> tokens = item.is_read() ? item.str_values : std::vector<std::string>(1, "default");
             for (std::string& token: tokens)
@@ -1145,7 +1151,10 @@ void ReadInput::item_lr_tddft()
         item.reset_value = [](const Input_Item& item, Parameter& para) {
             if (item.is_explicit() && para.input.lr_init_xc_kernel.empty())
             {
-                throw std::invalid_argument("lr_init_xc_kernel requires at least one value.\n");
+                const std::string supplied = longstring(item.str_values);
+                const std::string message = input_diagnostic(item.label, supplied, "explicit",
+                                                              "lr_init_xc_kernel requires at least one value.");
+                throw std::invalid_argument(message);
             }
             if (para.input.lr_init_xc_kernel.empty()) { para.input.lr_init_xc_kernel.push_back("default"); }
             };
@@ -1422,7 +1431,10 @@ At `nspin = 2` this selects only the relaxation target; single-point runs still 
             size_t count = item.get_size();
             if (count != 2)
             {
-                throw std::invalid_argument("abs_wavelen_range requires exactly two values.\n");
+                const std::string supplied = longstring(item.str_values);
+                const std::string message = input_diagnostic(item.label, supplied, "explicit",
+                                                              "abs_wavelen_range requires exactly two values.");
+                throw std::invalid_argument(message);
             }
             para.input.abs_wavelen_range.clear();
             for (int i = 0; i < count; i++)

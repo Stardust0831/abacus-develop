@@ -233,11 +233,11 @@ TEST_F(InputTest, RejectsExplicitValuesThatContextWouldOverwrite)
         {"force_thr 0.001\nforce_thr_ev 0.1\n", "force_thr and force_thr_ev"},
         {"smearing_sigma 0.1\nsmearing_sigma_temp 1000\n", "smearing_sigma and smearing_sigma_temp"},
         {"smearing_sigma_temp 1000\nsmearing_sigma 0.1\n", "smearing_sigma and smearing_sigma_temp"},
-        {"out_hsk 0\nout_mat_hs 1\n", "Conflicting explicit"},
-        {"out_hsr 1\nout_hsr_npz true\n", "Conflicting explicit"},
-        {"out_mat_tk 0\nout_mat_h_t 1\n", "Conflicting explicit"},
-        {"init_occ_mat 0\nomc 1\n", "Conflicting explicit"},
-        {"out_eband false\nout_eband_terms true\n", "Conflicting explicit"},
+        {"out_hsk 0\nout_mat_hs 1\n", "Requirement: Both spellings must request the same setting."},
+        {"out_hsr 1\nout_hsr_npz true\n", "Requirement: Both spellings must request the same setting."},
+        {"out_mat_tk 0\nout_mat_h_t 1\n", "Requirement: Both spellings must request the same setting."},
+        {"init_occ_mat 0\nomc 1\n", "Requirement: Both spellings must request the same setting."},
+        {"out_eband false\nout_eband_terms true\n", "Requirement: Both spellings must request the same setting."},
         {"qo_strategy all all\n", "qo_strategy"},
         {"qo_basis pswfc\nqo_screening_coeff 0.1 0.2\n", "qo_screening_coeff"},
         {"orbital_corr 2 2\n", "orbital_corr"},
@@ -255,6 +255,19 @@ TEST_F(InputTest, RejectsExplicitValuesThatContextWouldOverwrite)
         const std::string values = "ntype 1\n" + test.first;
         expect_invalid_input(filename, values, test.second);
     }
+}
+
+TEST_F(InputTest, RequirementValidationDoesNotRepairExplicitForce)
+{
+    const std::string filename = testing::TempDir() + "abacus_explicit_force_requirement_INPUT";
+    const std::string values = "ntype 1\ncalculation md\nmd_tfirst 300\ncal_force false\n";
+    Parameter param;
+    testing::internal::CaptureStdout();
+    EXPECT_THROW(read_parameters(filename, values, param), std::runtime_error);
+    const std::string output = testing::internal::GetCapturedStdout();
+    EXPECT_FALSE(param.inp.cal_force);
+    EXPECT_THAT(output, testing::HasSubstr("calculation = md (explicit)"));
+    EXPECT_THAT(output, testing::HasSubstr("Reason: Molecular dynamics requires atomic forces."));
 }
 
 TEST_F(InputTest, RejectsExplicitPrivateDefaultSentinels)
@@ -652,7 +665,8 @@ TEST_F(InputTest, ValidateDeepksOutputFrequency)
 
     expect_invalid_input("deepks_freq_negative_INPUT",
                          "deepks_out_freq_elec -1\n",
-                         "Invalid INPUT parameter 'deepks_out_freq_elec': supplied '-1'. Expected one Integer satisfying value>=0.");
+                         "Invalid INPUT parameter 'deepks_out_freq_elec': supplied '-1'.\n"
+                         "Requirement: Expected one Integer satisfying value>=0.");
     expect_invalid_input("deepks_freq_missing_base_INPUT",
                          "deepks_out_freq_elec 2\n",
                          "Requires deepks_out_base!=none");

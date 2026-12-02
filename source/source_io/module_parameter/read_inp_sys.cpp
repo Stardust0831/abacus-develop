@@ -359,30 +359,36 @@ Socket mode always computes energy. Force and stress extraction follows cal_forc
             }
             if (para.input.calculation == "md" && para.input.symmetry != "-1")
             {
-                this->reset_or_require(item, "symmetry", para.input.symmetry, "0");
+                this->reset_or_require(para, "symmetry", para.input.symmetry, "0",
+                    {"calculation"}, "MD supports symmetry=0 or -1.");
             }
             if (para.input.efield_flag && para.input.symmetry != "-1")
             {
-                this->reset_or_require(item, "symmetry", para.input.symmetry, "0");
+                this->reset_or_require(para, "symmetry", para.input.symmetry, "0",
+                    {"efield_flag"}, "An external electric field supports symmetry=0 or -1.");
             }
             if (para.input.esolver_type == "tddft")
             {
-                this->reset_or_require(item, "symmetry", para.input.symmetry, "-1");
+                this->reset_or_require(para, "symmetry", para.input.symmetry, "-1",
+                    {"esolver_type"}, "RT-TDDFT requires symmetry reduction to be disabled.");
             }
             if (para.input.qo_switch)
             {
-                this->reset_or_require(item, "symmetry", para.input.symmetry, "-1"); // disable kpoint reduce
+                this->reset_or_require(para, "symmetry", para.input.symmetry, "-1",
+                    {"qo_switch"}, "QO analysis requires symmetry reduction to be disabled."); // disable kpoint reduce
             }
             if (para.input.berry_phase)
             {
-                this->reset_or_require(item, "symmetry", para.input.symmetry, "-1"); // disable kpoint reduce
+                this->reset_or_require(para, "symmetry", para.input.symmetry, "-1",
+                    {"berry_phase"}, "Berry-phase calculations require symmetry reduction to be disabled."); // disable kpoint reduce
             }
             // Per-atom SCCS cavity widths can differ between equivalent atoms,
             // which the symmetry analysis does not see.
             const bool sccs_full = para.input.imp_sol == 2 && para.input.sccs_solvent_mode == "full";
             if (sccs_full && para.input.sccs_corespread.size() > 1 && para.input.symmetry == "1")
             {
-                this->reset_or_require(item, "symmetry", para.input.symmetry, "0");
+                this->reset_or_require(para, "symmetry", para.input.symmetry, "0",
+                    {"imp_sol", "sccs_solvent_mode", "sccs_corespread"}, "Full SCCS with per-atom cavity widths cannot use crystal-symmetry reduction.");
             }
         };
         item.description += "\n\nExplicit symmetry is preserved. MD and electric-field calculations require 0 or -1; RT-TDDFT, QO and Berry-phase calculations require -1. Incompatible explicit choices are rejected.";
@@ -421,19 +427,26 @@ Socket mode always computes energy. Force and stress extraction follows cal_forc
     }
     {
         Input_Item item("cal_force");
+        item.domain.add_requirement("calculation==md", "cal_force==true",
+                                    "Molecular dynamics requires atomic forces.");
+        item.domain.add_requirement("calculation in [relax, cell-relax]", "cal_force==true",
+                                    "Geometry relaxation requires atomic forces.");
+        item.domain.add_requirement("calculation in [get_wf, get_pchg, get_s]", "cal_force==false",
+                                    "These postprocessing tasks do not support force evaluation.");
         item.annotation = "if calculate the force at the end of the electronic iteration";
         item.category = "System variables";
         item.type = "Boolean";
         item.description = R"(If set to True, calculate the force at the end of the electronic iteration.
 In socket_driver mode, this flag controls whether the returned frame advertises forces; it is not forced on by the socket protocol.)";
         item.default_value = "False";
-        item.reset_value = [this](const Input_Item& item, Parameter& para) {
+        item.reset_value = [](const Input_Item& item, Parameter& para) {
+            if (item.is_explicit()) { return; }
             std::vector<std::string> use_force = {"cell-relax", "relax", "md"};
             std::vector<std::string> not_use_force = {"get_wf", "get_pchg", "get_s"};
             if (std::find(use_force.begin(), use_force.end(), para.input.calculation) != use_force.end())
             {
                 const bool changed = !para.input.cal_force;
-                this->reset_or_require(item, "cal_force", para.input.cal_force, true);
+                para.input.cal_force = true;
                 if (changed)
                 {
                     ModuleBase::GlobalFunc::AUTO_SET("cal_force", "true");
@@ -442,7 +455,7 @@ In socket_driver mode, this flag controls whether the returned frame advertises 
             else if (std::find(not_use_force.begin(), not_use_force.end(), para.input.calculation) != not_use_force.end())
             {
                 const bool changed = para.input.cal_force;
-                this->reset_or_require(item, "cal_force", para.input.cal_force, false);
+                para.input.cal_force = false;
                 if (changed)
                 {
                     ModuleBase::GlobalFunc::AUTO_SET("cal_force", "false");
@@ -450,7 +463,7 @@ In socket_driver mode, this flag controls whether the returned frame advertises 
             }
         };
         read_sync_bool(input.cal_force);
-        item.description += "\n\nMD, relax and cell-relax require true; get_wf, get_pchg and get_s require false. Omitted values are selected automatically; conflicting explicit values are errors.";
+        item.description += "\n\nOmitted values are selected for the calculation task; explicit values must satisfy the requirements above.";
         this->add_item(item);
     }
     {
@@ -482,8 +495,12 @@ In socket_driver mode, this flag controls whether the returned frame advertises 
             {
                 if (GlobalV::NPROC != para.input.kpar * para.input.bndpar)
                 {
-                    const int required_kpar = GlobalV::NPROC / para.input.bndpar;
-                    this->reset_or_require(item, "kpar", para.input.kpar, required_kpar);
+                    const int total_processes = GlobalV::NPROC;
+                    const int required_kpar = total_processes / para.input.bndpar;
+                    const std::string parallel_reason = "GPU PW requires kpar*bndpar to equal the MPI process count ("
+                        + std::to_string(total_processes) + ").";
+                    this->reset_or_require(para, "kpar", para.input.kpar, required_kpar,
+                        {"device", "basis_type", "bndpar"}, parallel_reason);
                     ModuleBase::WARNING("ReadInput",
                         "kpar is not compatible with the number of processors, auto set kpar value.");
                 }
@@ -727,14 +744,16 @@ For `basis_type=lcao_in_pw`, `init_wfc` must be `nao`. An omitted value is selec
             if ((para.input.calculation == "get_pchg" || para.input.calculation == "get_wf")
                 && para.input.init_wfc != "file")
             {
-                this->reset_or_require(item, "init_wfc", para.input.init_wfc, "file");
+                this->reset_or_require(para, "init_wfc", para.input.init_wfc, "file",
+                    {"calculation", "basis_type"}, "This task reads existing wavefunctions.");
                 para.input.init_wfc_file_format.clear();
             }
             if (para.input.basis_type == "lcao_in_pw")
             {
                 if (para.input.init_wfc != "nao")
                 {
-                    this->reset_or_require(item, "init_wfc", para.input.init_wfc, "nao");
+                    this->reset_or_require(para, "init_wfc", para.input.init_wfc, "nao",
+                        {"calculation", "basis_type"}, "The lcao_in_pw basis requires numerical atomic-orbital initialization.");
                     GlobalV::ofs_warning << "init_wfc is set to nao when "
                                             "basis_type is lcao_in_pw"
                                          << std::endl;
@@ -795,7 +814,8 @@ For `basis_type=lcao_in_pw`, `init_wfc` must be `nao`. An omitted value is selec
         item.reset_value = [this](const Input_Item& item, Parameter& para) {
             if (para.input.calculation == "get_pchg" || para.input.calculation == "get_wf")
             {
-                this->reset_or_require(item, "init_chg", para.input.init_chg, "atomic");
+                this->reset_or_require(para, "init_chg", para.input.init_chg, "atomic",
+                    {"calculation"}, "This postprocessing task requires atomic charge initialization.");
             }
             if (para.input.calculation == "nscf" || para.input.calculation == "get_s")
             {
@@ -805,7 +825,8 @@ For `basis_type=lcao_in_pw`, `init_wfc` must be `nao`. An omitted value is selec
                     para.input.init_chg != "dm_no_renormalize" &&
                     para.input.init_chg != "hr")
                 {
-                    this->reset_or_require(item, "init_chg", para.input.init_chg, "file");
+                    this->reset_or_require(para, "init_chg", para.input.init_chg, "file",
+                        {"calculation"}, "NSCF and overlap tasks require a charge or density matrix read from file.");
                     ModuleBase::GlobalFunc::AUTO_SET("init_chg", para.input.init_chg);
                 }
             }
@@ -834,7 +855,8 @@ For `basis_type=lcao_in_pw`, `init_wfc` must be `nao`. An omitted value is selec
             {
                 if (para.input.mdp.md_tfirst < 0 || para.input.mdp.md_restart)
                 {
-                    this->reset_or_require(item, "init_vel", para.input.init_vel, true);
+                    this->reset_or_require(para, "init_vel", para.input.init_vel, true,
+                        {"calculation", "md_restart", "md_tfirst"}, "An MD restart or an unspecified initial temperature requires velocities from STRU.");
                 }
             }
         };
@@ -863,28 +885,34 @@ Legal values are 0 and 1. For calculation=scf or relax, mem_saver must be 0; set
     }
     {
         Input_Item item("cal_stress");
+        item.domain.add_requirement("calculation==cell-relax", "cal_stress==true",
+                                    "Cell relaxation requires stress to update the simulation cell.");
+        item.domain.add_requirement(
+            "calculation==md and (esolver_type in [lj, dp] or md_type in [msst, npt])", "cal_stress==true",
+            "These MD modes require stress evaluation in the current implementation.");
         item.annotation = "calculate the stress or not";
         item.category = "System variables";
         item.type = "Boolean";
         item.description = R"(If set to True, calculate the stress at the end of the electronic iteration.
 In socket_driver mode, this flag independently controls whether the returned frame advertises stress/virial.)";
         item.default_value = "False";
-        item.reset_value = [this](const Input_Item& item, Parameter& para) {
+        item.reset_value = [](const Input_Item& item, Parameter& para) {
+            if (item.is_explicit()) { return; }
             if (para.input.calculation == "md")
             {
                 if (para.input.esolver_type == "lj" || para.input.esolver_type == "dp"
                     || para.input.mdp.md_type == "msst" || para.input.mdp.md_type == "npt")
                 {
-                    this->reset_or_require(item, "cal_stress", para.input.cal_stress, true);
+                    para.input.cal_stress = true;
                 }
             }
             else if (para.input.calculation == "cell-relax")
             {
-                this->reset_or_require(item, "cal_stress", para.input.cal_stress, true);
+                para.input.cal_stress = true;
             }
         };
         read_sync_bool(input.cal_stress);
-        item.description += "\n\nCell relaxation and MD with NPT, MSST, LJ or DP require true. An explicit false in these modes is rejected.";
+        item.description += "\n\nOmitted values are selected for the calculation task; explicit values must satisfy the requirements above.";
         this->add_item(item);
     }
     {
@@ -1229,7 +1257,8 @@ updates structures smoothly enough for second-order extrapolation.)";
             {
                 if (item.is_explicit() && item.str_values.front() != "default")
                 {
-                    this->reset_or_require(item, "chg_extrap", para.input.chg_extrap, "atomic");
+                    this->reset_or_require(para, "chg_extrap", para.input.chg_extrap, "atomic",
+                        {"calculation"}, "This postprocessing task requires atomic charge initialization.");
                 }
                 else { para.input.chg_extrap = "atomic"; }
             }
@@ -1574,7 +1603,8 @@ updates structures smoothly enough for second-order extrapolation.)";
             if (para.input.stru_file == "")
             {
                 GlobalV::ofs_warning << "kpoint_file is set to KPT when stru_file is not set" << std::endl;
-                this->reset_or_require(item, "stru_file", para.input.stru_file, "KPT");
+                this->reset_or_require(para, "stru_file", para.input.stru_file, "KPT",
+                    {"kpoint_file"}, "The legacy k-point-file fallback would replace the explicitly empty structure-file setting.");
             }
         };
         this->add_item(item);

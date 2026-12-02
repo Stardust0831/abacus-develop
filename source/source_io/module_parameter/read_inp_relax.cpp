@@ -65,7 +65,8 @@ void ReadInput::item_relax()
             {
                 if (para.input.relax_nmax != 0)
                 {
-                    this->reset_or_require(item, "relax_nmax", para.input.relax_nmax, 1);
+                    this->reset_or_require(para, "relax_nmax", para.input.relax_nmax, 1,
+                        {"calculation"}, "This task evaluates a single configuration; only 0 (dry run) or 1 is supported.");
                 }
             }
             else if (calculation == "relax" || calculation == "cell-relax")
@@ -111,8 +112,11 @@ void ReadInput::item_relax()
                 const double tolerance = 1e-12 * std::max(1.0, std::abs(expected_ev));
                 if (std::abs(para.input.force_thr_ev - expected_ev) > tolerance)
                 {
-                    throw std::invalid_argument("force_thr and force_thr_ev specify inconsistent force thresholds. "
-                                                "Set one unit or provide consistent values.\n");
+                    const std::string message = this->input_conflict(
+                        para, "force_thr", {"force_thr_ev"}, "force_thr_ev = force_thr * 13.6058 / 0.529177",
+                        "force_thr and force_thr_ev specify inconsistent force thresholds.",
+                        "Set one unit or provide consistent values.");
+                    throw std::invalid_argument(message);
                 }
                 return;
             }

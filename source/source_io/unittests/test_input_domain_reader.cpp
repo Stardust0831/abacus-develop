@@ -83,6 +83,72 @@ TEST_F(InputDomainReaderTest, KeepsExplicitValuesAndContextualDefaults)
     EXPECT_EQ(input.inp.gga_grad, 0);
 }
 
+TEST_F(InputDomainReaderTest, RequirementsExplainTheCalculationContext)
+{
+    const std::string md = reject_input("calculation md\nmd_tfirst 300\ncal_force false\n");
+    EXPECT_NE(md.find("Invalid INPUT parameter 'cal_force': explicit 'false'."), std::string::npos);
+    EXPECT_NE(md.find("Context:\n  calculation = md (explicit)"), std::string::npos);
+    EXPECT_NE(md.find("When: calculation==md"), std::string::npos);
+    EXPECT_NE(md.find("Requirement: Requires cal_force==true."), std::string::npos);
+    EXPECT_NE(md.find("Reason: Molecular dynamics requires atomic forces."), std::string::npos);
+    EXPECT_NE(md.find("Action:"), std::string::npos);
+    EXPECT_NE(md.find("input-main.html#cal-force"), std::string::npos);
+    EXPECT_EQ(md.find("Rule 'cal_force'"), std::string::npos);
+
+    const std::string cell = reject_input("calculation cell-relax\ncal_stress false\n");
+    EXPECT_NE(cell.find("calculation = cell-relax (explicit)"), std::string::npos);
+    EXPECT_NE(cell.find("When: calculation==cell-relax"), std::string::npos);
+    EXPECT_NE(cell.find("Reason: Cell relaxation requires stress"), std::string::npos);
+
+    const std::string npt = reject_input("calculation md\nmd_type npt\nmd_tfirst 300\ncal_stress false\n");
+    EXPECT_NE(npt.find("calculation = md (explicit)"), std::string::npos);
+    EXPECT_NE(npt.find("md_type = npt (explicit)"), std::string::npos);
+    EXPECT_NE(npt.find("cal_stress==true"), std::string::npos);
+}
+
+TEST_F(InputDomainReaderTest, ContextualDiagnosticsPreserveOriginalRequests)
+{
+    const std::string time = reject_input("md_dt 1\ntd_dt 0.25\n");
+    EXPECT_NE(time.find("Invalid INPUT parameter 'md_dt': explicit '1'."), std::string::npos);
+    EXPECT_NE(time.find("td_dt = 0.25 (explicit)"), std::string::npos);
+    EXPECT_NE(time.find("estep_per_md = 1 (resolved)"), std::string::npos);
+    EXPECT_NE(time.find("Requirement: md_dt = 0.25"), std::string::npos);
+    EXPECT_NE(time.find("Reason: The ionic time step must equal"), std::string::npos);
+
+    const std::string preset = reject_input("of_kinetic mpn\nof_ml_gamma true\n");
+    EXPECT_NE(preset.find("of_kinetic = mpn (explicit)"), std::string::npos);
+    EXPECT_EQ(preset.find("of_kinetic = ml (explicit)"), std::string::npos);
+    EXPECT_NE(preset.find("Requirement: of_ml_gamma = false"), std::string::npos);
+    EXPECT_NE(preset.find("Reason: The selected MPN/CPN5 preset"), std::string::npos);
+}
+
+TEST_F(InputDomainReaderTest, CrossParameterAndUnitErrorsUseTheSameFormat)
+{
+    const std::string bse = reject_input("bse_mem_save true\nbse_continue 1\n");
+    EXPECT_NE(bse.find("Invalid INPUT parameter 'bse_continue': explicit '1'."), std::string::npos);
+    EXPECT_NE(bse.find("bse_mem_save = true (explicit)"), std::string::npos);
+    EXPECT_NE(bse.find("When: bse_mem_save==true"), std::string::npos);
+    EXPECT_NE(bse.find("Requirement: Requires bse_continue==0."), std::string::npos);
+    EXPECT_NE(bse.find("Reason: The BSE memory-saving mode"), std::string::npos);
+
+    const std::string alias = reject_input("out_hsk 0\nout_mat_hs 1\n");
+    EXPECT_NE(alias.find("'out_hsk': explicit '0'"), std::string::npos);
+    EXPECT_NE(alias.find("out_mat_hs = 1 (explicit)"), std::string::npos);
+    EXPECT_NE(alias.find("Requirement: Both spellings must request the same setting."), std::string::npos);
+    EXPECT_NE(alias.find("input-main.html#out-hsk"), std::string::npos);
+
+    for (const std::string input : {"smearing_sigma 0.1\nsmearing_sigma_temp 1000\n",
+                                    "smearing_sigma_temp 1000\nsmearing_sigma 0.1\n"})
+    {
+        const std::string error = reject_input(input);
+        EXPECT_NE(error.find("'smearing_sigma_temp': explicit '1000'"), std::string::npos);
+        EXPECT_NE(error.find("smearing_sigma = 0.1 (explicit)"), std::string::npos);
+        EXPECT_NE(error.find("Requirement: smearing_sigma = 3.166815e-6 * smearing_sigma_temp"), std::string::npos);
+        EXPECT_NE(error.find("Action: Set one unit or provide consistent values."), std::string::npos);
+        EXPECT_NE(error.find("input-main.html#smearing-sigma-temp"), std::string::npos);
+    }
+}
+
 TEST_F(InputDomainReaderTest, RejectsMalformedAndOutOfDomainExplicitValues)
 {
     for (const std::string value : {"3", "0", "-1", "2abc", "2.0", "2 4", "999999999999999999999"})
@@ -473,7 +539,8 @@ TEST_F(InputDomainReaderTest, ChecksTypesRangesAndDependenciesThroughOnePath)
     }
     // The legacy nupdown reset used to erase this conflicting explicit value.
     const std::string output = reject_input("nupdown 1\nnspin 1\n");
-    EXPECT_NE(output.find("nupdown=1"), std::string::npos);
+    EXPECT_NE(output.find("'nupdown': explicit '1'"), std::string::npos);
+    EXPECT_NE(output.find("nspin = 1 (explicit)"), std::string::npos);
     EXPECT_NE(output.find("Requires nupdown==0"), std::string::npos);
 }
 
@@ -521,6 +588,22 @@ TEST(InputDomainHelp, ExportsTheRuntimeRules)
     const ModuleIO::ParameterMetadata criterion = ModuleIO::ParameterHelp::get_metadata("scf_thr_type");
     EXPECT_EQ(criterion.allowed_values, "1, 2");
     EXPECT_NE(spin.requirements.find("nspin==4"), std::string::npos);
+    const ModuleIO::ParameterMetadata force = ModuleIO::ParameterHelp::get_metadata("cal_force");
+    EXPECT_NE(force.requirements.find("When calculation==md: require cal_force==true ("), std::string::npos);
+    EXPECT_NE(force.requirements.find("Molecular dynamics requires atomic forces."), std::string::npos);
+    EXPECT_NE(dump.find(force.requirements), std::string::npos);
+    std::ostringstream force_help;
+    ASSERT_TRUE(ModuleIO::ParameterHelp::show_parameter_help("cal_force", force_help));
+    const std::string wrapped = force_help.str();
+    std::istringstream words(wrapped);
+    std::string word;
+    std::string unwrapped;
+    while (words >> word)
+    {
+        if (!unwrapped.empty()) { unwrapped += ' '; }
+        unwrapped += word;
+    }
+    EXPECT_NE(unwrapped.find("Molecular dynamics requires atomic forces."), std::string::npos);
 }
 
 } // namespace

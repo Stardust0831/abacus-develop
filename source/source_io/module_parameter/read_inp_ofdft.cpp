@@ -46,99 +46,151 @@ void ReadInput::item_ofdft()
             }
         };
         item.reset_value = [this](const Input_Item& item, Parameter& para) {
+            const std::vector<std::string> preset_context = {"of_kinetic"};
+            const std::string preset_reason = "The selected MPN/CPN5 preset fixes these ML kinetic-energy settings.";
             // Set the default parameters for MPN or CPN5 KEDF
             if (para.input.of_kinetic == "mpn")
             {
                 para.input.of_kinetic = "ml";
 
-                this->reset_or_require(item, "of_ml_feg", para.input.of_ml_feg, 3);
-                this->reset_or_require(item, "of_ml_nkernel", para.input.of_ml_nkernel, 1);
+                this->reset_or_require(para, "of_ml_feg", para.input.of_ml_feg, 3,
+                    preset_context, preset_reason);
+                this->reset_or_require(para, "of_ml_nkernel", para.input.of_ml_nkernel, 1,
+                    preset_context, preset_reason);
                 const std::vector<int> required_of_ml_kernel = {1};
-                this->reset_or_require(item, "of_ml_kernel", para.input.of_ml_kernel, required_of_ml_kernel);
+                this->reset_or_require(para, "of_ml_kernel", para.input.of_ml_kernel, required_of_ml_kernel,
+                    preset_context, preset_reason);
                 const std::vector<double> required_of_ml_kernel_scaling = {1.0};
-                this->reset_or_require(item, "of_ml_kernel_scaling", para.input.of_ml_kernel_scaling, required_of_ml_kernel_scaling);
+                this->reset_or_require(para, "of_ml_kernel_scaling", para.input.of_ml_kernel_scaling, required_of_ml_kernel_scaling,
+                    preset_context, preset_reason);
                 const std::vector<double> required_of_ml_yukawa_alpha = {1.0};
-                this->reset_or_require(item, "of_ml_yukawa_alpha", para.input.of_ml_yukawa_alpha, required_of_ml_yukawa_alpha);
-                this->reset_or_require(item, "of_ml_gamma", para.input.of_ml_gamma, false);
-                this->reset_or_require(item, "of_ml_p", para.input.of_ml_p, false);
-                this->reset_or_require(item, "of_ml_q", para.input.of_ml_q, false);
-                this->reset_or_require(item, "of_ml_tanhp", para.input.of_ml_tanhp, true);
-                this->reset_or_require(item, "of_ml_tanhq", para.input.of_ml_tanhq, false);
-                this->reset_or_require(item, "of_ml_chi_p", para.input.of_ml_chi_p, 0.2);
-                this->reset_or_require(item, "of_ml_chi_q", para.input.of_ml_chi_q, 0.1);
+                this->reset_or_require(para, "of_ml_yukawa_alpha", para.input.of_ml_yukawa_alpha, required_of_ml_yukawa_alpha,
+                    preset_context, preset_reason);
+                this->reset_or_require(para, "of_ml_gamma", para.input.of_ml_gamma, false,
+                    preset_context, preset_reason);
+                this->reset_or_require(para, "of_ml_p", para.input.of_ml_p, false,
+                    preset_context, preset_reason);
+                this->reset_or_require(para, "of_ml_q", para.input.of_ml_q, false,
+                    preset_context, preset_reason);
+                this->reset_or_require(para, "of_ml_tanhp", para.input.of_ml_tanhp, true,
+                    preset_context, preset_reason);
+                this->reset_or_require(para, "of_ml_tanhq", para.input.of_ml_tanhq, false,
+                    preset_context, preset_reason);
+                this->reset_or_require(para, "of_ml_chi_p", para.input.of_ml_chi_p, 0.2,
+                    preset_context, preset_reason);
+                this->reset_or_require(para, "of_ml_chi_q", para.input.of_ml_chi_q, 0.1,
+                    preset_context, preset_reason);
                 const std::vector<int> required_of_ml_gammanl = {0};
-                this->reset_or_require(item, "of_ml_gammanl", para.input.of_ml_gammanl, required_of_ml_gammanl);
+                this->reset_or_require(para, "of_ml_gammanl", para.input.of_ml_gammanl, required_of_ml_gammanl,
+                    preset_context, preset_reason);
                 const std::vector<int> required_of_ml_pnl = {0};
-                this->reset_or_require(item, "of_ml_pnl", para.input.of_ml_pnl, required_of_ml_pnl);
+                this->reset_or_require(para, "of_ml_pnl", para.input.of_ml_pnl, required_of_ml_pnl,
+                    preset_context, preset_reason);
                 const std::vector<int> required_of_ml_qnl = {0};
-                this->reset_or_require(item, "of_ml_qnl", para.input.of_ml_qnl, required_of_ml_qnl);
+                this->reset_or_require(para, "of_ml_qnl", para.input.of_ml_qnl, required_of_ml_qnl,
+                    preset_context, preset_reason);
                 const std::vector<int> required_of_ml_xi = {0};
-                this->reset_or_require(item, "of_ml_xi", para.input.of_ml_xi, required_of_ml_xi);
+                this->reset_or_require(para, "of_ml_xi", para.input.of_ml_xi, required_of_ml_xi,
+                    preset_context, preset_reason);
                 const std::vector<int> required_of_ml_tanhxi = {1};
-                this->reset_or_require(item, "of_ml_tanhxi", para.input.of_ml_tanhxi, required_of_ml_tanhxi);
+                this->reset_or_require(para, "of_ml_tanhxi", para.input.of_ml_tanhxi, required_of_ml_tanhxi,
+                    preset_context, preset_reason);
                 const std::vector<int> required_of_ml_tanhxi_nl = {1};
-                this->reset_or_require(item, "of_ml_tanhxi_nl", para.input.of_ml_tanhxi_nl, required_of_ml_tanhxi_nl);
+                this->reset_or_require(para, "of_ml_tanhxi_nl", para.input.of_ml_tanhxi_nl, required_of_ml_tanhxi_nl,
+                    preset_context, preset_reason);
                 const std::vector<int> required_of_ml_tanh_pnl = {0};
-                this->reset_or_require(item, "of_ml_tanh_pnl", para.input.of_ml_tanh_pnl, required_of_ml_tanh_pnl);
+                this->reset_or_require(para, "of_ml_tanh_pnl", para.input.of_ml_tanh_pnl, required_of_ml_tanh_pnl,
+                    preset_context, preset_reason);
                 const std::vector<int> required_of_ml_tanh_qnl = {0};
-                this->reset_or_require(item, "of_ml_tanh_qnl", para.input.of_ml_tanh_qnl, required_of_ml_tanh_qnl);
+                this->reset_or_require(para, "of_ml_tanh_qnl", para.input.of_ml_tanh_qnl, required_of_ml_tanh_qnl,
+                    preset_context, preset_reason);
                 const std::vector<int> required_of_ml_tanhp_nl = {1};
-                this->reset_or_require(item, "of_ml_tanhp_nl", para.input.of_ml_tanhp_nl, required_of_ml_tanhp_nl);
+                this->reset_or_require(para, "of_ml_tanhp_nl", para.input.of_ml_tanhp_nl, required_of_ml_tanhp_nl,
+                    preset_context, preset_reason);
                 const std::vector<int> required_of_ml_tanhq_nl = {0};
-                this->reset_or_require(item, "of_ml_tanhq_nl", para.input.of_ml_tanhq_nl, required_of_ml_tanhq_nl);
+                this->reset_or_require(para, "of_ml_tanhq_nl", para.input.of_ml_tanhq_nl, required_of_ml_tanhq_nl,
+                    preset_context, preset_reason);
                 const std::vector<double> required_of_ml_chi_xi = {1.0};
-                this->reset_or_require(item, "of_ml_chi_xi", para.input.of_ml_chi_xi, required_of_ml_chi_xi);
+                this->reset_or_require(para, "of_ml_chi_xi", para.input.of_ml_chi_xi, required_of_ml_chi_xi,
+                    preset_context, preset_reason);
                 const std::vector<double> required_of_ml_chi_pnl = {0.2};
-                this->reset_or_require(item, "of_ml_chi_pnl", para.input.of_ml_chi_pnl, required_of_ml_chi_pnl);
+                this->reset_or_require(para, "of_ml_chi_pnl", para.input.of_ml_chi_pnl, required_of_ml_chi_pnl,
+                    preset_context, preset_reason);
                 const std::vector<double> required_of_ml_chi_qnl = {0.1};
-                this->reset_or_require(item, "of_ml_chi_qnl", para.input.of_ml_chi_qnl, required_of_ml_chi_qnl);
+                this->reset_or_require(para, "of_ml_chi_qnl", para.input.of_ml_chi_qnl, required_of_ml_chi_qnl,
+                    preset_context, preset_reason);
             }
 
             if (para.input.of_kinetic == "cpn5")
             {
                 para.input.of_kinetic = "ml";
 
-                this->reset_or_require(item, "of_ml_feg", para.input.of_ml_feg, 3);
-                this->reset_or_require(item, "of_ml_nkernel", para.input.of_ml_nkernel, 5);
+                this->reset_or_require(para, "of_ml_feg", para.input.of_ml_feg, 3,
+                    preset_context, preset_reason);
+                this->reset_or_require(para, "of_ml_nkernel", para.input.of_ml_nkernel, 5,
+                    preset_context, preset_reason);
                 const std::vector<int> required_of_ml_kernel = {1, 1, 1, 1, 1};
-                this->reset_or_require(item, "of_ml_kernel", para.input.of_ml_kernel, required_of_ml_kernel);
+                this->reset_or_require(para, "of_ml_kernel", para.input.of_ml_kernel, required_of_ml_kernel,
+                    preset_context, preset_reason);
                 const std::vector<double> required_of_ml_kernel_scaling = {2.0, 1.5, 1.0, 0.75, 0.5};
-                this->reset_or_require(item, "of_ml_kernel_scaling", para.input.of_ml_kernel_scaling, required_of_ml_kernel_scaling);
+                this->reset_or_require(para, "of_ml_kernel_scaling", para.input.of_ml_kernel_scaling, required_of_ml_kernel_scaling,
+                    preset_context, preset_reason);
                 const std::vector<double> required_of_ml_yukawa_alpha = {1.0, 1.0, 1.0, 1.0, 1.0};
-                this->reset_or_require(item, "of_ml_yukawa_alpha", para.input.of_ml_yukawa_alpha, required_of_ml_yukawa_alpha);
-                this->reset_or_require(item, "of_ml_gamma", para.input.of_ml_gamma, false);
-                this->reset_or_require(item, "of_ml_p", para.input.of_ml_p, false);
-                this->reset_or_require(item, "of_ml_q", para.input.of_ml_q, false);
-                this->reset_or_require(item, "of_ml_tanhp", para.input.of_ml_tanhp, true);
-                this->reset_or_require(item, "of_ml_tanhq", para.input.of_ml_tanhq, false);
-                this->reset_or_require(item, "of_ml_chi_p", para.input.of_ml_chi_p, 0.2);
-                this->reset_or_require(item, "of_ml_chi_q", para.input.of_ml_chi_q, 0.1);
+                this->reset_or_require(para, "of_ml_yukawa_alpha", para.input.of_ml_yukawa_alpha, required_of_ml_yukawa_alpha,
+                    preset_context, preset_reason);
+                this->reset_or_require(para, "of_ml_gamma", para.input.of_ml_gamma, false,
+                    preset_context, preset_reason);
+                this->reset_or_require(para, "of_ml_p", para.input.of_ml_p, false,
+                    preset_context, preset_reason);
+                this->reset_or_require(para, "of_ml_q", para.input.of_ml_q, false,
+                    preset_context, preset_reason);
+                this->reset_or_require(para, "of_ml_tanhp", para.input.of_ml_tanhp, true,
+                    preset_context, preset_reason);
+                this->reset_or_require(para, "of_ml_tanhq", para.input.of_ml_tanhq, false,
+                    preset_context, preset_reason);
+                this->reset_or_require(para, "of_ml_chi_p", para.input.of_ml_chi_p, 0.2,
+                    preset_context, preset_reason);
+                this->reset_or_require(para, "of_ml_chi_q", para.input.of_ml_chi_q, 0.1,
+                    preset_context, preset_reason);
                 const std::vector<int> required_of_ml_gammanl = {0, 0, 0, 0, 0};
-                this->reset_or_require(item, "of_ml_gammanl", para.input.of_ml_gammanl, required_of_ml_gammanl);
+                this->reset_or_require(para, "of_ml_gammanl", para.input.of_ml_gammanl, required_of_ml_gammanl,
+                    preset_context, preset_reason);
                 const std::vector<int> required_of_ml_pnl = {0, 0, 0, 0, 0};
-                this->reset_or_require(item, "of_ml_pnl", para.input.of_ml_pnl, required_of_ml_pnl);
+                this->reset_or_require(para, "of_ml_pnl", para.input.of_ml_pnl, required_of_ml_pnl,
+                    preset_context, preset_reason);
                 const std::vector<int> required_of_ml_qnl = {0, 0, 0, 0, 0};
-                this->reset_or_require(item, "of_ml_qnl", para.input.of_ml_qnl, required_of_ml_qnl);
+                this->reset_or_require(para, "of_ml_qnl", para.input.of_ml_qnl, required_of_ml_qnl,
+                    preset_context, preset_reason);
                 const std::vector<int> required_of_ml_xi = {0, 0, 0, 0, 0};
-                this->reset_or_require(item, "of_ml_xi", para.input.of_ml_xi, required_of_ml_xi);
+                this->reset_or_require(para, "of_ml_xi", para.input.of_ml_xi, required_of_ml_xi,
+                    preset_context, preset_reason);
                 const std::vector<int> required_of_ml_tanhxi = {1, 1, 1, 1, 1};
-                this->reset_or_require(item, "of_ml_tanhxi", para.input.of_ml_tanhxi, required_of_ml_tanhxi);
+                this->reset_or_require(para, "of_ml_tanhxi", para.input.of_ml_tanhxi, required_of_ml_tanhxi,
+                    preset_context, preset_reason);
                 const std::vector<int> required_of_ml_tanhxi_nl = {1, 1, 1, 1, 1};
-                this->reset_or_require(item, "of_ml_tanhxi_nl", para.input.of_ml_tanhxi_nl, required_of_ml_tanhxi_nl);
+                this->reset_or_require(para, "of_ml_tanhxi_nl", para.input.of_ml_tanhxi_nl, required_of_ml_tanhxi_nl,
+                    preset_context, preset_reason);
                 const std::vector<int> required_of_ml_tanh_pnl = {0, 0, 0, 0, 0};
-                this->reset_or_require(item, "of_ml_tanh_pnl", para.input.of_ml_tanh_pnl, required_of_ml_tanh_pnl);
+                this->reset_or_require(para, "of_ml_tanh_pnl", para.input.of_ml_tanh_pnl, required_of_ml_tanh_pnl,
+                    preset_context, preset_reason);
                 const std::vector<int> required_of_ml_tanh_qnl = {0, 0, 0, 0, 0};
-                this->reset_or_require(item, "of_ml_tanh_qnl", para.input.of_ml_tanh_qnl, required_of_ml_tanh_qnl);
+                this->reset_or_require(para, "of_ml_tanh_qnl", para.input.of_ml_tanh_qnl, required_of_ml_tanh_qnl,
+                    preset_context, preset_reason);
                 const std::vector<int> required_of_ml_tanhp_nl = {1, 1, 1, 1, 1};
-                this->reset_or_require(item, "of_ml_tanhp_nl", para.input.of_ml_tanhp_nl, required_of_ml_tanhp_nl);
+                this->reset_or_require(para, "of_ml_tanhp_nl", para.input.of_ml_tanhp_nl, required_of_ml_tanhp_nl,
+                    preset_context, preset_reason);
                 const std::vector<int> required_of_ml_tanhq_nl = {0, 0, 0, 0, 0};
-                this->reset_or_require(item, "of_ml_tanhq_nl", para.input.of_ml_tanhq_nl, required_of_ml_tanhq_nl);
+                this->reset_or_require(para, "of_ml_tanhq_nl", para.input.of_ml_tanhq_nl, required_of_ml_tanhq_nl,
+                    preset_context, preset_reason);
                 const std::vector<double> required_of_ml_chi_xi = {0.6, 0.8, 1.0, 1.5, 3.0};
-                this->reset_or_require(item, "of_ml_chi_xi", para.input.of_ml_chi_xi, required_of_ml_chi_xi);
+                this->reset_or_require(para, "of_ml_chi_xi", para.input.of_ml_chi_xi, required_of_ml_chi_xi,
+                    preset_context, preset_reason);
                 const std::vector<double> required_of_ml_chi_pnl = {0.2, 0.2, 0.2, 0.2, 0.2};
-                this->reset_or_require(item, "of_ml_chi_pnl", para.input.of_ml_chi_pnl, required_of_ml_chi_pnl);
+                this->reset_or_require(para, "of_ml_chi_pnl", para.input.of_ml_chi_pnl, required_of_ml_chi_pnl,
+                    preset_context, preset_reason);
                 const std::vector<double> required_of_ml_chi_qnl = {0.1, 0.1, 0.1, 0.1, 0.1};
-                this->reset_or_require(item, "of_ml_chi_qnl", para.input.of_ml_chi_qnl, required_of_ml_chi_qnl);
+                this->reset_or_require(para, "of_ml_chi_qnl", para.input.of_ml_chi_qnl, required_of_ml_chi_qnl,
+                    preset_context, preset_reason);
             }
         };
         read_sync_string(input.of_kinetic);
@@ -291,7 +343,8 @@ void ReadInput::item_ofdft()
         item.reset_value = [this](const Input_Item& item, Parameter& para) {
             if (para.input.of_wt_rho0 != 0)
             {
-                this->reset_or_require(item, "of_hold_rho0", para.input.of_hold_rho0, true); // sunliang add 2022-06-17
+                this->reset_or_require(para, "of_hold_rho0", para.input.of_hold_rho0, true,
+                    {"of_wt_rho0"}, "A specified reference density must be held fixed."); // sunliang add 2022-06-17
             }
         };
         item.description += "\n\nA nonzero of_wt_rho0 requires true; an explicit false is rejected.";
@@ -350,7 +403,8 @@ void ReadInput::item_ofdft()
         item.reset_value = [this](const Input_Item& item, Parameter& para) {
             if (para.input.of_kinetic != "wt")
             {
-                this->reset_or_require(item, "of_read_kernel", para.input.of_read_kernel, false); // sunliang add 2022-09-12
+                this->reset_or_require(para, "of_read_kernel", para.input.of_read_kernel, false,
+                    {"of_kinetic"}, "Reading a kinetic-energy kernel is supported only for the WT functional."); // sunliang add 2022-09-12
             }
         };
         item.description += "\n\nOnly wt accepts true. Incompatible explicit requests are rejected.";
@@ -403,7 +457,8 @@ Note: Even dimensions may cause slight errors in FFT. It should be ignorable in 
         item.reset_value = [this](const Input_Item& item, Parameter& para) {
             if (!para.input.of_full_pw)
             {
-                this->reset_or_require(item, "of_full_pw_dim", para.input.of_full_pw_dim, 0); // sunliang add 2022-08-31
+                this->reset_or_require(para, "of_full_pw_dim", para.input.of_full_pw_dim, 0,
+                    {"of_full_pw"}, "The full-PW dimension is inactive when full-PW sampling is disabled."); // sunliang add 2022-08-31
             }
         };
         item.description += "\n\nWhen of_full_pw is false, this must be 0. A conflicting explicit value is rejected.";
@@ -471,24 +526,24 @@ Note: Even dimensions may cause slight errors in FFT. It should be ignorable in 
         item.reset_value = [this](const Input_Item& item, Parameter& para) {
             if (para.input.of_ml_nkernel > 0)
             {
-                this->resize_default_vector(item, "of_ml_gammanl", para.input.of_ml_gammanl, para.input.of_ml_nkernel, 0);
-                this->resize_default_vector(item, "of_ml_pnl", para.input.of_ml_pnl, para.input.of_ml_nkernel, 0);
-                this->resize_default_vector(item, "of_ml_qnl", para.input.of_ml_qnl, para.input.of_ml_nkernel, 0);
-                this->resize_default_vector(item, "of_ml_xi", para.input.of_ml_xi, para.input.of_ml_nkernel, 0);
-                this->resize_default_vector(item, "of_ml_tanhxi", para.input.of_ml_tanhxi, para.input.of_ml_nkernel, 0);
-                this->resize_default_vector(item, "of_ml_tanhxi_nl", para.input.of_ml_tanhxi_nl, para.input.of_ml_nkernel, 0);
-                this->resize_default_vector(item, "of_ml_tanh_pnl", para.input.of_ml_tanh_pnl, para.input.of_ml_nkernel, 0);
-                this->resize_default_vector(item, "of_ml_tanh_qnl", para.input.of_ml_tanh_qnl, para.input.of_ml_nkernel, 0);
-                this->resize_default_vector(item, "of_ml_tanhp_nl", para.input.of_ml_tanhp_nl, para.input.of_ml_nkernel, 0);
-                this->resize_default_vector(item, "of_ml_tanhq_nl", para.input.of_ml_tanhq_nl, para.input.of_ml_nkernel, 0);
-                this->resize_default_vector(item, "of_ml_chi_xi", para.input.of_ml_chi_xi, para.input.of_ml_nkernel, 1.0);
-                this->resize_default_vector(item, "of_ml_chi_pnl", para.input.of_ml_chi_pnl, para.input.of_ml_nkernel, 1.0);
-                this->resize_default_vector(item, "of_ml_chi_qnl", para.input.of_ml_chi_qnl, para.input.of_ml_nkernel, 1.0);
-                this->resize_default_vector(item, "of_ml_kernel", para.input.of_ml_kernel, para.input.of_ml_nkernel, 1);
-                this->resize_default_vector(item, "of_ml_kernel_scaling", para.input.of_ml_kernel_scaling, para.input.of_ml_nkernel, 1.0);
-                this->resize_default_vector(item, "of_ml_yukawa_alpha", para.input.of_ml_yukawa_alpha, para.input.of_ml_nkernel, 1.0);
+                this->resize_default_vector(para, "of_ml_gammanl", para.input.of_ml_gammanl, para.input.of_ml_nkernel, 0, {"of_ml_nkernel"});
+                this->resize_default_vector(para, "of_ml_pnl", para.input.of_ml_pnl, para.input.of_ml_nkernel, 0, {"of_ml_nkernel"});
+                this->resize_default_vector(para, "of_ml_qnl", para.input.of_ml_qnl, para.input.of_ml_nkernel, 0, {"of_ml_nkernel"});
+                this->resize_default_vector(para, "of_ml_xi", para.input.of_ml_xi, para.input.of_ml_nkernel, 0, {"of_ml_nkernel"});
+                this->resize_default_vector(para, "of_ml_tanhxi", para.input.of_ml_tanhxi, para.input.of_ml_nkernel, 0, {"of_ml_nkernel"});
+                this->resize_default_vector(para, "of_ml_tanhxi_nl", para.input.of_ml_tanhxi_nl, para.input.of_ml_nkernel, 0, {"of_ml_nkernel"});
+                this->resize_default_vector(para, "of_ml_tanh_pnl", para.input.of_ml_tanh_pnl, para.input.of_ml_nkernel, 0, {"of_ml_nkernel"});
+                this->resize_default_vector(para, "of_ml_tanh_qnl", para.input.of_ml_tanh_qnl, para.input.of_ml_nkernel, 0, {"of_ml_nkernel"});
+                this->resize_default_vector(para, "of_ml_tanhp_nl", para.input.of_ml_tanhp_nl, para.input.of_ml_nkernel, 0, {"of_ml_nkernel"});
+                this->resize_default_vector(para, "of_ml_tanhq_nl", para.input.of_ml_tanhq_nl, para.input.of_ml_nkernel, 0, {"of_ml_nkernel"});
+                this->resize_default_vector(para, "of_ml_chi_xi", para.input.of_ml_chi_xi, para.input.of_ml_nkernel, 1.0, {"of_ml_nkernel"});
+                this->resize_default_vector(para, "of_ml_chi_pnl", para.input.of_ml_chi_pnl, para.input.of_ml_nkernel, 1.0, {"of_ml_nkernel"});
+                this->resize_default_vector(para, "of_ml_chi_qnl", para.input.of_ml_chi_qnl, para.input.of_ml_nkernel, 1.0, {"of_ml_nkernel"});
+                this->resize_default_vector(para, "of_ml_kernel", para.input.of_ml_kernel, para.input.of_ml_nkernel, 1, {"of_ml_nkernel"});
+                this->resize_default_vector(para, "of_ml_kernel_scaling", para.input.of_ml_kernel_scaling, para.input.of_ml_nkernel, 1.0, {"of_ml_nkernel"});
+                this->resize_default_vector(para, "of_ml_yukawa_alpha", para.input.of_ml_yukawa_alpha, para.input.of_ml_nkernel, 1.0, {"of_ml_nkernel"});
                 std::string none = "none";
-                this->resize_default_vector(item, "of_ml_kernel_file", para.input.of_ml_kernel_file, para.input.of_ml_nkernel, none);
+                this->resize_default_vector(para, "of_ml_kernel_file", para.input.of_ml_kernel_file, para.input.of_ml_nkernel, none, {"of_ml_nkernel"});
             }
         };
         read_sync_int(input.of_ml_nkernel);

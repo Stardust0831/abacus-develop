@@ -74,7 +74,8 @@ void ReadInput::item_md()
                 const double required_dt = para.input.td_dt * para.input.estep_per_md;
                 const double tolerance = 1e-12 * std::max(1.0, std::abs(required_dt));
                 if (item.is_explicit() && std::abs(para.input.mdp.md_dt - required_dt) <= tolerance) { return; }
-                this->reset_or_require(item, "md_dt", para.input.mdp.md_dt, required_dt);
+                this->reset_or_require(para, "md_dt", para.input.mdp.md_dt, required_dt,
+                    {"td_dt", "estep_per_md"}, "The ionic time step must equal td_dt multiplied by estep_per_md.");
             }
         };
         read_sync_double(input.mdp.md_dt);
@@ -160,12 +161,14 @@ Note that md_tlast is only used in NVT/NPT simulations. If md_tlast is unset, it
         item.reset_value = [this](const Input_Item& item, Parameter& para) {
             if (para.input.calculation != "md")
             {
-                this->reset_or_require(item, "md_prec_level", para.input.mdp.md_prec_level, 0);
+                this->reset_or_require(para, "md_prec_level", para.input.mdp.md_prec_level, 0,
+                    {"calculation", "md_type"}, "Nonzero MD precision levels are supported only for NPT or MSST dynamics.");
             }
             // md_prec_level only used in vc-md  liuyu 2023-03-27
             else if (para.input.mdp.md_type != "msst" && para.input.mdp.md_type != "npt")
             {
-                this->reset_or_require(item, "md_prec_level", para.input.mdp.md_prec_level, 0);
+                this->reset_or_require(para, "md_prec_level", para.input.mdp.md_prec_level, 0,
+                    {"calculation", "md_type"}, "Nonzero MD precision levels are supported only for NPT or MSST dynamics.");
             }
         };
         read_sync_int(input.mdp.md_prec_level);
@@ -337,7 +340,8 @@ Note: It is a system-dependent empirical parameter, ranging from 1/(40*md_dt) to
         item.reset_value = [this](const Input_Item& item, Parameter& para) {
             if (para.mdp.md_pmode == "iso")
             {
-                this->reset_or_require(item, "md_pcouple", para.input.mdp.md_pcouple, "xyz");
+                this->reset_or_require(para, "md_pcouple", para.input.mdp.md_pcouple, "xyz",
+                    {"md_pmode"}, "Isotropic cell scaling requires all three lattice directions to be coupled.");
             }
         };
         read_sync_string(input.mdp.md_pcouple);

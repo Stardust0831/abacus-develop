@@ -37,7 +37,10 @@ void ReadInput::item_bse()
         item.reset_value = [](const Input_Item& item, Parameter& para) {
             if (item.is_explicit() && para.input.bse_spin_types.empty())
             {
-                throw std::invalid_argument("bse_spin_types requires at least one value.\n");
+                const std::string supplied = longstring(item.str_values);
+                const std::string message = input_diagnostic(item.label, supplied, "explicit",
+                                                              "bse_spin_types requires at least one value.");
+                throw std::invalid_argument(message);
             }
             if (para.input.bse_spin_types.empty()) { para.input.bse_spin_types={"singlet","triplet"}; }
             };
@@ -56,8 +59,8 @@ void ReadInput::item_bse()
         item.reset_value = [this](const Input_Item& item, Parameter& para) {
             if (para.input.bse_mem_save)
             {
-                this->reset_or_require(item, "bse_continue", para.input.bse_continue, 0);
-                this->reset_or_require(item, "bse_ri_hartree", para.input.bse_ri_hartree, true);
+                if (!this->is_explicit("bse_continue")) { para.input.bse_continue = 0; }
+                if (!this->is_explicit("bse_ri_hartree")) { para.input.bse_ri_hartree = true; }
             }
         };
         read_sync_bool(input.bse_mem_save);
@@ -66,6 +69,8 @@ void ReadInput::item_bse()
     }
     {
         Input_Item item("bse_ri_hartree");
+        item.domain.add_requirement("bse_mem_save==true", "bse_ri_hartree==true",
+                                    "The BSE memory-saving mode requires the RI Hartree contribution.");
         item.annotation = "whether to use RI approximation for Hartree term in BSE";
         item.category = "Bethe-Salpeter Equation";
         item.type = "Boolean";
@@ -123,6 +128,8 @@ void ReadInput::item_bse()
     }
     {
         Input_Item item("bse_continue");
+        item.domain.add_requirement("bse_mem_save==true", "bse_continue==0",
+                                    "The BSE memory-saving mode builds the matrix directly and cannot continue a saved matrix.");
         item.annotation = "which step to continue from previous BSE calculation";
         item.category = "Bethe-Salpeter Equation";
         item.type = "Integer";
@@ -206,7 +213,10 @@ void ReadInput::item_bse()
             parse_expression(item.str_values, para.input.exciton_fixed_coordinate);
             if (para.input.exciton_fixed_coordinate.size() != 6)
             {
-                throw std::invalid_argument("exciton_fixed_coordinate requires exactly 6 values; the list is not resized.\n");
+                const std::string supplied = longstring(item.str_values);
+                const std::string message = input_diagnostic(item.label, supplied, "explicit",
+                                                              "exciton_fixed_coordinate requires exactly 6 values; the list is not resized.");
+                throw std::invalid_argument(message);
             }
         };
         item.check_value = [](const Input_Item&, const Parameter& para) {

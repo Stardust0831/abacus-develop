@@ -68,38 +68,52 @@ class ReadInput
     bool check_ntype_flag = true; ///< check ntype from STRU file
 
   private:
+    InputDiagnosticValue describe_input(const Parameter& param, const std::string& label) const;
+    std::string input_conflict(const Parameter& param,
+                               const std::string& label,
+                               const std::vector<std::string>& context,
+                               const std::string& requirement,
+                               const std::string& reason,
+                               const std::string& suggestion) const;
+
     template <typename T>
-    void require_consistent_alias(const std::string& name,
+    void require_consistent_alias(const Parameter& param,
+                                  const std::string& name,
                                   const std::string& alias,
                                   const T& value,
                                   const T& alias_value) const
     {
         if (this->is_explicit(name) && this->is_explicit(alias) && value != alias_value)
         {
-            throw std::invalid_argument("Conflicting explicit INPUT parameters '" + name + "' and '" + alias
-                                        + "'. Set one spelling or provide consistent values.\nSee "
-                                        + input_manual_link(name) + "\n");
+            const std::string message = this->input_conflict(
+                param, name, {alias}, "Both spellings must request the same setting.",
+                "These keywords are aliases for the same INPUT setting.",
+                "Set one spelling or provide consistent values.");
+            throw std::invalid_argument(message);
         }
     }
 
     /// Apply a required contextual value without silently changing a user request.
     /// Throwing here lets read_parameters broadcast the diagnostic before MPI exits.
     template <typename T, typename U>
-    void reset_or_require(const Input_Item& rule,
+    void reset_or_require(const Parameter& param,
                           const std::string& label,
                           T& value,
-                          const U& required) const
+                          const U& required,
+                          const std::vector<std::string>& context,
+                          const std::string& reason) const
     {
         const T resolved = required;
         if (this->is_explicit(label))
         {
             if (value != resolved)
             {
-                const InputValue supplied(value);
                 const InputValue expected(resolved);
-                const std::string reason = "Rule '" + rule.label + "' requires " + label + " = "
-                    + expected.format() + ". Change the conflicting INPUT value or omit it.";
-                const std::string message = input_diagnostic(label, supplied.format(), "explicit", reason);
+                const std::string requirement = label + " = " + expected.format();
+                const std::string suggestion = "Set " + label + " to " + expected.format()
+                    + ", or omit it to select the value automatically.";
+                const std::string message = this->input_conflict(
+                    param, label, context, requirement, reason, suggestion);
                 throw std::invalid_argument(message);
             }
             return;
@@ -108,19 +122,20 @@ class ReadInput
     }
 
     template <typename T>
-    void resize_default_vector(const Input_Item& rule,
+    void resize_default_vector(const Parameter& param,
                                const std::string& label,
                                std::vector<T>& values,
                                const int size,
-                               const T& fill) const
+                               const T& fill,
+                               const std::vector<std::string>& context) const
     {
         if (values.size() == static_cast<std::size_t>(size)) { return; }
         if (this->is_explicit(label))
         {
-            const InputValue supplied(values);
-            const std::string reason = "Rule '" + rule.label + "' requires exactly " + std::to_string(size)
-                + " values. Explicit arrays are not truncated or padded.";
-            const std::string message = input_diagnostic(label, supplied.format(), "explicit", reason);
+            const std::string requirement = label + " requires exactly " + std::to_string(size) + " values.";
+            const std::string message = this->input_conflict(
+                param, label, context, requirement, "Explicit arrays are not truncated or padded.",
+                "Provide the required number of values, or omit the list to use its defaults.");
             throw std::invalid_argument(message);
         }
         values.resize(size, fill);

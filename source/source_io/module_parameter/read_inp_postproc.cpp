@@ -394,7 +394,8 @@ void ReadInput::item_postprocess()
                    */
             if (para.input.towannier90 && para.input.basis_type == "lcao_in_pw")
             {
-                this->reset_or_require(item, "wannier_method", para.input.wannier_method, 1);
+                this->reset_or_require(para, "wannier_method", para.input.wannier_method, 1,
+                    {"towannier90", "basis_type"}, "The Wannier interface for lcao_in_pw requires the LCAO method.");
             }
         };
         read_sync_int(input.wannier_method);

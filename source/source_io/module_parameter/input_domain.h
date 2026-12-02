@@ -28,9 +28,29 @@ struct InputValue
     std::string format() const;
 };
 using InputValues = std::map<std::string, InputValue>;
+using InputRequests = std::map<std::string, std::string>;
+
+struct InputDiagnosticValue
+{
+    std::string label;
+    std::string value;
+    std::string origin;
+};
+
+/// Shared presentation for value errors, requirements and explicit conflicts.
+struct InputDiagnostic
+{
+    InputDiagnosticValue input;
+    std::vector<InputDiagnosticValue> context;
+    std::string when;
+    std::string requirement;
+    std::string reason;
+    std::string suggestion;
+};
 
 bool evaluate_input_condition(const AvailabilityExpr& expression, const InputValues& values);
 std::string input_manual_link(const std::string& label);
+std::string input_diagnostic(const InputDiagnostic& diagnostic);
 std::string input_diagnostic(const std::string& label, const std::string& value,
                              const std::string& origin, const std::string& expected);
 
@@ -38,6 +58,7 @@ struct InputRequirement
 {
     AvailabilityExpr when;
     AvailabilityExpr require;
+    std::string reason;
 };
 
 class InputDomain
@@ -52,6 +73,7 @@ class InputDomain
     // Only effective defaults may be inactive; explicit input is always checked.
     void set_active_when(const std::string& condition);
     void add_requirement(const std::string& when, const std::string& require);
+    void add_requirement(const std::string& when, const std::string& require, const std::string& reason);
 
     bool empty() const;
     bool bound() const;
@@ -67,6 +89,8 @@ class InputDomain
     std::string validate_explicit(const std::string& label, const std::vector<std::string>& tokens) const;
     std::string validate_resolved(const std::string& label, const InputValues& values) const;
     std::string validate_requirements(const std::string& label, const InputValues& values) const;
+    std::string validate_requirements(const std::string& label, const InputValues& values,
+                                     const InputRequests& requests) const;
 
   private:
     AvailabilityValueKind kind_ = AvailabilityValueKind::Unknown;

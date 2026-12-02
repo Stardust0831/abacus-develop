@@ -31,7 +31,8 @@ void ReadInput::item_elec_stru()
             {
                 if (para.input.basis_type == "lcao_in_pw")
                 {
-                    this->reset_or_require(item, "basis_type", para.input.basis_type, "lcao");
+                    this->reset_or_require(para, "basis_type", para.input.basis_type, "lcao",
+                        {"towannier90"}, "The Wannier interface requires the LCAO representation for this basis choice.");
                 }
             }
         };
@@ -573,8 +574,12 @@ When omitted, the value is `2` for `esolver_type=tddft` and `0` otherwise. Expli
                     const double tolerance = 1e-12 * std::max(1.0, std::abs(sigma));
                     if (std::abs(requested - sigma) > tolerance)
                     {
-                        throw std::invalid_argument("smearing_sigma and smearing_sigma_temp specify inconsistent "
-                                                    "smearing widths. Set one unit or provide consistent values.\n");
+                        const std::string message = this->input_conflict(
+                            para, "smearing_sigma_temp", {"smearing_sigma"},
+                            "smearing_sigma = 3.166815e-6 * smearing_sigma_temp",
+                            "smearing_sigma and smearing_sigma_temp specify inconsistent smearing widths.",
+                            "Set one unit or provide consistent values.");
+                        throw std::invalid_argument(message);
                     }
                 }
                 return;
@@ -805,7 +810,8 @@ An explicit gamma_only=1 is rejected for PW. For a PW Gamma calculation, specify
         item.reset_value = [this](const Input_Item& item, Parameter& para) {
             if (para.input.basis_type == "pw" && para.input.gamma_only)
             {
-                this->reset_or_require(item, "gamma_only", para.input.gamma_only, false);
+                this->reset_or_require(para, "gamma_only", para.input.gamma_only, false,
+                    {"basis_type"}, "The gamma_only algorithm is not implemented for the PW basis; use a Gamma mesh in KPT.");
                 GlobalV::ofs_warning << " WARNING : gamma_only has not been implemented for pw yet" << std::endl;
                 GlobalV::ofs_warning << "gamma_only is not supported in the pw model" << std::endl;
                 GlobalV::ofs_warning << " the INPUT parameter gamma_only has been reset to 0" << std::endl;
@@ -840,7 +846,8 @@ An explicit gamma_only=1 is rejected for PW. For a PW Gamma calculation, specify
         item.reset_value = [this](const Input_Item& item, Parameter& para) {
             if (para.input.calculation == "nscf")
             {
-                this->reset_or_require(item, "scf_nmax", para.input.scf_nmax, 1);
+                this->reset_or_require(para, "scf_nmax", para.input.scf_nmax, 1,
+                    {"calculation"}, "NSCF performs one electronic iteration.");
             }
         };
         item.description += "\n\nNSCF requires 1. If omitted it is selected automatically; a different explicit value is rejected.";
@@ -899,7 +906,8 @@ An explicit gamma_only=1 is rejected for PW. For a PW Gamma calculation, specify
                 // a physically different threshold as the same request.
                 const double tolerance = 8 * std::numeric_limits<double>::epsilon() * std::abs(required_restart);
                 if (item.is_explicit() && std::abs(para.input.mixing_restart - required_restart) <= tolerance) { return; }
-                this->reset_or_require(item, "mixing_restart", para.input.mixing_restart, required_restart);
+                this->reset_or_require(para, "mixing_restart", para.input.mixing_restart, required_restart,
+                    {"sc_mag_switch", "sc_scf_thr", "scf_thr"}, "DeltaSpin uses sc_scf_thr for mixing restart, or scf_thr/10 when sc_scf_thr is 10.");
             }
         };
         item.description += "\n\nWith sc_mag_switch=true, this must equal sc_scf_thr, or scf_thr/10 when sc_scf_thr=10. Omitted values are selected after scf_thr is resolved; conflicting explicit values are rejected.";
@@ -1270,9 +1278,12 @@ Use case: When experimental or high-level theoretical results suggest that the S
             if (para.input.basis_type == "pw" || para.input.basis_type == "lcao_in_pw"
                 || para.input.calculation == "get_wf")
             {
-                this->reset_or_require(item, "bx", para.input.bx, 1);
-                this->reset_or_require(item, "by", para.input.by, 1);
-                this->reset_or_require(item, "bz", para.input.bz, 1);
+                this->reset_or_require(para, "bx", para.input.bx, 1,
+                    {"basis_type", "calculation"}, "The selected basis or wavefunction task requires unit FFT blocks.");
+                this->reset_or_require(para, "by", para.input.by, 1,
+                    {"basis_type", "calculation"}, "The selected basis or wavefunction task requires unit FFT blocks.");
+                this->reset_or_require(para, "bz", para.input.bz, 1,
+                    {"basis_type", "calculation"}, "The selected basis or wavefunction task requires unit FFT blocks.");
             }
         };
         item.description += "\n\nPW, lcao_in_pw and get_wf require bx=by=bz=1. Conflicting explicit block sizes are rejected.";

@@ -341,8 +341,8 @@ TEST_F(InputTest, RejectInvalidMemSaver)
             EXPECT_THAT(diagnostic, testing::HasSubstr("input-main.html#mem-saver"));
             if (value == 1)
             {
-                EXPECT_THAT(diagnostic, testing::HasSubstr("mem_saver=1"));
-                const std::string invalid_mode = "calculation=" + calculation;
+                EXPECT_THAT(diagnostic, testing::HasSubstr("'mem_saver': explicit '1'"));
+                const std::string invalid_mode = "calculation = " + calculation + " (explicit)";
                 EXPECT_THAT(diagnostic, testing::HasSubstr(invalid_mode));
                 EXPECT_THAT(diagnostic, testing::HasSubstr("Requires mem_saver==0"));
             }

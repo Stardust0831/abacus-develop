@@ -288,8 +288,10 @@ void ReadInput::item_deepks()
         item.reset_value = [this](const Input_Item& item, Parameter& para) {
             if (para.input.deepks_out_unittest)
             {
-                this->reset_or_require(item, "deepks_out_labels", para.input.deepks_out_labels, 1);
-                this->reset_or_require(item, "deepks_scf", para.input.deepks_scf, true);
+                this->reset_or_require(para, "deepks_out_labels", para.input.deepks_out_labels, 1,
+                    {"deepks_out_unittest"}, "The DeePKS unit-test output requires labels and the DeePKS SCF calculation.");
+                this->reset_or_require(para, "deepks_scf", para.input.deepks_scf, true,
+                    {"deepks_out_unittest"}, "The DeePKS unit-test output requires labels and the DeePKS SCF calculation.");
             }
         };
         item.check_value = [](const Input_Item& item, const Parameter& para) {

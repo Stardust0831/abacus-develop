@@ -190,8 +190,34 @@ std::string input_manual_link(const std::string& label)
 std::string input_diagnostic(const std::string& label, const std::string& value,
                              const std::string& origin, const std::string& expected)
 {
-    return "Invalid INPUT parameter '" + label + "': " + origin + " '" + value + "'. " + expected
-           + "\nSee " + input_manual_link(label) + "\n";
+    InputDiagnostic diagnostic;
+    diagnostic.input = {label, value, origin};
+    diagnostic.requirement = expected;
+    diagnostic.suggestion = "Correct the INPUT value to satisfy this requirement.";
+    return input_diagnostic(diagnostic);
+}
+
+std::string input_diagnostic(const InputDiagnostic& diagnostic)
+{
+    std::ostringstream out;
+    out << "Invalid INPUT parameter '" << diagnostic.input.label << "': " << diagnostic.input.origin
+        << " '" << diagnostic.input.value << "'.\n";
+    if (!diagnostic.context.empty())
+    {
+        out << "Context:\n";
+        for (const InputDiagnosticValue& value : diagnostic.context)
+        {
+            out << "  " << value.label << " = " << value.value;
+            if (!value.origin.empty()) { out << " (" << value.origin << ")"; }
+            out << '\n';
+        }
+    }
+    if (!diagnostic.when.empty()) { out << "When: " << diagnostic.when << '\n'; }
+    out << "Requirement: " << diagnostic.requirement << '\n';
+    if (!diagnostic.reason.empty()) { out << "Reason: " << diagnostic.reason << '\n'; }
+    out << "Action: " << diagnostic.suggestion << '\n';
+    out << "See " << input_manual_link(diagnostic.input.label) << '\n';
+    return out.str();
 }
 
 void InputDomain::bind(const Kind kind, const std::function<InputValue(const Parameter&)>& getter)
@@ -218,9 +244,15 @@ void InputDomain::set_rule(const std::string& rule)
 void InputDomain::set_active_when(const std::string& condition) { active_when_ = parse_availability(condition); }
 void InputDomain::add_requirement(const std::string& when, const std::string& require)
 {
+    this->add_requirement(when, require, "");
+}
+
+void InputDomain::add_requirement(const std::string& when, const std::string& require, const std::string& reason)
+{
     InputRequirement rule;
     rule.when = parse_availability(when);
     rule.require = parse_availability(require);
+    rule.reason = reason;
     requirements_.push_back(rule);
 }
 bool InputDomain::empty() const { return !scalar_; }
@@ -244,7 +276,9 @@ std::string InputDomain::format_requirements() const
     {
         const std::string when = rule.when.to_string();
         const std::string condition = rule.require.to_string();
-        rendered.push_back(when.empty() ? condition : "When " + when + ": require " + condition);
+        std::string text = when.empty() ? condition : "When " + when + ": require " + condition;
+        if (!rule.reason.empty()) { text += " (" + rule.reason + ")"; }
+        rendered.push_back(text);
     }
     return join(rendered, "; ");
 }
@@ -325,14 +359,39 @@ std::string InputDomain::validate_resolved(const std::string& label, const Input
 
 std::string InputDomain::validate_requirements(const std::string& label, const InputValues& values) const
 {
+    const InputRequests requests;
+    return this->validate_requirements(label, values, requests);
+}
+
+std::string InputDomain::validate_requirements(const std::string& label, const InputValues& values,
+                                             const InputRequests& requests) const
+{
     std::string errors;
     for (const InputRequirement& rule : requirements_)
     {
         if (evaluate_input_condition(rule.when, values) && !evaluate_input_condition(rule.require, values))
         {
+            InputDiagnostic diagnostic;
             const std::string actual = describe_values(values, rule);
-            const std::string expected = "Requires " + rule.require.to_string() + ".";
-            errors += input_diagnostic(label, actual, "configuration", expected);
+            diagnostic.input = {label, actual, "configuration"};
+            const InputRequests::const_iterator supplied = requests.find(label);
+            if (supplied != requests.end()) { diagnostic.input = {label, supplied->second, "explicit"}; }
+            std::set<std::string> references;
+            collect_references(rule.when, references);
+            collect_references(rule.require, references);
+            for (const std::string& name : references)
+            {
+                if (name == label) { continue; }
+                InputDiagnosticValue context = {name, values.at(name).format(), "resolved"};
+                const InputRequests::const_iterator request = requests.find(name);
+                if (request != requests.end()) { context = {name, request->second, "explicit"}; }
+                diagnostic.context.push_back(context);
+            }
+            diagnostic.when = rule.when.to_string();
+            diagnostic.requirement = "Requires " + rule.require.to_string() + ".";
+            diagnostic.reason = rule.reason;
+            diagnostic.suggestion = "Change the conflicting INPUT value or the settings that activate this requirement.";
+            errors += input_diagnostic(diagnostic);
         }
     }
     return errors;

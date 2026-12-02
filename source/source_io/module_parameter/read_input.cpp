@@ -36,6 +36,46 @@ std::string longstring(const std::vector<std::string>& words)
     return FmtCore::join(" ", words);
 }
 
+InputDiagnosticValue ReadInput::describe_input(const Parameter& param, const std::string& label) const
+{
+    for (const std::pair<std::string, Input_Item>& entry : this->input_lists)
+    {
+        if (entry.first != label) { continue; }
+        if (entry.second.is_explicit())
+        {
+            return {label, longstring(entry.second.str_values), "explicit"};
+        }
+        if (entry.second.domain.bound())
+        {
+            const InputValue value = entry.second.domain.value(param);
+            return {label, value.format(), "resolved"};
+        }
+        return {label, "not supplied", ""};
+    }
+    throw std::logic_error("Unknown INPUT diagnostic context: " + label);
+}
+
+std::string ReadInput::input_conflict(const Parameter& param,
+                                     const std::string& label,
+                                     const std::vector<std::string>& context,
+                                     const std::string& requirement,
+                                     const std::string& reason,
+                                     const std::string& suggestion) const
+{
+    InputDiagnostic diagnostic;
+    diagnostic.input = this->describe_input(param, label);
+    for (const std::string& name : context)
+    {
+        if (name == label) { continue; }
+        const InputDiagnosticValue value = this->describe_input(param, name);
+        diagnostic.context.push_back(value);
+    }
+    diagnostic.requirement = requirement;
+    diagnostic.reason = reason;
+    diagnostic.suggestion = suggestion;
+    return input_diagnostic(diagnostic);
+}
+
 namespace
 {
 const std::array<std::string, 7> true_literals = {"true", "1", "t", "yes", "y", "on", ".true."};
@@ -591,9 +631,11 @@ std::string ReadInput::prepare_input(Parameter& param)
 #endif
 
     InputValues supplied_values;
+    InputRequests requests;
     for (const Input_Item* item : this->readvalue_items)
     {
         if (item->domain.bound()) { supplied_values[item->label] = item->domain.value(param); }
+        requests[item->label] = longstring(item->str_values);
     }
 
     // 2) reset this value when some conditions are met
@@ -675,7 +717,7 @@ std::string ReadInput::prepare_input(Parameter& param)
     }
     for (const std::pair<std::string, Input_Item>& entry : this->input_lists)
     {
-        errors += entry.second.domain.validate_requirements(entry.first, requested_values);
+        errors += entry.second.domain.validate_requirements(entry.first, requested_values, requests);
     }
     if (!errors.empty()) { return errors; }
 
@@ -694,7 +736,7 @@ std::string ReadInput::prepare_input(Parameter& param)
 
 void ReadInput::normalize_occ_mat_options(Parameter& param)
 {
-    this->require_consistent_alias("init_occ_mat", "omc", param.inp.init_occ_mat, param.inp.omc);
+    this->require_consistent_alias(param, "init_occ_mat", "omc", param.inp.init_occ_mat, param.inp.omc);
     // init_occ_mat is the current name of the former omc parameter; keep
     // accepting omc so that INPUT files written by older versions still work.
     const auto item_is_read = [this](const std::string& label) {
@@ -722,12 +764,12 @@ void ReadInput::normalize_occ_mat_options(Parameter& param)
 
 void ReadInput::normalize_hs_output_options(Parameter& param)
 {
-    this->require_consistent_alias("out_hsk", "out_mat_hs", param.inp.out_hsk, param.inp.out_mat_hs);
-    this->require_consistent_alias("out_hsr", "out_mat_hs2", param.inp.out_hsr, param.inp.out_mat_hs2);
+    this->require_consistent_alias(param, "out_hsk", "out_mat_hs", param.inp.out_hsk, param.inp.out_mat_hs);
+    this->require_consistent_alias(param, "out_hsr", "out_mat_hs2", param.inp.out_hsr, param.inp.out_mat_hs2);
     if (this->is_explicit("out_hsr") && this->is_explicit("out_hsr_npz"))
     {
         const bool npz_requested = param.inp.out_hsr[0] == 3;
-        this->require_consistent_alias("out_hsr", "out_hsr_npz", npz_requested, param.inp.out_hsr_npz);
+        this->require_consistent_alias(param, "out_hsr", "out_hsr_npz", npz_requested, param.inp.out_hsr_npz);
     }
     const auto item_is_read = [this](const std::string& label) {
         const std::vector<std::pair<std::string, ModuleIO::Input_Item>>::iterator item = std::find_if(
@@ -779,7 +821,12 @@ void ReadInput::normalize_hs_output_options(Parameter& param)
     {
         if ((this->is_explicit("out_hsk") || this->is_explicit("out_mat_hs")) && param.input.out_hsk[0] != 1)
         {
-            throw std::invalid_argument("qo_switch requires out_hsk 1; an explicit out_hsk or out_mat_hs conflicts.\n");
+            const std::string label = this->is_explicit("out_hsk") ? "out_hsk" : "out_mat_hs";
+            const std::string message = this->input_conflict(
+                param, label, {"qo_switch"}, "out_hsk format = 1",
+                "QO analysis requires the text H/S matrix output.",
+                "Set the output format to 1, or omit the output option to select it automatically.");
+            throw std::invalid_argument(message);
         }
         param.input.out_hsk[0] = 1;
     }
@@ -791,7 +838,7 @@ void ReadInput::normalize_hs_output_options(Parameter& param)
     // former via the redundant write_h_t path, now removed).
     const auto merge_alias = [&](const char* new_label, const char* old_label,
                                  std::vector<int>& new_val, const std::vector<int>& old_val) {
-        this->require_consistent_alias(new_label, old_label, new_val, old_val);
+        this->require_consistent_alias(param, new_label, old_label, new_val, old_val);
         const bool new_is_read = item_is_read(new_label);
         const bool old_is_read = item_is_read(old_label);
         if (new_is_read)
@@ -819,7 +866,7 @@ void ReadInput::normalize_hs_output_options(Parameter& param)
 
 void ReadInput::normalize_out_eband_alias(Parameter& param)
 {
-    this->require_consistent_alias("out_eband", "out_eband_terms", param.inp.out_eband, param.inp.out_eband_terms_compat);
+    this->require_consistent_alias(param, "out_eband", "out_eband_terms", param.inp.out_eband, param.inp.out_eband_terms_compat);
     const auto item_is_read = [this](const std::string& label) {
         const std::vector<std::pair<std::string, ModuleIO::Input_Item>>::iterator item = std::find_if(
             this->input_lists.begin(),
@@ -848,7 +895,7 @@ void ReadInput::normalize_out_eband_alias(Parameter& param)
 
 void ReadInput::normalize_td_output_frequency(Parameter& param)
 {
-    this->require_consistent_alias("out_freq_ion", "out_freq_td", param.inp.out_freq_ion, param.inp.out_freq_td_compat);
+    this->require_consistent_alias(param, "out_freq_ion", "out_freq_td", param.inp.out_freq_ion, param.inp.out_freq_td_compat);
     const auto item_is_read = [this](const std::string& label) {
         const std::vector<std::pair<std::string, ModuleIO::Input_Item>>::iterator item = std::find_if(
             this->input_lists.begin(),

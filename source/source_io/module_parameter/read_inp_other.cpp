@@ -263,7 +263,7 @@ When false (default), both the direction and magnitude of the magnetic moment ar
                                                  "unexpected/unknown "
                                                  "qo_basis is found. Please check it.");
                     }
-                    this->resize_default_vector(item, "qo_strategy", para.input.qo_strategy, para.input.ntype, default_strategy);
+                    this->resize_default_vector(para, "qo_strategy", para.input.qo_strategy, para.input.ntype, default_strategy, {"ntype"});
                 }
             }
         };
@@ -286,7 +286,7 @@ When false (default), both the direction and magnitude of the magnetic moment ar
                 para.input.qo_screening_coeff.push_back(std::stod(item.str_values[i]));
             }
         };
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
+        item.reset_value = [this](const Input_Item& item, Parameter& para) {
             if (para.input.ntype == 0) { return; }
             if (!item.is_explicit() && !item.is_read())
             {
@@ -301,7 +301,12 @@ When false (default), both the direction and magnitude of the magnetic moment ar
                 }
                 else
                 {
-                    throw std::invalid_argument("qo_screening_coeff requires ntype values, or one value for pswfc.\n");
+                    const std::string message = this->input_conflict(
+                        para, "qo_screening_coeff", {"ntype", "qo_basis"},
+                        "qo_screening_coeff requires ntype values, or one value for pswfc.",
+                        "Each atom type needs a screening coefficient; only pswfc supports single-value expansion.",
+                        "Provide the required number of coefficients.");
+                    throw std::invalid_argument(message);
                 }
             }
         };
@@ -805,11 +810,13 @@ When false (default), both the direction and magnitude of the magnetic moment ar
         item.reset_value = [this](const Input_Item& item, Parameter& para) {
             if( para.input.dft_functional == "hf" || para.input.dft_functional == "pbe0" )
             {
-                this->reset_or_require(item, "rdmft_power_alpha", para.input.rdmft_power_alpha, 1.0);
+                this->reset_or_require(para, "rdmft_power_alpha", para.input.rdmft_power_alpha, 1.0,
+                    {"dft_functional"}, "The selected density-matrix functional fixes its power exponent.");
             }
             else if( para.input.dft_functional == "muller" )
             {
-                this->reset_or_require(item, "rdmft_power_alpha", para.input.rdmft_power_alpha, 0.5);
+                this->reset_or_require(para, "rdmft_power_alpha", para.input.rdmft_power_alpha, 0.5,
+                    {"dft_functional"}, "The selected density-matrix functional fixes its power exponent.");
             }
         };
         item.description += "\n\nHF and PBE0 require 1; Muller requires 0.5. Conflicting explicit values are rejected.";

@@ -113,7 +113,8 @@ In molecular dynamics simulations, the output frequency is controlled by out_fre
         item.reset_value = [this](const Input_Item& item, Parameter& para) {
             if (para.input.calculation == "get_wf" || para.input.calculation == "get_pchg")
             {
-                this->reset_or_require(item, "out_chg", para.input.out_chg[0], 1);
+                this->reset_or_require(para, "out_chg", para.input.out_chg[0], 1,
+                    {"calculation"}, "This postprocessing task restricts the supported output modes.");
             }
         };
         sync_intvec(input.out_chg, 2, 0);
@@ -169,7 +170,8 @@ In molecular dynamics calculations, the output frequency is controlled by out_fr
         item.reset_value = [this](const Input_Item& item, Parameter& para) {
             if (para.input.calculation == "get_wf" || para.input.calculation == "get_pchg")
             {
-                this->reset_or_require(item, "out_pot", para.input.out_pot[0], 0);
+                this->reset_or_require(para, "out_pot", para.input.out_pot[0], 0,
+                    {"calculation"}, "This postprocessing task restricts the supported output modes.");
             }
         };
         sync_intvec(input.out_pot, 2, 0);
@@ -274,7 +276,8 @@ The optional second integer controls the output precision. If not provided, the 
         item.reset_value = [this](const Input_Item& item, Parameter& para) {
             if (para.input.calculation == "get_wf" || para.input.calculation == "get_pchg")
             {
-                this->reset_or_require(item, "out_dmk", para.input.out_dmk[0], 0);
+                this->reset_or_require(para, "out_dmk", para.input.out_dmk[0], 0,
+                    {"calculation"}, "This postprocessing task restricts the supported output modes.");
             }
         };
         sync_intvec(input.out_dmk, 2, 0);
@@ -306,7 +309,8 @@ The optional second integer controls the output precision. If not provided, the 
         item.reset_value = [this](const Input_Item& item, Parameter& para) {
             if (para.input.calculation == "get_wf" || para.input.calculation == "get_pchg")
             {
-                this->reset_or_require(item, "out_dmr", para.input.out_dmr[0], 0);
+                this->reset_or_require(para, "out_dmr", para.input.out_dmr[0], 0,
+                    {"calculation"}, "This postprocessing task restricts the supported output modes.");
             }
         };
         item.check_value = [](const Input_Item& item, const Parameter& para) {
@@ -375,7 +379,8 @@ Also controled by out_freq_ion and out_app_flag.
         item.reset_value = [this](const Input_Item& item, Parameter& para) {
             if (para.input.qo_switch)
             {
-                this->reset_or_require(item, "out_wfc_lcao", para.input.out_wfc_lcao, 1);
+                this->reset_or_require(para, "out_wfc_lcao", para.input.out_wfc_lcao, 1,
+                    {"qo_switch"}, "QO analysis requires LCAO wavefunction output.");
             }
         };
         item.description += "\n\nQO analysis requires 1; conflicting explicit values are rejected.";
@@ -424,7 +429,8 @@ The optional second integer controls the number of decimal places of the DOS and
         item.reset_value = [this](const Input_Item& item, Parameter& para) {
             if (para.input.out_dos[0] != 2 && (para.input.calculation == "get_wf" || para.input.calculation == "get_pchg"))
             {
-                this->reset_or_require(item, "out_dos", para.input.out_dos[0], 0);
+                this->reset_or_require(para, "out_dos", para.input.out_dos[0], 0,
+                    {"calculation"}, "This postprocessing task restricts the supported output modes.");
             }
         };
         item.check_value = [](const Input_Item& item, const Parameter& para) {
@@ -501,7 +507,8 @@ The LDOS is evaluated once after all ionic steps finish; the cube header records
         item.reset_value = [this](const Input_Item& item, Parameter& para) {
             if (para.input.calculation == "get_wf" || para.input.calculation == "get_pchg")
             {
-                this->reset_or_require(item, "out_band", para.input.out_band[0], 0);
+                this->reset_or_require(para, "out_band", para.input.out_band[0], 0,
+                    {"calculation"}, "This postprocessing task restricts the supported output modes.");
             }
         };
         sync_intvec(input.out_band, 2, 0);
@@ -520,7 +527,8 @@ The LDOS is evaluated once after all ionic steps finish; the cube header records
         item.reset_value = [this](const Input_Item& item, Parameter& para) {
             if (para.input.calculation == "get_wf" || para.input.calculation == "get_pchg")
             {
-                this->reset_or_require(item, "out_proj_band", para.input.out_proj_band, false);
+                this->reset_or_require(para, "out_proj_band", para.input.out_proj_band, false,
+                    {"calculation"}, "This postprocessing task restricts the supported output modes.");
             }
         };
         item.check_value = [](const Input_Item& item, const Parameter& para) {
