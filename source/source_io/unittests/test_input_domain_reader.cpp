@@ -215,8 +215,47 @@ TEST_F(InputDomainReaderTest, RulesDescribeAcceptedAlternatives)
     EXPECT_NE(charge.find("init_chg in [file, dm, dm_no_renormalize, hr]"), std::string::npos);
 
     const std::string dos = reject_input("calculation get_wf\nout_dos 1 8\n", "lcao");
-    EXPECT_NE(dos.find("(out_dos[0] = 0) or (out_dos[0] = 2)"), std::string::npos);
+    EXPECT_NE(dos.find("INPUT requirement not satisfied for 'calculation'."), std::string::npos);
+    EXPECT_NE(dos.find("When calculation = get_wf, the following is required:\n  out_dos[0] in [0, 2]"),
+              std::string::npos);
     EXPECT_NE(dos.find("out_dos = 1 8 (explicitly set in INPUT)"), std::string::npos);
+    EXPECT_NE(dos.find("https://abacus.deepmodeling.com/en/latest/advanced/input_files/input-main.html#out-dos\n"),
+              std::string::npos);
+}
+
+TEST_F(InputDomainReaderTest, CalculationOutputRequirementsPreservePrecisionAndExplicitValues)
+{
+    for (const std::string calculation : {"get_wf", "get_pchg"})
+    {
+        const std::string task = "calculation " + calculation + "\n";
+        for (const bool explicit_outputs : {false, true})
+        {
+            std::string values = task;
+            if (explicit_outputs)
+            {
+                values += "out_chg 1 11\nout_pot 0 11\nout_dmk 0 11\nout_dmr 0 11\nout_band 0 11\nout_dos 0 11\n";
+            }
+            write_input(values, "lcao");
+            ModuleIO::ReadInput reader(0);
+            reader.check_ntype_flag = false;
+            Parameter input;
+            reader.read_parameters(input, filename);
+            const int charge_precision = explicit_outputs ? 11 : 3;
+            const int output_precision = explicit_outputs ? 11 : 8;
+            const int dos_precision = explicit_outputs ? 11 : 6;
+            EXPECT_EQ(input.inp.out_chg, (std::vector<int>{1, charge_precision}));
+            EXPECT_EQ(input.inp.out_pot, (std::vector<int>{0, output_precision}));
+            EXPECT_EQ(input.inp.out_dmk, (std::vector<int>{0, output_precision}));
+            EXPECT_EQ(input.inp.out_dmr, (std::vector<int>{0, output_precision}));
+            EXPECT_EQ(input.inp.out_band, (std::vector<int>{0, output_precision}));
+            EXPECT_EQ(input.inp.out_dos, (std::vector<int>{0, dos_precision}));
+            EXPECT_EQ(reader.is_explicit("out_chg"), explicit_outputs);
+        }
+        const std::string error = reject_input(task + "out_chg 0 11\n", "lcao");
+        EXPECT_NE(error.find("When calculation = " + calculation + ", the following is required:\n  out_chg[0] = 1"),
+                  std::string::npos);
+        EXPECT_NE(error.find("out_chg = 0 11 (explicitly set in INPUT)"), std::string::npos);
+    }
 }
 
 TEST_F(InputDomainReaderTest, RulesIncludeFormulaAndListDependencies)
@@ -681,6 +720,10 @@ TEST(InputDomainHelp, ExportsTheRuntimeRules)
     EXPECT_TRUE(force.requirements.empty());
     const ModuleIO::ParameterMetadata calculation = ModuleIO::ParameterHelp::get_metadata("calculation");
     EXPECT_NE(calculation.requirements.find("When calculation==md: require cal_force==true"), std::string::npos);
+    EXPECT_NE(calculation.requirements.find("When calculation==get_wf: require out_dos[0] in [0, 2]"), std::string::npos);
+    EXPECT_NE(calculation.requirements.find("When calculation==get_pchg: require out_chg[0]==1"), std::string::npos);
+    const ModuleIO::ParameterMetadata dos = ModuleIO::ParameterHelp::get_metadata("out_dos");
+    EXPECT_TRUE(dos.requirements.empty());
     EXPECT_NE(dump.find(calculation.requirements), std::string::npos);
     const ModuleIO::ParameterMetadata bse = ModuleIO::ParameterHelp::get_metadata("bse_mem_save");
     EXPECT_NE(bse.requirements.find("When bse_mem_save==true: require bse_continue==0"), std::string::npos);
@@ -696,6 +739,7 @@ TEST(InputDomainHelp, ExportsTheRuntimeRules)
         unwrapped += word;
     }
     EXPECT_NE(unwrapped.find("When calculation==md: require cal_force==true"), std::string::npos);
+    EXPECT_NE(unwrapped.find("When calculation==get_wf: require out_dos[0] in [0, 2]"), std::string::npos);
 }
 
 

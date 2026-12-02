@@ -32,6 +32,8 @@ operand := condition | "(" compound ")"
 condition := parameter comparison value
            | parameter " in [" value ", " value (", " value)* "]"
            | parameter " contains " value
+parameter := identifier | identifier "[" index "]"
+index := "0" | nonzero-digit digit*
 comparison := "==" | "!=" | ">" | ">=" | "<" | "<="
 value := bare-value | '"' quote-required-value '"'
 ```
@@ -62,7 +64,10 @@ use them. Thus `basis_type==pw` and `relax_method==cg` are canonical, while
 alternatives use `in [...]`, while `parameter contains value` tests whether a
 vector contains one element, such as `td_ttype contains 0`. `/` is an ordinary
 value character, not another spelling of membership. Ordered comparisons
-require a numeric scalar.
+require a numeric scalar. A zero-based vector index selects a scalar element,
+so `out_dos[0] in [0, 2]` uses the same comparison rules as a scalar parameter.
+An indexed element cannot use `contains`; references still identify the whole
+parameter for type checks, prerequisites, and documentation links.
 
 A path that references a parameter must imply that parameter's availability.
 Every `and` operand is required, while satisfying either branch of an `or` is

@@ -14,6 +14,7 @@ struct AvailabilityCondition
     std::string param;                  ///< parameter identifier
     std::string op;                     ///< ==, !=, >, >=, <, <=, "in" or vector containment
     std::vector<std::string> values; ///< one value for comparisons, several for "in"
+    int index = -1;                    ///< zero-based vector element, or -1 for the whole parameter
 
     std::string to_string() const;
 };

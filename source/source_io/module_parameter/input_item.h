@@ -67,16 +67,6 @@ class Input_Item
         domain.add_choice_requirement(label, choice, when, require);
     }
 
-    void require_element(const std::string& when, int index, int value)
-    {
-        domain.require_element(when, label, index, {value}, value);
-    }
-
-    void require_element(const std::string& when, int index, const std::vector<int>& choices, int fallback)
-    {
-        domain.require_element(when, label, index, choices, fallback);
-    }
-
     template <typename T>
     void default_when(const std::string& when, const T& value)
     {

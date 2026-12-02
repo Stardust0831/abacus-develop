@@ -90,22 +90,39 @@ bool compare(const InputValue& actual, const std::string& op, const std::string&
 
 // Infer only fixed equalities in conjunctions. Alternatives need a declared fallback.
 bool equality_default(const AvailabilityExpr& expression, const std::string& target,
-                      const InputValues& values, InputValue& result)
+                      InputValue& result)
 {
     if (expression.is_leaf())
     {
         const AvailabilityCondition& condition = expression.condition;
         if (condition.param != target || condition.op != "==" || condition.values.size() != 1) { return false; }
-        const Kind kind = values.at(target).kind;
-        result = parse_scalar(kind, condition.values.front());
+        if (condition.index < 0)
+        {
+            result = parse_scalar(result.kind, condition.values.front());
+            return true;
+        }
+        const size_t index = condition.index;
+        const Kind kind = element_kind(result.kind);
+        const InputValue value = parse_scalar(kind, condition.values.front());
+        if (kind == Kind::String)
+        {
+            if (index >= result.strings.size()) { return false; }
+            result.strings[index] = value.strings.front();
+        }
+        else
+        {
+            if (index >= result.numbers.size()) { return false; }
+            result.numbers[index] = value.numbers.front();
+        }
         return true;
     }
     if (expression.op != "and") { return false; }
+    bool changed = false;
     for (const AvailabilityExpr& child : expression.children)
     {
-        if (equality_default(child, target, values, result)) { return true; }
+        if (equality_default(child, target, result)) { changed = true; }
     }
-    return false;
+    return changed;
 }
 
 void validate_runtime_condition(const std::string& owner, const AvailabilityExpr& expression,
@@ -118,9 +135,9 @@ void validate_runtime_condition(const std::string& owner, const AvailabilityExpr
         if (condition.param.empty()) { return; }
         const Kind kind = types.at(condition.param);
         const Kind scalar_kind = element_kind(kind);
-        if (kind != scalar_kind && condition.op != "contains")
+        if (kind != scalar_kind && condition.index < 0 && condition.op != "contains")
         {
-            throw std::invalid_argument("Runtime INPUT vector conditions require contains: " + owner);
+            throw std::invalid_argument("Runtime INPUT vector conditions require an index or contains: " + owner);
         }
         for (const std::string& literal : condition.values) { parse_scalar(scalar_kind, literal); }
     }
@@ -194,26 +211,12 @@ bool InputRequirement::satisfied(const InputValues& values) const
 {
     if (target.empty()) { return evaluate_input_condition(require, values); }
     const InputValue& actual = values.at(target);
-    if (element >= 0)
-    {
-        const int value = static_cast<int>(actual.numbers.at(element));
-        return std::find(choices.begin(), choices.end(), value) != choices.end();
-    }
     return actual.kind == required.kind && actual.numbers == required.numbers && actual.strings == required.strings;
 }
 std::string InputRequirement::format() const
 {
     if (target.empty()) { return format_input_condition(require); }
-    if (element < 0) { return input_equality(target, required); }
-    const std::string name = target + "[" + std::to_string(element) + "]";
-    if (choices.size() == 1) { return input_equality(name, required); }
-    std::vector<std::string> alternatives;
-    for (const int choice : choices)
-    {
-        const InputValue value(choice);
-        alternatives.push_back("(" + input_equality(name, value) + ")");
-    }
-    return join(alternatives, " or ");
+    return input_equality(target, required);
 }
 std::vector<std::string> InputRequirement::references() const
 {
@@ -227,13 +230,11 @@ bool InputRequirement::default_for(const std::string& name, const InputValues& v
     if (!evaluate_input_condition(when, values)) { return false; }
     if (name == target)
     {
-        if (element < 0) { result = required; return true; }
-        if (satisfied(values)) { return false; }
-        result = values.at(target);
-        result.numbers.at(element) = required.numbers.front();
+        result = required;
         return true;
     }
-    if (equality_default(require, name, values, result)) { return true; }
+    result = values.at(name);
+    if (equality_default(require, name, result)) { return true; }
     const InputValues::const_iterator fallback = fallbacks.find(name);
     if (fallback == fallbacks.end() || satisfied(values)) { return false; }
     result = fallback->second;
@@ -291,7 +292,22 @@ bool evaluate_input_condition(const AvailabilityExpr& expression, const InputVal
     {
         const AvailabilityCondition& condition = expression.condition;
         if (condition.param.empty()) { return true; }
-        const InputValue& actual = values.at(condition.param);
+        InputValue actual = values.at(condition.param);
+        if (condition.index >= 0)
+        {
+            const size_t index = condition.index;
+            actual.kind = element_kind(actual.kind);
+            if (actual.kind == Kind::String)
+            {
+                if (index >= actual.strings.size()) { return false; }
+                actual.strings = {actual.strings[index]};
+            }
+            else
+            {
+                if (index >= actual.numbers.size()) { return false; }
+                actual.numbers = {actual.numbers[index]};
+            }
+        }
         for (const std::string& literal : condition.values)
         {
             if (compare(actual, condition.op, literal)) { return true; }
@@ -430,18 +446,6 @@ void InputDomain::require_when(const std::string& when, const InputValues& requi
         requirements_.push_back(rule);
     }
 }
-void InputDomain::require_element(const std::string& when, const std::string& target, const int index,
-                                   const std::vector<int>& choices, const int fallback)
-{
-    InputRequirement rule;
-    rule.when = parse_availability(when);
-    rule.target = target;
-    rule.required = InputValue(fallback);
-    rule.element = index;
-    rule.choices = choices;
-    rule.resolve_defaults = true;
-    requirements_.push_back(rule);
-}
 void InputDomain::set_size(const int size) { size_ = size; }
 std::string InputDomain::validate_size(const std::string& label, const InputValue& value,
                                        const InputRequests& requests) const
@@ -483,7 +487,9 @@ void InputDomain::add_choice_requirement(const std::string& owner, const std::st
 {
     InputRequirement rule;
     AvailabilityExpr selected;
-    selected.condition = {owner, "==", {choice}};
+    selected.condition.param = owner;
+    selected.condition.op = "==";
+    selected.condition.values = {choice};
     rule.when = selected;
     rule.resolve_defaults = true;
     if (!when.empty())

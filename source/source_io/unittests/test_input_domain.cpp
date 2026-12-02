@@ -244,3 +244,92 @@ TEST(InputDomain, RequirementDefaultsUseEqualitiesAndDeclaredAlternatives)
     values["calculation"] = ModuleIO::InputValue("scf");
     EXPECT_FALSE(rules[0].default_for("cal_force", values, resolved));
 }
+
+TEST(InputDomain, IndexedConditionsUseScalarOperations)
+{
+    const ModuleIO::InputValues values = {
+        {"outputs", ModuleIO::InputValue(std::vector<int>{0, 8})},
+        {"weights", ModuleIO::InputValue(std::vector<double>{0.25, 0.75})},
+        {"labels", ModuleIO::InputValue(std::vector<std::string>{"up", "down"})}};
+    const std::map<std::string, ModuleIO::AvailabilityValueKind> types = {
+        {"outputs", ModuleIO::AvailabilityValueKind::IntegerVector},
+        {"weights", ModuleIO::AvailabilityValueKind::RealVector},
+        {"labels", ModuleIO::AvailabilityValueKind::StringVector}};
+    for (const std::string predicate : {"outputs[0] in [0, 2]", "outputs[1]==8",
+                                       "weights[1]>0.5", "labels[0]==up", "labels[1]!=up"})
+    {
+        const ModuleIO::AvailabilityExpr expression = ModuleIO::parse_availability(predicate);
+        EXPECT_EQ(expression.to_string(), predicate);
+        EXPECT_NO_THROW(ModuleIO::validate_availability_expr("task", expression, types));
+        EXPECT_TRUE(ModuleIO::evaluate_input_condition(expression, values));
+    }
+    const ModuleIO::AvailabilityExpr first = ModuleIO::parse_availability("outputs[0]==8");
+    EXPECT_FALSE(ModuleIO::evaluate_input_condition(first, values));
+    EXPECT_EQ(ModuleIO::input_references(first), (std::vector<std::string>{"outputs"}));
+}
+
+TEST(InputDomain, RejectsInvalidIndexedConditions)
+{
+    for (const std::string predicate : {"outputs[-1]==0", "outputs[]==0", "outputs[x]==0",
+                                       "outputs[0.5]==0", "outputs[0==0", "outputs[00]==0",
+                                       "outputs[999999999999999999999]==0"})
+    {
+        EXPECT_THROW(ModuleIO::parse_availability(predicate), std::invalid_argument) << predicate;
+    }
+    const std::map<std::string, ModuleIO::AvailabilityValueKind> types = {
+        {"calculation", ModuleIO::AvailabilityValueKind::String},
+        {"outputs", ModuleIO::AvailabilityValueKind::IntegerVector}};
+    for (const std::string predicate : {"calculation[0]==scf", "outputs[0] contains 1", "outputs[0]==bad"})
+    {
+        ModuleIO::InputDomain domain;
+        domain.require_when("", predicate);
+        EXPECT_THROW(domain.validate_schema("task", types), std::invalid_argument) << predicate;
+    }
+}
+
+TEST(InputDomain, IndexedEqualitiesPreserveOtherComponents)
+{
+    ModuleIO::InputDomain domain;
+    domain.require_when("", "outputs[0]==1 and outputs[2]==2 and weights[0]==0.5 and labels[1]==up");
+    const ModuleIO::InputValues values = {
+        {"outputs", ModuleIO::InputValue(std::vector<int>{0, 11, 0})},
+        {"weights", ModuleIO::InputValue(std::vector<double>{0.25, 0.75})},
+        {"labels", ModuleIO::InputValue(std::vector<std::string>{"down", "down"})}};
+    const ModuleIO::InputRequirement& rule = domain.requirements().front();
+    ModuleIO::InputValue resolved;
+    ASSERT_TRUE(rule.default_for("outputs", values, resolved));
+    EXPECT_EQ(resolved.numbers, (std::vector<double>{1, 11, 2}));
+    ASSERT_TRUE(rule.default_for("weights", values, resolved));
+    EXPECT_EQ(resolved.numbers, (std::vector<double>{0.5, 0.75}));
+    ASSERT_TRUE(rule.default_for("labels", values, resolved));
+    EXPECT_EQ(resolved.strings, (std::vector<std::string>{"down", "up"}));
+}
+
+TEST(InputDomain, IndexedMembershipDoesNotInventDefaults)
+{
+    ModuleIO::InputDomain domain;
+    domain.add_choice_requirement("calculation", "get_wf", "", "out_dos[0] in [0, 2]");
+    const ModuleIO::InputRequirement& rule = domain.requirements().front();
+    for (const int choice : {0, 1, 2})
+    {
+        const ModuleIO::InputValues values = {
+            {"calculation", ModuleIO::InputValue("get_wf")},
+            {"out_dos", ModuleIO::InputValue(std::vector<int>{choice, 11})}};
+        ModuleIO::InputValue resolved;
+        EXPECT_FALSE(rule.default_for("out_dos", values, resolved));
+        EXPECT_EQ(rule.satisfied(values), choice != 1);
+    }
+}
+
+TEST(InputDomain, OutOfRangeIndexReportsRequirementWithoutGrowingArray)
+{
+    ModuleIO::InputDomain domain;
+    domain.require_when("", "out_chg[2]==1");
+    const ModuleIO::InputValues values = {{"out_chg", ModuleIO::InputValue(std::vector<int>{0, 3})}};
+    ModuleIO::InputValue resolved;
+    EXPECT_FALSE(domain.requirements().front().default_for("out_chg", values, resolved));
+    EXPECT_EQ(resolved.numbers, (std::vector<double>{0, 3}));
+    const std::string error = domain.validate_requirements("task", values);
+    EXPECT_NE(error.find("The following is required:\n  out_chg[2] = 1"), std::string::npos);
+    EXPECT_NE(error.find("input-main.html#out-chg\n"), std::string::npos);
+}

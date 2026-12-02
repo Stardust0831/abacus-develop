@@ -158,7 +158,7 @@ def link_availability(availability: str, name_anchors: Dict[str, str]) -> str:
         return name
     left_parameter = (
         r'\b[A-Za-z_][A-Za-z0-9_]*\b'
-        r'(?=\s*(?:==|!=|>=|<=|>|<|\bin\b|\bcontains\b))'
+        r'(?=(?:\[\d+\])?\s*(?:==|!=|>=|<=|>|<|\bin\b|\bcontains\b))'
     )
     return re.sub(left_parameter, replace, availability)
 

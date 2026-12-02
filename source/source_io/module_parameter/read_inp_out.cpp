@@ -98,8 +98,6 @@ In molecular dynamics simulations, the output frequency is controlled by out_fre
             catch (const std::invalid_argument&) { /* do nothing */ }
             catch (const std::out_of_range&) {/* do nothing */}
         };
-        // reset value in some special case
-        item.require_element("calculation in [get_wf, get_pchg]", 0, 1);
         sync_intvec(input.out_chg, 2, 0);
         this->add_item(item);
     }
@@ -149,7 +147,6 @@ In molecular dynamics calculations, the output frequency is controlled by out_fr
                     catch (const std::out_of_range&) {/* do nothing */}
             };
 
-        item.require_element("calculation in [get_wf, get_pchg]", 0, 0);
         sync_intvec(input.out_pot, 2, 0);
         this->add_item(item);
     }
@@ -248,7 +245,6 @@ The optional second integer controls the output precision. If not provided, the 
             catch (const std::invalid_argument&) { /* do nothing */ }
             catch (const std::out_of_range&) {/* do nothing */}
             };
-        item.require_element("calculation in [get_wf, get_pchg]", 0, 0);
         sync_intvec(input.out_dmk, 2, 0);
         this->add_item(item);
     }
@@ -274,7 +270,6 @@ The optional second integer controls the output precision. If not provided, the 
             catch (const std::invalid_argument&) { /* do nothing */ }
             catch (const std::out_of_range&) {/* do nothing */}
         };
-        item.require_element("calculation in [get_wf, get_pchg]", 0, 0);
         item.check_value = [](const Input_Item& item, const Parameter& para) {
             if (para.sys.gamma_only_local == true && para.input.out_dmr[0])
             {
@@ -379,7 +374,6 @@ The optional second integer controls the number of decimal places of the DOS and
             }
         };
         sync_intvec(input.out_dos, 2, 6);
-        item.require_element("calculation in [get_wf, get_pchg]", 0, {0, 2}, 0);
         item.check_value = [](const Input_Item& item, const Parameter& para) {
             const Input_para& in = para.input;
             if (in.out_dos[0] == 2 && (in.basis_type != "lcao" || in.esolver_type != "ksdft"
@@ -450,7 +444,6 @@ The LDOS is evaluated once after all ionic steps finish; the cube header records
             para.input.out_band[0] = assume_as_boolean(item.str_values[0]);
             para.input.out_band[1] = (count == 2) ? std::stoi(item.str_values[1]) : 8;
         };
-        item.require_element("calculation in [get_wf, get_pchg]", 0, 0);
         sync_intvec(input.out_band, 2, 0);
         this->add_item(item);
     }

@@ -49,12 +49,13 @@ InputValues)`. The stored values drive assignment, equality checks, and generate
 requirements. Conditions retain the original explicit selection when a public
 preset is normalized to an internal implementation name.
 
-For a constraint on one integer-array component, use
-`item.require_element(condition, index, value)`. An overload accepts the allowed
-values and an explicit fallback, for example
-`item.require_element(condition, 0, {0, 2}, 0)`. Resolution preserves the other
-components, such as output precision. The same stored choices generate the
-requirement text and perform the check.
+Array elements use the same requirement syntax: in the `calculation` item,
+`item.add_choice_requirement("get_wf", "out_dos[0] in [0, 2]")` constrains the
+first DOS output value. An equality such as `out_chg[0]==1` fills that component
+when the parameter is omitted, preserving other components such as precision.
+The `in` requirement only checks the existing value; `out_dos` already defaults
+to `[0, 6]`, so no additional default selection is needed. Array references
+in diagnostics and documentation link to the whole parameter's manual entry.
 
 Declare a fixed array length with `domain.set_size(count)`. The common reader
 checks the parsed array before defaults or broadcasts can change its size, and

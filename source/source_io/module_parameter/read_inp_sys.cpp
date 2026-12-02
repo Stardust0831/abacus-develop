@@ -169,6 +169,15 @@ void ReadInput::item_system()
         {
             item.add_choice_requirement(choice, "cal_force==false");
         }
+        for (const std::string& choice : {"get_wf", "get_pchg"})
+        {
+            item.add_choice_requirement(choice, "out_chg[0]==1");
+            item.add_choice_requirement(choice, "out_pot[0]==0");
+            item.add_choice_requirement(choice, "out_dmk[0]==0");
+            item.add_choice_requirement(choice, "out_dmr[0]==0");
+            item.add_choice_requirement(choice, "out_band[0]==0");
+            item.add_choice_requirement(choice, "out_dos[0] in [0, 2]");
+        }
         item.annotation = "scf; relax; md; cell-relax; nscf; get_s; get_wf; get_pchg; gen_bessel; gen_opt_abfs; test_memory; test_neighbour";
         item.category = "System variables";
         item.type = "String";

@@ -924,9 +924,13 @@ TEST_F(InputTest, Item_test)
         EXPECT_EQ(TestParameters::input(param).out_dos[1], 10);
 
         TestParameters::input(param).calculation = "get_wf";
-        TestParameters::input(param).out_dos[0] = 1;
-        reset_item(readinput, it->second, param);
-        EXPECT_EQ(TestParameters::input(param).out_dos[0], 0);
+        for (const int choice : {0, 2})
+        {
+            TestParameters::input(param).out_dos[0] = choice;
+            reset_item(readinput, it->second, param);
+            EXPECT_EQ(TestParameters::input(param).out_dos[0], choice);
+            EXPECT_EQ(TestParameters::input(param).out_dos[1], 10);
+        }
 
         TestParameters::input(param).out_dos[0] = 3;
         TestParameters::input(param).symmetry = "1";

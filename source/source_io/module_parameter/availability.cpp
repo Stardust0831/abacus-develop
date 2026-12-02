@@ -180,6 +180,23 @@ class AvailabilityParser
         }
 
         result.condition.param = parse_identifier();
+        if (consume_char('['))
+        {
+            const std::size_t begin = pos_;
+            while (!at_end() && std::isdigit(static_cast<unsigned char>(text_[pos_]))) { ++pos_; }
+            if (begin == pos_) { fail("expected a non-negative integer index"); }
+            const std::size_t length = pos_ - begin;
+            const std::string index = text_.substr(begin, length);
+            try
+            {
+                result.condition.index = std::stoi(index);
+            }
+            catch (const std::out_of_range&)
+            {
+                fail("vector index exceeds the integer range");
+            }
+            if (!consume_char(']')) { fail("expected ']' after vector index"); }
+        }
         skip_space();
 
         static const char* comparison_ops[] = {"==", "!=", ">=", "<=", ">", "<"};
@@ -290,9 +307,11 @@ std::string AvailabilityCondition::to_string() const
     {
         return {};
     }
+    std::string name = param;
+    if (index >= 0) { name += "[" + std::to_string(index) + "]"; }
     if (op == "in")
     {
-        std::string result = param + " in [";
+        std::string result = name + " in [";
         for (std::size_t i = 0; i < values.size(); ++i)
         {
             if (i)
@@ -305,9 +324,9 @@ std::string AvailabilityCondition::to_string() const
     }
     if (op == "contains")
     {
-        return param + " contains " + format_value(values[0]);
+        return name + " contains " + format_value(values[0]);
     }
-    return param + op + format_value(values[0]);
+    return name + op + format_value(values[0]);
 }
 
 std::string AvailabilityExpr::to_string() const
