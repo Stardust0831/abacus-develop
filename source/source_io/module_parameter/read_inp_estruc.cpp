@@ -29,16 +29,7 @@ void ReadInput::item_elec_stru()
         item.default_value = "pw";
         item.unit = "";
         read_sync_string(input.basis_type);
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            if (item.is_explicit()) { return; }
-            if (para.input.towannier90)
-            {
-                if (para.input.basis_type == "lcao_in_pw")
-                {
-                    para.input.basis_type = "lcao";
-                }
-            }
-        };
+        item.default_when("towannier90==true and basis_type==lcao_in_pw", "lcao");
         this->add_item(item);
     }
     // Electronic Structure
@@ -84,55 +75,17 @@ Then the user has to correct the input file and restart the calculation.)";
         - cusolver (if compiling option `USE_CUDA` has been set))";
         item.unit = "";
         read_sync_string(input.ks_solver);
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            if (item.is_explicit()) { return; }
-            if (para.input.ks_solver == "default")
-            {
-                if (para.input.basis_type == "pw")
-                {
-                    para.input.ks_solver = "cg";
-                    ModuleBase::GlobalFunc::AUTO_SET("ks_solver", "cg");
-                }
-                else if (para.input.basis_type == "lcao")
-                {
-                    if (para.input.device == "gpu")
-                    {
-                        para.input.ks_solver = "cusolver";
-                        ModuleBase::GlobalFunc::AUTO_SET("ks_solver", "cusolver");
-                    }
-                    else
-                    {
 #ifdef __ELPA
-                        para.input.ks_solver = "genelpa";
-                        ModuleBase::GlobalFunc::AUTO_SET("ks_solver", "genelpa");
+        const std::string cpu_lcao_solver = "genelpa";
+#elif defined(__MPI)
+        const std::string cpu_lcao_solver = "scalapack_gvx";
 #else
-#ifdef __MPI
-                        para.input.ks_solver = "scalapack_gvx";
-                        ModuleBase::GlobalFunc::AUTO_SET("ks_solver", "scalapack_gvx");
-#else
-                        para.input.ks_solver = "lapack";
-                        ModuleBase::GlobalFunc::AUTO_SET("ks_solver", "lapack");
+        const std::string cpu_lcao_solver = "lapack";
 #endif
-#endif
-                    }
-                }
-            }
-            if (para.input.towannier90)
-            {
-                if (para.input.basis_type == "lcao_in_pw")
-                {
-#ifdef __ELPA
-                    para.input.ks_solver = "genelpa";
-#else
-#ifdef __MPI
-                    para.input.ks_solver = "scalapack_gvx";
-#else
-                    para.input.ks_solver = "lapack";
-#endif
-#endif
-                }
-            };
-        };
+        item.default_when("towannier90==true and basis_type==lcao_in_pw", cpu_lcao_solver);
+        item.default_when("ks_solver==default and basis_type==pw", "cg");
+        item.default_when("ks_solver==default and basis_type==lcao and device==gpu", "cusolver");
+        item.default_when("ks_solver==default and basis_type==lcao", cpu_lcao_solver);
         item.check_value = [](const Input_Item& item, const Parameter& para) {
             const std::string& ks_solver = para.input.ks_solver;
             if (para.input.basis_type == "lcao")
@@ -864,20 +817,8 @@ For a PW Gamma calculation, specify a Gamma-only mesh in KPT and use gamma_only=
         item.default_value = "1 (plane-wave basis), or 2 (localized atomic orbital basis).";
         item.unit = "";
         read_sync_int(input.scf_thr_type);
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            if (item.is_explicit()) { return; }
-            if (para.input.scf_thr_type == -1)
-            {
-                if (para.input.basis_type == "lcao" || para.input.basis_type == "lcao_in_pw")
-                {
-                    para.input.scf_thr_type = 2;
-                }
-                else if (para.input.basis_type == "pw")
-                {
-                    para.input.scf_thr_type = 1;
-                }
-            }
-        };
+        item.default_when("scf_thr_type==-1 and basis_type in [lcao, lcao_in_pw]", 2);
+        item.default_when("scf_thr_type==-1 and basis_type==pw", 1);
         this->add_item(item);
     }
     {
@@ -916,13 +857,8 @@ For a PW Gamma calculation, specify a Gamma-only mesh in KPT and use gamma_only=
         item.default_value = "mixing_ndim";
         item.unit = "";
         read_sync_int(input.scf_os_ndim);
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            if (item.is_explicit()) { return; }
-            if (para.input.scf_os_ndim <= 0) // default value
-            {
-                para.input.scf_os_ndim = para.input.mixing_ndim;
-            }
-        };
+        item.domain.default_from("scf_os_ndim<=0", "mixing_ndim",
+                                 [](const Parameter& para) { return InputValue(para.inp.mixing_ndim); });
         this->add_item(item);
     }
     {
@@ -1017,16 +953,7 @@ Use case: When experimental or high-level theoretical results suggest that the S
         item.default_value = "0.01";
         item.unit = "";
         read_sync_double(input.pw_diag_thr);
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            if (item.is_explicit()) { return; }
-            if (para.input.calculation == "get_s" && para.input.basis_type == "pw")
-            {
-                if (para.input.pw_diag_thr > 1.0e-3)
-                {
-                    para.input.pw_diag_thr = 1.0e-5;
-                }
-            }
-        };
+        item.default_when("calculation==get_s and basis_type==pw and pw_diag_thr>0.001", 1.0e-5);
         this->add_item(item);
     }
     {
@@ -1136,14 +1063,8 @@ Use case: When experimental or high-level theoretical results suggest that the S
         item.description = "Energy cutoff (in Ry) for two-center integrals in LCAO. The two-center integration table are obtained via a k space integral whose upper limit is about sqrt(lcao_ecut).";
         item.default_value = "ecutwfc";
         item.unit = "";
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            if (item.is_explicit()) { return; }
-            if (para.input.lcao_ecut == 0 && para.input.basis_type == "lcao")
-            {
-                para.input.lcao_ecut = para.input.ecutwfc;
-                ModuleBase::GlobalFunc::AUTO_SET("lcao_ecut", para.input.ecutwfc);
-            }
-        };
+        item.domain.default_from("lcao_ecut==0 and basis_type==lcao", "ecutwfc",
+                                 [](const Parameter& para) { return InputValue(para.inp.ecutwfc); });
         read_sync_double(input.lcao_ecut);
         this->add_item(item);
     }

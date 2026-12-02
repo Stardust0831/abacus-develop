@@ -628,12 +628,12 @@ TEST_F(InputTest, Item_test)
         std::vector<std::pair<std::string, ModuleIO::Input_Item>>::iterator it = find_label("ecutrho", readinput.input_lists);
         TestParameters::input(param).ecutwfc = 1;
         TestParameters::input(param).ecutrho = 0;
-        it->second.reset_value(it->second, param);
+        reset_item(readinput, it->second, param);
         EXPECT_EQ(TestParameters::input(param).ecutrho, 4);
         TestParameters::input(param).nx = 0;
         TestParameters::input(param).ecutrho = 5;
         TestParameters::input(param).ecutwfc = 1;
-        it->second.reset_value(it->second, param);
+        reset_item(readinput, it->second, param);
         EXPECT_EQ(TestParameters::sys(param).double_grid, true);
 
         TestParameters::input(param).ecutwfc = 1;
@@ -648,7 +648,7 @@ TEST_F(InputTest, Item_test)
         TestParameters::input(param).pw_diag_thr = 1.0e-2;
         TestParameters::input(param).calculation = "get_s";
         TestParameters::input(param).basis_type = "pw";
-        it->second.reset_value(it->second, param);
+        reset_item(readinput, it->second, param);
         EXPECT_EQ(TestParameters::input(param).pw_diag_thr, 1.0e-5);
     }
     { // nb2d
@@ -682,12 +682,12 @@ TEST_F(InputTest, Item_test)
         std::vector<std::pair<std::string, ModuleIO::Input_Item>>::iterator it = find_label("scf_thr_type", readinput.input_lists);
         TestParameters::input(param).scf_thr_type = -1;
         TestParameters::input(param).basis_type = "lcao";
-        it->second.reset_value(it->second, param);
+        reset_item(readinput, it->second, param);
         EXPECT_EQ(TestParameters::input(param).scf_thr_type, 2);
 
         TestParameters::input(param).scf_thr_type = -1;
         TestParameters::input(param).basis_type = "pw";
-        it->second.reset_value(it->second, param);
+        reset_item(readinput, it->second, param);
         EXPECT_EQ(TestParameters::input(param).scf_thr_type, 1);
     }
     { // init_wfc
@@ -1183,13 +1183,13 @@ TEST_F(InputTest, Item_test)
         std::vector<std::pair<std::string, ModuleIO::Input_Item>>::iterator it = find_label("ks_solver", readinput.input_lists);
         TestParameters::input(param).ks_solver = "default";
         TestParameters::input(param).basis_type = "pw";
-        it->second.reset_value(it->second, param);
+        reset_item(readinput, it->second, param);
         EXPECT_EQ(TestParameters::input(param).ks_solver, "cg");
 
         TestParameters::input(param).ks_solver = "default";
         TestParameters::input(param).basis_type = "lcao";
         TestParameters::input(param).device = "gpu";
-        it->second.reset_value(it->second, param);
+        reset_item(readinput, it->second, param);
         EXPECT_EQ(TestParameters::input(param).ks_solver, "cusolver");
 
         TestParameters::input(param).ks_solver = "genelpa";
@@ -1202,18 +1202,18 @@ TEST_F(InputTest, Item_test)
 #ifdef __ELPA
         TestParameters::input(param).towannier90 = true;
         TestParameters::input(param).basis_type = "lcao_in_pw";
-        it->second.reset_value(it->second, param);
+        reset_item(readinput, it->second, param);
         EXPECT_EQ(TestParameters::input(param).ks_solver, "genelpa");
 #else
 #ifdef __MPI
         TestParameters::input(param).towannier90 = true;
         TestParameters::input(param).basis_type = "lcao_in_pw";
-        it->second.reset_value(it->second, param);
+        reset_item(readinput, it->second, param);
         EXPECT_EQ(TestParameters::input(param).ks_solver, "scalapack_gvx");
 #else
         TestParameters::input(param).towannier90 = true;
         TestParameters::input(param).basis_type = "lcao_in_pw";
-        it->second.reset_value(it->second, param);
+        reset_item(readinput, it->second, param);
         EXPECT_EQ(TestParameters::input(param).ks_solver, "lapack");
 #endif
 #endif
@@ -1444,7 +1444,7 @@ TEST_F(InputTest, Item_test)
         std::vector<std::pair<std::string, ModuleIO::Input_Item>>::iterator it = find_label("basis_type", readinput.input_lists);
         TestParameters::input(param).basis_type = "lcao_in_pw";
         TestParameters::input(param).towannier90 = true;
-        it->second.reset_value(it->second, param);
+        reset_item(readinput, it->second, param);
         EXPECT_EQ(TestParameters::input(param).basis_type, "lcao");
 
         TestParameters::input(param).basis_type = "gauss";
@@ -1492,7 +1492,7 @@ TEST_F(InputTest, Item_test)
         TestParameters::input(param).lcao_ecut = 0;
         TestParameters::input(param).ecutwfc = 1;
         TestParameters::input(param).basis_type = "lcao";
-        it->second.reset_value(it->second, param);
+        reset_item(readinput, it->second, param);
         EXPECT_EQ(TestParameters::input(param).lcao_ecut, 1);
     }
     { // out_mat_hs

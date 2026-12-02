@@ -1153,24 +1153,13 @@ updates structures smoothly enough for second-order extrapolation.)";
         item.default_value = "50 for PW basis, 100 for LCAO basis";
         item.unit = "Ry";
         read_sync_double(input.ecutwfc);
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            if (item.is_explicit()) { return; }
-            if (para.input.ecutwfc == 0)
-            { // 0 means no input value
-                if (para.input.ecutrho > 0)
-                {
-                    para.input.ecutwfc = para.input.ecutrho / 4.0;
-                }
-                else if (para.input.basis_type == "lcao")
-                {
-                    para.input.ecutwfc = 100;
-                }
-                else
-                {
-                    para.input.ecutwfc = 50;
-                }
-            }
-        };
+        item.domain.default_from("ecutwfc==0 and ecutrho>0", "ecutrho / 4",
+                                 [](const Parameter& para) {
+                                     const double value = para.inp.ecutrho / 4.0;
+                                     return InputValue(value);
+                                 });
+        item.default_when("ecutwfc==0 and basis_type==lcao", 100.0);
+        item.default_when("ecutwfc==0", 50.0);
         this->add_item(item);
     }
     {
@@ -1185,12 +1174,13 @@ updates structures smoothly enough for second-order extrapolation.)";
         item.default_value = "4*ecutwfc";
         item.unit = "Ry";
         read_sync_double(input.ecutrho);
+        item.domain.default_from("ecutrho<=0", "4 * ecutwfc",
+                                 [](const Parameter& para) {
+                                     const double value = 4.0 * para.inp.ecutwfc;
+                                     return InputValue(value);
+                                 });
         item.reset_value = [](const Input_Item& item, Parameter& para) {
             Input_para& input = para.input;
-            if (!item.is_explicit() && input.ecutrho <= 0.0)
-            {
-                input.ecutrho = 4.0 * input.ecutwfc;
-            }
             if (input.nx * input.ny * input.nz == 0 && input.ecutrho / input.ecutwfc > 4 + 1e-8)
             {
                 para.sys.double_grid = true;
@@ -1472,15 +1462,6 @@ updates structures smoothly enough for second-order extrapolation.)";
         item.description = "The name of the k-point file that includes the k-point information of Brillouin zone.";
         item.default_value = "KPT";
         read_sync_string(input.kpoint_file);
-        item.reset_value = [this](const Input_Item& item, Parameter& para) {
-            if (para.input.stru_file == "")
-            {
-                GlobalV::ofs_warning << "kpoint_file is set to KPT when stru_file is not set" << std::endl;
-                const std::string requirement = "stru_file: Expected one String.";
-                this->reset_or_require(para, "stru_file", para.input.stru_file, "KPT",
-                    "", requirement, {});
-            }
-        };
         this->add_item(item);
     }
     {
