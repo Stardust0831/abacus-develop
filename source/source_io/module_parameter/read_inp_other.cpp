@@ -808,16 +808,15 @@ When false (default), both the direction and magnitude of the magnetic moment ar
         item.default_value = "0.656";
         item.unit = "";
         read_sync_double(input.rdmft_power_alpha);
-        item.reset_value = [this](const Input_Item& item, Parameter& para) {
+        item.reset_value = [](const Input_Item& item, Parameter& para) {
+            if (item.is_explicit()) { return; }
             if( para.input.dft_functional == "hf" || para.input.dft_functional == "pbe0" )
             {
-                this->reset_or_require(para, "rdmft_power_alpha", para.input.rdmft_power_alpha, 1.0,
-                    "dft_functional in [hf, pbe0]");
+                para.input.rdmft_power_alpha = 1.0;
             }
             else if( para.input.dft_functional == "muller" )
             {
-                this->reset_or_require(para, "rdmft_power_alpha", para.input.rdmft_power_alpha, 0.5,
-                    "dft_functional==muller");
+                para.input.rdmft_power_alpha = 0.5;
             }
         };
         this->add_item(item);

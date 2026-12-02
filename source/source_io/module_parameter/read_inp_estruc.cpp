@@ -15,6 +15,8 @@ void ReadInput::item_elec_stru()
     // Please preserve this ordering when adding new parameters.
     {
         Input_Item item("basis_type");
+        item.add_choice_requirement("pw", "gamma_only==false");
+        item.domain.add_requirement("basis_type in [pw, lcao_in_pw] or calculation==get_wf", "bx==1 and by==1 and bz==1");
         item.domain.set_choices({"pw", "lcao", "lcao_in_pw"});
         item.annotation = "PW; LCAO in pw; LCAO";
         item.category = "Electronic structure";
@@ -26,14 +28,13 @@ void ReadInput::item_elec_stru()
         item.default_value = "pw";
         item.unit = "";
         read_sync_string(input.basis_type);
-        item.reset_value = [this](const Input_Item& item, Parameter& para) {
+        item.reset_value = [](const Input_Item& item, Parameter& para) {
+            if (item.is_explicit()) { return; }
             if (para.input.towannier90)
             {
                 if (para.input.basis_type == "lcao_in_pw")
                 {
-                    const InputCheck requirement = InputCheck::predicate("basis_type!=lcao_in_pw");
-                    this->reset_or_require(para, "basis_type", para.input.basis_type, "lcao",
-                        "towannier90==true", requirement);
+                    para.input.basis_type = "lcao";
                 }
             }
         };
@@ -300,6 +301,8 @@ Then the user has to correct the input file and restart the calculation.)";
     }
     {
         Input_Item item("dft_functional");
+        item.domain.add_requirement("dft_functional in [hf, pbe0]", "rdmft_power_alpha==1");
+        item.add_choice_requirement("muller", "rdmft_power_alpha==0.5");
         item.annotation = "exchange correlation functional";
         item.category = "Electronic structure";
         item.type = "String";
@@ -803,11 +806,11 @@ For a PW Gamma calculation, specify a Gamma-only mesh in KPT and use gamma_only=
         item.unit = "";
         item.set_availability("basis_type==lcao");
         read_sync_bool(input.gamma_only);
-        item.reset_value = [this](const Input_Item& item, Parameter& para) {
+        item.reset_value = [](const Input_Item& item, Parameter& para) {
+            if (item.is_explicit()) { return; }
             if (para.input.basis_type == "pw" && para.input.gamma_only)
             {
-                this->reset_or_require(para, "gamma_only", para.input.gamma_only, false,
-                    "basis_type==pw");
+                para.input.gamma_only = false;
                 GlobalV::ofs_warning << " WARNING : gamma_only has not been implemented for pw yet" << std::endl;
                 GlobalV::ofs_warning << "gamma_only is not supported in the pw model" << std::endl;
                 GlobalV::ofs_warning << " the INPUT parameter gamma_only has been reset to 0" << std::endl;
@@ -839,11 +842,11 @@ For a PW Gamma calculation, specify a Gamma-only mesh in KPT and use gamma_only=
         item.default_value = "100";
         item.unit = "";
         read_sync_int(input.scf_nmax);
-        item.reset_value = [this](const Input_Item& item, Parameter& para) {
+        item.reset_value = [](const Input_Item& item, Parameter& para) {
+            if (item.is_explicit()) { return; }
             if (para.input.calculation == "nscf")
             {
-                this->reset_or_require(para, "scf_nmax", para.input.scf_nmax, 1,
-                    "calculation==nscf");
+                para.input.scf_nmax = 1;
             }
         };
         this->add_item(item);
@@ -1279,12 +1282,9 @@ Use case: When experimental or high-level theoretical results suggest that the S
             if (para.input.basis_type == "pw" || para.input.basis_type == "lcao_in_pw"
                 || para.input.calculation == "get_wf")
             {
-                this->reset_or_require(para, "bx", para.input.bx, 1,
-                    "basis_type in [pw, lcao_in_pw] or calculation==get_wf");
-                this->reset_or_require(para, "by", para.input.by, 1,
-                    "basis_type in [pw, lcao_in_pw] or calculation==get_wf");
-                this->reset_or_require(para, "bz", para.input.bz, 1,
-                    "basis_type in [pw, lcao_in_pw] or calculation==get_wf");
+                if (!this->is_explicit("bx")) { para.input.bx = 1; }
+                if (!this->is_explicit("by")) { para.input.by = 1; }
+                if (!this->is_explicit("bz")) { para.input.bz = 1; }
             }
         };
         this->add_item(item);

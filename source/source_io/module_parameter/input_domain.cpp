@@ -412,8 +412,6 @@ void InputDomain::add_choice_requirement(const std::string& owner, const std::st
                                          const std::string& when, const std::string& require)
 {
     InputRequirement rule;
-    rule.owner = owner;
-    rule.choice = choice;
     AvailabilityExpr selected;
     selected.condition = {owner, "==", {choice}};
     rule.when = selected;
@@ -469,18 +467,6 @@ void InputDomain::validate_schema(const std::string& label, const std::map<std::
     validate_runtime_condition(label, active_when_, types);
     for (const InputRequirement& rule : requirements_)
     {
-        if (!rule.owner.empty())
-        {
-            if (rule.owner != label || !scalar_ || !bound())
-            {
-                throw std::invalid_argument("Option requirement must belong to its bound scalar INPUT parameter: " + label);
-            }
-            const InputValue choice = parse_scalar(kind_, rule.choice);
-            if (!accepts(choice))
-            {
-                throw std::invalid_argument("Requirement selects an unsupported option for " + label + ": " + rule.choice);
-            }
-        }
         validate_runtime_condition(label, rule.when, types);
         validate_runtime_condition(label, rule.require, types);
     }

@@ -327,6 +327,7 @@ void ReadInput::item_postprocess()
     }
     {
         Input_Item item("towannier90");
+        item.add_choice_requirement("true", "basis_type!=lcao_in_pw");
         item.annotation = "use wannier90 code interface or not";
         item.category = "Berry phase and wannier90 interface";
         item.type = "Boolean";

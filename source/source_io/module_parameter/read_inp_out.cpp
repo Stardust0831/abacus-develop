@@ -532,11 +532,11 @@ The LDOS is evaluated once after all ionic steps finish; the cube header records
         item.default_value = "False";
         item.unit = "";
         read_sync_bool(input.out_proj_band);
-        item.reset_value = [this](const Input_Item& item, Parameter& para) {
+        item.reset_value = [](const Input_Item& item, Parameter& para) {
+            if (item.is_explicit()) { return; }
             if (para.input.calculation == "get_wf" || para.input.calculation == "get_pchg")
             {
-                this->reset_or_require(para, "out_proj_band", para.input.out_proj_band, false,
-                    "calculation in [get_wf, get_pchg]");
+                para.input.out_proj_band = false;
             }
         };
         item.check_value = [](const Input_Item& item, const Parameter& para) {

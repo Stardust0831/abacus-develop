@@ -68,6 +68,7 @@ class ReadInput
     bool check_ntype_flag = true; ///< check ntype from STRU file
 
   private:
+    bool is_read(const std::string& name) const;
     InputDiagnosticValue describe_input(const Parameter& param, const std::string& label) const;
     std::string input_conflict(const Parameter& param,
                                const std::string& label,

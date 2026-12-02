@@ -241,6 +241,15 @@ bool filter_nonascii_and_comment(std::ifstream& ifs,
 }
 
 
+bool ReadInput::is_read(const std::string& name) const
+{
+    for (const std::pair<std::string, Input_Item>& entry : this->input_lists)
+    {
+        if (entry.first == name) { return entry.second.is_read(); }
+    }
+    return false;
+}
+
 bool ReadInput::is_explicit(const std::string& name) const
 {
     const std::string label = FmtCore::lower(name);
@@ -573,6 +582,7 @@ std::string ReadInput::read_txt_input(Parameter& param, const std::string& filen
 }
 
 std::string ReadInput::prepare_input(Parameter& param)
+try
 {
     // Validate original tokens before any reader or default hook can discard
     // an invalid value. In particular, std::stoi alone accepts numeric prefixes.
@@ -619,14 +629,7 @@ std::string ReadInput::prepare_input(Parameter& param)
     // 1) read the value of the parameters
     for (ModuleIO::Input_Item*& readvalue_item: this->readvalue_items)
     {
-        try
-        {
-            readvalue_item->read_value(*readvalue_item, param);
-        }
-        catch (const std::invalid_argument& error)
-        {
-            return error.what();
-        }
+        readvalue_item->read_value(*readvalue_item, param);
     }
 
 #if !defined(ABACUS_LIBXC_CUDA) || !defined(__CUDA)
@@ -653,28 +656,14 @@ std::string ReadInput::prepare_input(Parameter& param)
         Input_Item* resetvalue_item = &(input_item.second);
         if (resetvalue_item->reset_value != nullptr) 
         {
-            try
-            {
-                resetvalue_item->reset_value(*resetvalue_item, param);
-            }
-            catch (const std::invalid_argument& error)
-            {
-                return error.what();
-            }
+            resetvalue_item->reset_value(*resetvalue_item, param);
         }
     }
 
-    try
-    {
-        this->normalize_hs_output_options(param);
-        this->normalize_occ_mat_options(param);
-        this->normalize_out_eband_alias(param);
-        this->normalize_td_output_frequency(param);
-    }
-    catch (const std::invalid_argument& error)
-    {
-        return error.what();
-    }
+    this->normalize_hs_output_options(param);
+    this->normalize_occ_mat_options(param);
+    this->normalize_out_eband_alias(param);
+    this->normalize_td_output_frequency(param);
 
     // The CSR angular-momentum writer indexes the scalar real-harmonic basis.
     // In nspin = 4 the spinor basis doubles nlocal and uses a different
@@ -741,22 +730,18 @@ std::string ReadInput::prepare_input(Parameter& param)
     }
     return errors;
 }
+catch (const std::invalid_argument& error)
+{
+    return error.what();
+}
 
 void ReadInput::normalize_occ_mat_options(Parameter& param)
 {
     this->require_consistent_alias(param, "init_occ_mat", "omc", param.inp.init_occ_mat, param.inp.omc);
     // init_occ_mat is the current name of the former omc parameter; keep
     // accepting omc so that INPUT files written by older versions still work.
-    const auto item_is_read = [this](const std::string& label) {
-        const std::vector<std::pair<std::string, ModuleIO::Input_Item>>::iterator item = std::find_if(
-            this->input_lists.begin(),
-            this->input_lists.end(),
-            [&label](const std::pair<std::string, Input_Item>& entry) { return entry.first == label; });
-        return item != this->input_lists.end() && item->second.is_read();
-    };
-
-    const bool init_occ_mat_is_read = item_is_read("init_occ_mat");
-    const bool omc_is_read = item_is_read("omc");
+    const bool init_occ_mat_is_read = this->is_read("init_occ_mat");
+    const bool omc_is_read = this->is_read("omc");
     if (init_occ_mat_is_read)
     {
         if (omc_is_read)
@@ -779,16 +764,8 @@ void ReadInput::normalize_hs_output_options(Parameter& param)
         const bool npz_requested = param.inp.out_hsr[0] == 3;
         this->require_consistent_alias(param, "out_hsr", "out_hsr_npz", npz_requested, param.inp.out_hsr_npz);
     }
-    const auto item_is_read = [this](const std::string& label) {
-        const std::vector<std::pair<std::string, ModuleIO::Input_Item>>::iterator item = std::find_if(
-            this->input_lists.begin(),
-            this->input_lists.end(),
-            [&label](const std::pair<std::string, Input_Item>& entry) { return entry.first == label; });
-        return item != this->input_lists.end() && item->second.is_read();
-    };
-
-    const bool out_hsk_is_read = item_is_read("out_hsk");
-    const bool out_mat_hs_is_read = item_is_read("out_mat_hs");
+    const bool out_hsk_is_read = this->is_read("out_hsk");
+    const bool out_mat_hs_is_read = this->is_read("out_mat_hs");
     if (out_hsk_is_read)
     {
         if (out_mat_hs_is_read)
@@ -801,9 +778,9 @@ void ReadInput::normalize_hs_output_options(Parameter& param)
         param.input.out_hsk = param.input.out_mat_hs;
     }
 
-    const bool out_hsr_is_read = item_is_read("out_hsr");
-    const bool out_mat_hs2_is_read = item_is_read("out_mat_hs2");
-    const bool out_hsr_npz_is_read = item_is_read("out_hsr_npz");
+    const bool out_hsr_is_read = this->is_read("out_hsr");
+    const bool out_mat_hs2_is_read = this->is_read("out_mat_hs2");
+    const bool out_hsr_npz_is_read = this->is_read("out_hsr_npz");
     param.input.out_hsr_npz_compat = false;
     if (out_hsr_is_read)
     {
@@ -846,8 +823,8 @@ void ReadInput::normalize_hs_output_options(Parameter& param)
     const auto merge_alias = [&](const char* new_label, const char* old_label,
                                  std::vector<int>& new_val, const std::vector<int>& old_val) {
         this->require_consistent_alias(param, new_label, old_label, new_val, old_val);
-        const bool new_is_read = item_is_read(new_label);
-        const bool old_is_read = item_is_read(old_label);
+        const bool new_is_read = this->is_read(new_label);
+        const bool old_is_read = this->is_read(old_label);
         if (new_is_read)
         {
             if (old_is_read)
@@ -874,19 +851,11 @@ void ReadInput::normalize_hs_output_options(Parameter& param)
 void ReadInput::normalize_out_eband_alias(Parameter& param)
 {
     this->require_consistent_alias(param, "out_eband", "out_eband_terms", param.inp.out_eband, param.inp.out_eband_terms_compat);
-    const auto item_is_read = [this](const std::string& label) {
-        const std::vector<std::pair<std::string, ModuleIO::Input_Item>>::iterator item = std::find_if(
-            this->input_lists.begin(),
-            this->input_lists.end(),
-            [&label](const std::pair<std::string, Input_Item>& entry) { return entry.first == label; });
-        return item != this->input_lists.end() && item->second.is_read();
-    };
-
     // out_eband_terms is the legacy spelling of out_eband. Accepting it keeps
     // existing INPUT files working instead of aborting on an unknown keyword;
     // both explicit spellings must agree.
-    const bool out_eband_is_read = item_is_read("out_eband");
-    const bool out_eband_terms_is_read = item_is_read("out_eband_terms");
+    const bool out_eband_is_read = this->is_read("out_eband");
+    const bool out_eband_terms_is_read = this->is_read("out_eband_terms");
     if (out_eband_is_read)
     {
         if (out_eband_terms_is_read)
@@ -903,18 +872,10 @@ void ReadInput::normalize_out_eband_alias(Parameter& param)
 void ReadInput::normalize_td_output_frequency(Parameter& param)
 {
     this->require_consistent_alias(param, "out_freq_ion", "out_freq_td", param.inp.out_freq_ion, param.inp.out_freq_td_compat);
-    const auto item_is_read = [this](const std::string& label) {
-        const std::vector<std::pair<std::string, ModuleIO::Input_Item>>::iterator item = std::find_if(
-            this->input_lists.begin(),
-            this->input_lists.end(),
-            [&label](const std::pair<std::string, Input_Item>& entry) { return entry.first == label; });
-        return item != this->input_lists.end() && item->second.is_read();
-    };
-
     // out_freq_td is the legacy RT-TDDFT spelling of out_freq_ion. Both counted
     // completed electronic evolution steps, so the value can be forwarded
     // unchanged. Both explicit spellings must agree.
-    if (!item_is_read("out_freq_td"))
+    if (!this->is_read("out_freq_td"))
     {
         return;
     }
@@ -924,7 +885,7 @@ void ReadInput::normalize_td_output_frequency(Parameter& param)
         return;
     }
     ModuleBase::WARNING("ReadInput", "out_freq_td is deprecated; use out_freq_ion instead");
-    if (item_is_read("out_freq_ion"))
+    if (this->is_read("out_freq_ion"))
     {
         ModuleBase::WARNING("ReadInput", "both out_freq_ion and out_freq_td are set; use out_freq_ion alone");
         return;

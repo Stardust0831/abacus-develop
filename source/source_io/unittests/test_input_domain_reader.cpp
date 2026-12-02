@@ -664,20 +664,5 @@ TEST(InputDomainHelp, ExportsTheRuntimeRules)
     EXPECT_NE(unwrapped.find("When calculation==md: require cal_force==true"), std::string::npos);
 }
 
-TEST(InputChoiceRequirements, ValidateOwnerAndDeclaredOptions)
-{
-    ModuleIO::Input_Item item("calculation");
-    item.domain.bind(ModuleIO::AvailabilityValueKind::String,
-                     [](const Parameter& param) { return ModuleIO::InputValue(param.inp.calculation); });
-    item.domain.set_choices({"scf", "md"});
-    item.add_choice_requirement("md", "cal_force==true");
-    const std::map<std::string, ModuleIO::AvailabilityValueKind> types = {
-        {"calculation", ModuleIO::AvailabilityValueKind::String},
-        {"cal_force", ModuleIO::AvailabilityValueKind::Boolean}};
-    EXPECT_NO_THROW(item.domain.validate_schema("calculation", types));
-    EXPECT_THROW(item.domain.validate_schema("cal_force", types), std::invalid_argument);
-    item.add_choice_requirement("mdd", "cal_force==true");
-    EXPECT_THROW(item.domain.validate_schema("calculation", types), std::invalid_argument);
-}
 
 } // namespace

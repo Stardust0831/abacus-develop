@@ -173,12 +173,12 @@ void ReadInput::item_exx()
 * True: A two-step method is employed, i.e. in the inner iterations, density matrix is updated, while in the outer iterations, is calculated based on density matrix that converges in the inner iteration.)";
         item.default_value = "True";
         item.unit = "";
-        item.reset_value = [this](const Input_Item& item, Parameter& para) {
+        item.reset_value = [](const Input_Item& item, Parameter& para) {
+            if (item.is_explicit()) { return; }
             if (para.input.esolver_type == "tddft" && para.input.exx_separate_loop)
             {
                 GlobalV::ofs_running << "For RT-TDDFT with hybrid functionals, only exx_separate_loop = 0 is supported" << std::endl;
-                this->reset_or_require(para, "exx_separate_loop", para.input.exx_separate_loop, false,
-                    "esolver_type==tddft");
+                para.input.exx_separate_loop = false;
             }
         };
         read_sync_bool(input.exx_separate_loop);
@@ -643,6 +643,7 @@ Use the same scheme for consistent SCF and NSCF bands. A source configuration mi
     }
     {
         Input_Item item("exx_symmetry_realspace");
+        item.add_choice_requirement("true", "symmetry==1");
         item.annotation = "whether to reduce real-space sector in Hexx calculation";
         item.category = "Exact Exchange (LCAO)";
         item.type = "Boolean";
@@ -654,9 +655,9 @@ For multi-k calculations, D(k) is averaged over the unitary little group of each
         item.unit = "";
         item.set_availability("symmetry==1 and (dft_functional in [hse, hf, pbe0, scan0] or (basis_type==lcao and rpa==true))");
         read_sync_bool(input.exx_symmetry_realspace);
-        item.reset_value = [this](const Input_Item& item, Parameter& para) {
-            if (para.input.symmetry != "1") { this->reset_or_require(para, "exx_symmetry_realspace", para.input.exx_symmetry_realspace, false,
-                    "symmetry!=1"); }
+        item.reset_value = [](const Input_Item& item, Parameter& para) {
+            if (item.is_explicit()) { return; }
+            if (para.input.symmetry != "1") { para.input.exx_symmetry_realspace = false; }
             };
         this->add_item(item);
     }

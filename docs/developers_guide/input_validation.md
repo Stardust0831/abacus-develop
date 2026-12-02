@@ -19,9 +19,9 @@ item.add_choice_requirement("md", "cal_force==true");
 
 This constructs the condition `calculation==md` from the owning item and the
 selected option. An overload accepts an additional condition, for example the
-MD ensemble that requires stress. The option is checked against the owner's
-scalar domain. Boolean switches can attach prerequisites to `true` in the same
-way. Conditions and requirements appear under the owning parameter in built-in
+MD ensemble that requires stress. Boolean switches can attach prerequisites to
+`true` in the same way. Both helpers reuse the existing condition parser and
+requirement evaluator. Conditions and requirements appear under the owning parameter in built-in
 help and the generated manual; do not duplicate the declaration on the required
 parameter. An unmet option requirement reports the selected option and the
 conflicting values together, and links to that option's owning manual entry.

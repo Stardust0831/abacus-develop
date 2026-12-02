@@ -57,7 +57,8 @@ void ReadInput::item_relax()
         item.description = "The maximal number of ionic iteration steps. If set to 0, the code performs a quick \"dry run\", stopping just after initialization. This is useful to check for input correctness and to have the summary printed.";
         item.default_value = "1 for SCF, 50 for relax and cell-relax calcualtions";
         item.unit = "";
-        item.reset_value = [this](const Input_Item& item, Parameter& para) {
+        item.reset_value = [](const Input_Item& item, Parameter& para) {
+            if (item.is_explicit()) { return; }
             const std::string& calculation = para.input.calculation;
             const std::vector<std::string> singlelist
                 = {"scf", "nscf", "get_s", "get_pchg", "get_wf", "test_memory", "test_neighbour", "gen_bessel"};
@@ -65,15 +66,12 @@ void ReadInput::item_relax()
             {
                 if (para.input.relax_nmax != 0)
                 {
-                    const InputCheck requirement = InputCheck::predicate("relax_nmax in [0, 1]");
-                    this->reset_or_require(para, "relax_nmax", para.input.relax_nmax, 1,
-                        "calculation in [scf, nscf, get_s, get_pchg, get_wf, test_memory, test_neighbour, gen_bessel]",
-                        requirement);
+                    para.input.relax_nmax = 1;
                 }
             }
             else if (calculation == "relax" || calculation == "cell-relax")
             {
-                if (!item.is_explicit() && para.input.relax_nmax < 0)
+                if (para.input.relax_nmax < 0)
                 {
                     para.input.relax_nmax = 50;
                 }

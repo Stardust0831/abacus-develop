@@ -86,8 +86,6 @@ std::string input_diagnostic(const std::string& label, const std::string& value,
 
 struct InputRequirement
 {
-    std::string owner;
-    std::string choice;
     AvailabilityExpr when;
     AvailabilityExpr require;
 };

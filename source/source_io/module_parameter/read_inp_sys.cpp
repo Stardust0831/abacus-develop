@@ -145,6 +145,10 @@ void ReadInput::item_system()
     }
     {
         Input_Item item("calculation");
+        item.add_choice_requirement("nscf", "scf_nmax==1");
+        item.domain.add_requirement("calculation in [nscf, get_s]", "init_chg in [file, dm, dm_no_renormalize, hr]");
+        item.domain.add_requirement("calculation in [get_wf, get_pchg]", "init_chg==atomic and out_proj_band==false");
+        item.domain.add_requirement("calculation in [scf, nscf, get_s, get_pchg, get_wf, test_memory, test_neighbour, gen_bessel]", "relax_nmax in [0, 1]");
         item.domain.set_choices({"scf", "relax", "md", "cell-relax", "nscf", "get_s", "get_wf", "get_pchg", "gen_bessel", "gen_opt_abfs", "test_memory", "test_neighbour"});
         item.domain.add_requirement("calculation in [get_pchg, get_wf]", "basis_type!=pw");
         item.domain.add_requirement("calculation==gen_bessel", "basis_type==pw");
@@ -247,6 +251,7 @@ Socket mode always computes energy. Force and stress extraction follows cal_forc
     }
     {
         Input_Item item("esolver_type");
+        item.add_choice_requirement("tddft", "exx_separate_loop==false");
         item.annotation = "the energy solver: ksdft, sdft, ofdft, tdofdft, tddft, lj, dp, ks-lr, lr, dfpt";
         item.category = "System variables";
         item.type = "String";
@@ -819,11 +824,11 @@ For `basis_type=lcao_in_pw`, `init_wfc` must be `nao`.
 * auto: Abacus first attempts to read the density from a file; if not found, it defaults to using atomic density.)";
         item.default_value = "atomic";
         read_sync_string(input.init_chg);
-        item.reset_value = [this](const Input_Item& item, Parameter& para) {
+        item.reset_value = [](const Input_Item& item, Parameter& para) {
+            if (item.is_explicit()) { return; }
             if (para.input.calculation == "get_pchg" || para.input.calculation == "get_wf")
             {
-                this->reset_or_require(para, "init_chg", para.input.init_chg, "atomic",
-                    "calculation in [get_pchg, get_wf]");
+                para.input.init_chg = "atomic";
             }
             if (para.input.calculation == "nscf" || para.input.calculation == "get_s")
             {
@@ -833,9 +838,7 @@ For `basis_type=lcao_in_pw`, `init_wfc` must be `nao`.
                     para.input.init_chg != "dm_no_renormalize" &&
                     para.input.init_chg != "hr")
                 {
-                    const InputCheck requirement = InputCheck::predicate("init_chg in [file, dm, dm_no_renormalize, hr]");
-                    this->reset_or_require(para, "init_chg", para.input.init_chg, "file",
-                        "calculation in [nscf, get_s]", requirement);
+                    para.input.init_chg = "file";
                     ModuleBase::GlobalFunc::AUTO_SET("init_chg", para.input.init_chg);
                 }
             }

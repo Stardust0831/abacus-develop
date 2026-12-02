@@ -149,6 +149,7 @@ Note that md_tlast is only used in NVT/NPT simulations. If md_tlast is unset, it
     }
     {
         Input_Item item("md_prec_level");
+        item.domain.add_requirement("md_prec_level!=0", "calculation==md and md_type in [npt, msst]");
         item.annotation = "precision level for vc-md";
         item.category = "Molecular dynamics";
         item.type = "Integer";
@@ -157,17 +158,16 @@ Note that md_tlast is only used in NVT/NPT simulations. If md_tlast is unset, it
 * 2: FFT grids change per step. This level is suitable for cases where the variation of the volume and shape is large, such as the MSST method. However, accuracy comes at the cost of efficiency.)";
         item.default_value = "0";
         item.unit = "";
-        item.reset_value = [this](const Input_Item& item, Parameter& para) {
+        item.reset_value = [](const Input_Item& item, Parameter& para) {
+            if (item.is_explicit()) { return; }
             if (para.input.calculation != "md")
             {
-                this->reset_or_require(para, "md_prec_level", para.input.mdp.md_prec_level, 0,
-                    "calculation!=md");
+                para.input.mdp.md_prec_level = 0;
             }
             // md_prec_level only used in vc-md  liuyu 2023-03-27
             else if (para.input.mdp.md_type != "msst" && para.input.mdp.md_type != "npt")
             {
-                this->reset_or_require(para, "md_prec_level", para.input.mdp.md_prec_level, 0,
-                    "calculation==md and md_type!=msst and md_type!=npt");
+                para.input.mdp.md_prec_level = 0;
             }
         };
         read_sync_int(input.mdp.md_prec_level);
@@ -275,6 +275,7 @@ Note: It is a system-dependent empirical parameter, ranging from 1/(40*md_dt) to
     }
     {
         Input_Item item("md_pmode");
+        item.add_choice_requirement("iso", "md_pcouple==xyz");
         item.annotation = "NPT ensemble mode: iso, aniso, tri";
         item.category = "Molecular dynamics";
         item.type = "String";
@@ -335,11 +336,11 @@ Note: It is a system-dependent empirical parameter, ranging from 1/(40*md_dt) to
 * yz: Lattice vectors y and z scale proportionally.)";
         item.default_value = "none";
         item.unit = "";
-        item.reset_value = [this](const Input_Item& item, Parameter& para) {
+        item.reset_value = [](const Input_Item& item, Parameter& para) {
+            if (item.is_explicit()) { return; }
             if (para.mdp.md_pmode == "iso")
             {
-                this->reset_or_require(para, "md_pcouple", para.input.mdp.md_pcouple, "xyz",
-                    "md_pmode==iso");
+                para.input.mdp.md_pcouple = "xyz";
             }
         };
         read_sync_string(input.mdp.md_pcouple);
