@@ -515,15 +515,14 @@ std::string ReadInput::read_txt_input(Parameter& param, const std::string& filen
                        + input_manual_link(p_item->label) + "\n";
             }
             p_item->explicit_in_input_ = true;
-            // Preserve the legacy EOF handling until a domain declares the
-            // required token count. Some legacy readers accept empty values.
-            if (ascii_stream.eof() && p_item->domain.empty())
-            {
-                break;
-            }
             this->readvalue_items.push_back(p_item);
             // qianrui delete '/' 2024-07-10, because path has '/' head.
             read_information(ascii_stream, p_item->str_values, "#!");
+            if (p_item->str_values.empty())
+            {
+                const std::string requirement = "count(" + p_item->label + ") >= 1";
+                return input_diagnostic(p_item->label, "", "explicit", requirement);
+            }
         }
         else // otherwise, it should be a comment or an unrecognized parameter
         {
@@ -894,6 +893,7 @@ void ReadInput::write_txt_input(const Parameter& param, const std::string& filen
             continue;
 }
         p_item->get_final_value(*p_item, param);
+        if (p_item->final_value.str().empty()) { continue; }
         if (p_item->label == "ks_solver")
         {
             ofs << "\n#Parameters (2.Electronic structure)" << std::endl;

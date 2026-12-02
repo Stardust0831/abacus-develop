@@ -971,13 +971,6 @@ In the velocity and hybrid gauges, ABACUS obtains the vector potential actually 
         item.unit = "";
         item.set_availability("td_ttype contains 4");
         item.reset_value = [](const Input_Item& item, Parameter& para) {
-            if (item.is_explicit() && item.str_values.empty())
-            {
-                const std::string supplied = longstring(item.str_values);
-                const std::string requirement = "count(" + item.label + ") >= 1";
-                const std::string message = input_diagnostic(item.label, supplied, "explicit", requirement);
-                throw std::invalid_argument(message);
-            }
             std::vector<std::string> tokens = item.is_read() ? item.str_values : std::vector<std::string>(1, "default");
             for (std::string& token: tokens)
             {
@@ -1004,13 +997,6 @@ In the velocity and hybrid gauges, ABACUS obtains the vector potential actually 
         item.unit = "";
         item.set_availability("td_ttype contains 4");
         item.reset_value = [](const Input_Item& item, Parameter& para) {
-            if (item.is_explicit() && item.str_values.empty())
-            {
-                const std::string supplied = longstring(item.str_values);
-                const std::string requirement = "count(" + item.label + ") >= 1";
-                const std::string message = input_diagnostic(item.label, supplied, "explicit", requirement);
-                throw std::invalid_argument(message);
-            }
             std::vector<std::string> tokens = item.is_read() ? item.str_values : std::vector<std::string>(1, "default");
             for (std::string& token: tokens)
             {
@@ -1149,13 +1135,6 @@ void ReadInput::item_lr_tddft()
             for (int i = 0; i < count; i++) { ifxc.push_back(item.str_values[i]); }
             };
         item.reset_value = [](const Input_Item& item, Parameter& para) {
-            if (item.is_explicit() && para.input.lr_init_xc_kernel.empty())
-            {
-                const std::string supplied = longstring(item.str_values);
-                const std::string requirement = "count(" + item.label + ") >= 1";
-                const std::string message = input_diagnostic(item.label, supplied, "explicit", requirement);
-                throw std::invalid_argument(message);
-            }
             if (para.input.lr_init_xc_kernel.empty()) { para.input.lr_init_xc_kernel.push_back("default"); }
             };
         item.check_value = [](const Input_Item& item, const Parameter& para) {

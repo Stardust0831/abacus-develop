@@ -37,7 +37,9 @@ error. Both use the [same condition syntax](https://github.com/deepmodeling/abac
 ## Preparation order
 
 Normal runs and `--check-input` use the same validation. The reader checks
-supplied values before applying defaults. It then checks dependencies against
+supplied values before applying defaults. Every supplied keyword must have at
+least one value after comments are removed, including at EOF without a newline.
+The INPUT writer omits empty optional values so its output can be read again. It then checks dependencies against
 the user's requested values and validates the final values and their dependencies.
 Keep checks that need the structure, build capabilities or calculation state
 where that information is available.

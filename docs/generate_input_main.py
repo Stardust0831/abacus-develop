@@ -312,6 +312,7 @@ def generate(yaml_path: Path, output: Path, verbose: bool = False):
         "",
         "Defaults fill omitted parameters. A keyword present in INPUT is an explicit "
         "request, including `0`, `false`, or a value equal to the default. "
+        "A keyword without a value is invalid; omit the keyword to use its default. "
         "Conflicting explicit requests are reported as input errors. "
         "Documented automatic choices such as `auto` or `default` still request "
         "automatic selection; unit conversion and documented list expansion "

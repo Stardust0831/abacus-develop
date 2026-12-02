@@ -240,28 +240,24 @@ TEST_F(InputDomainReaderTest, RejectsAngularMomentumOutputWithSpinorBasis)
     EXPECT_NE(output.find("nspin = 4"), std::string::npos);
 }
 
-TEST_F(InputDomainReaderTest, RejectsMissingValuesIncludingLastLineWithoutNewline)
+TEST_F(InputDomainReaderTest, RejectsMissingValuesForEveryParameterSyntax)
 {
-    for (const std::string values : {"nspin\n", "nspin", "gga_grad # missing value\n"})
+    for (const std::string label : {"nspin", "gga_grad", "pseudo_dir", "orbital_dir", "dfpt_qfile",
+                                    "out_pchg", "bse_spin_types", "lr_init_xc_kernel", "td_supsine_tstart"})
     {
-        const std::string output = reject_input(values);
-        EXPECT_NE(output.find("= <empty> (explicitly set in INPUT)"), std::string::npos);
+        for (const std::string ending : {"", "\n", " # missing value\n", " ! missing value\n"})
+        {
+            const std::string values = label + ending;
+            const std::string output = reject_input(values);
+            const std::string requirement = "count(" + label + ") >= 1";
+            EXPECT_NE(output.find(requirement), std::string::npos);
+            EXPECT_NE(output.find("= <empty> (explicitly set in INPUT)"), std::string::npos);
+            const std::string manual = ModuleIO::input_manual_link(label);
+            EXPECT_NE(output.find(manual), std::string::npos);
+        }
     }
-    const std::string output = reject_input("nspin\nnspin 2\n");
+    const std::string output = reject_input("nspin 2\nnspin 2\n");
     EXPECT_NE(output.find("has been read twice"), std::string::npos);
-}
-
-TEST_F(InputDomainReaderTest, PreservesLegacyEmptyValues)
-{
-    write_input("pseudo_dir\norbital_dir\ndfpt_qfile\nout_pchg\n");
-    ModuleIO::ReadInput reader(0);
-    reader.check_ntype_flag = false;
-    Parameter input;
-    reader.read_parameters(input, filename);
-    EXPECT_TRUE(input.inp.pseudo_dir.empty());
-    EXPECT_TRUE(input.inp.orbital_dir.empty());
-    EXPECT_TRUE(input.inp.dfpt_qfile.empty());
-    EXPECT_TRUE(input.inp.out_pchg.empty());
 }
 
 TEST_F(InputDomainReaderTest, PreservesPerSpeciesRequestsWhenNtypeComesFromStru)
@@ -362,7 +358,8 @@ TEST_F(InputDomainReaderTest, RejectsMissingOrdinaryStringValues)
             const std::string diagnostic = label + " = <empty> (explicitly set in INPUT)";
             const std::string manual = ModuleIO::input_manual_link(label);
             EXPECT_NE(output.find(diagnostic), std::string::npos);
-            EXPECT_NE(output.find("Expected one String."), std::string::npos);
+            const std::string requirement = "count(" + label + ") >= 1";
+            EXPECT_NE(output.find(requirement), std::string::npos);
             EXPECT_NE(output.find(manual), std::string::npos);
             EXPECT_NE(output.find(filename), std::string::npos);
         }
@@ -412,7 +409,7 @@ TEST_F(InputDomainReaderTest, KeepsTrailingCommentsAndAbsolutePaths)
     EXPECT_EQ(input.inp.orbital_dir, "//server/orbitals/");
 }
 
-TEST_F(InputDomainReaderTest, ReadsWriterOutputWithEmptyOptionalValues)
+TEST_F(InputDomainReaderTest, ReadsWriterOutputWithOmittedEmptyValues)
 {
     write_input("nspin 2\ngga_grad 0\n");
     ModuleIO::ReadInput reader(0);

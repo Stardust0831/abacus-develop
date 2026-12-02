@@ -154,10 +154,10 @@ class InputTest : public testing::Test
     }
 };
 
-TEST_F(InputTest, ExplicitPresenceSurvivesDefaultsAndEmptyValues)
+TEST_F(InputTest, ExplicitPresenceSurvivesDefaults)
 {
     const std::string filename = testing::TempDir() + "abacus_explicit_INPUT";
-    write_input(filename, "ntype 1\nCAL_FORCE false\nmixing_beta 0\nscf_thr 1e-9\npseudo_dir\n");
+    write_input(filename, "ntype 1\nCAL_FORCE false\nmixing_beta 0\nscf_thr 1e-9\npseudo_dir ./pseudo\n");
     ModuleIO::ReadInput reader(0);
     reader.check_ntype_flag = false;
     Parameter param;
@@ -192,7 +192,7 @@ TEST_F(InputTest, ExplicitPresenceIsResetForEachInputFile)
     Parameter first;
     reader.read_parameters(first, filename);
     EXPECT_TRUE(reader.is_explicit("cal_force"));
-    write_input(filename, "ntype 1\npseudo_dir");
+    write_input(filename, "ntype 1\npseudo_dir ./pseudo");
     Parameter second;
     reader.read_parameters(second, filename);
     EXPECT_FALSE(reader.is_explicit("cal_force"));
@@ -537,7 +537,8 @@ TEST_F(InputTest, ValidateRelaxMethodScalar)
     }
     const std::string invalid_method_message
         = "Expected one String from {cg, cg_trad, bfgs, bfgs_trad, sd, cg_bfgs, lbfgs}.";
-    for (const std::string invalid : {"", "none", "cg 1", "cg 2", "bfgs 1", "bfgs 2", "sd 1", "cg_trad 1", "cg 2 extra"})
+    expect_invalid_input("relax_empty_INPUT", "relax_method\n", "count(relax_method) >= 1");
+    for (const std::string invalid : {"none", "cg 1", "cg 2", "bfgs 1", "bfgs 2", "sd 1", "cg_trad 1", "cg 2 extra"})
     {
         expect_invalid_input("relax_invalid_INPUT", "relax_method " + invalid + "\n",
                              invalid_method_message);

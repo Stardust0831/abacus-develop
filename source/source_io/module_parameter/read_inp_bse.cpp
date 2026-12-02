@@ -35,13 +35,6 @@ void ReadInput::item_bse()
             for (int i = 0; i < count; i++) { ist.push_back(item.str_values[i]); }
             };
         item.reset_value = [](const Input_Item& item, Parameter& para) {
-            if (item.is_explicit() && para.input.bse_spin_types.empty())
-            {
-                const std::string supplied = longstring(item.str_values);
-                const std::string requirement = "count(" + item.label + ") >= 1";
-                const std::string message = input_diagnostic(item.label, supplied, "explicit", requirement);
-                throw std::invalid_argument(message);
-            }
             if (para.input.bse_spin_types.empty()) { para.input.bse_spin_types={"singlet","triplet"}; }
             };
         sync_stringvec(input.bse_spin_types, para.input.bse_spin_types.size(), "singlet");
