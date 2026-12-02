@@ -37,21 +37,50 @@ struct InputDiagnosticValue
     std::string origin;
 };
 
+/// A diagnostic constraint built from predicates or a small set of typed checks.
+/// Factories own its rendering and collect the parameters needed for diagnostics.
+class InputCheck
+{
+  public:
+    static InputCheck predicate(const AvailabilityExpr& expression);
+    static InputCheck predicate(const std::string& expression);
+    static InputCheck equal(const std::string& label, const InputValue& expected);
+    static InputCheck element_equal(const std::string& label, int index, const InputValue& expected);
+    static InputCheck count(const std::string& label, const std::string& size_parameter);
+    static InputCheck count(const std::string& label, int size);
+    static InputCheck min_count(const std::string& label, int size);
+    static InputCheck equivalent(const std::string& label, const std::string& alias);
+    static InputCheck product(const std::string& label, const std::vector<std::string>& factors,
+                              const std::vector<std::string>& divisors, double numerator, double denominator);
+    static InputCheck any_different(const std::string& label, const InputValue& value);
+    static InputCheck all_of(const std::vector<InputCheck>& checks);
+    static InputCheck any_of(const std::vector<InputCheck>& checks);
+    static InputCheck syntax(const std::string& label, const std::string& syntax);
+    const std::string& format() const { return expression_; }
+    const std::vector<std::string>& references() const { return references_; }
+
+  private:
+    std::string expression_;
+    std::vector<std::string> references_;
+    static InputCheck combine(const std::vector<InputCheck>& checks, const std::string& operation);
+};
+
 /// Shared presentation for value errors, requirements and explicit conflicts.
 struct InputDiagnostic
 {
     InputDiagnosticValue input;
-    std::string option;
     std::vector<InputDiagnosticValue> context;
-    std::string when;
-    std::string requirement;
-    std::string reason;
-    std::string suggestion;
+    InputCheck when;
+    InputCheck requirement;
+    std::string note;
 };
 
 bool evaluate_input_condition(const AvailabilityExpr& expression, const InputValues& values);
+std::vector<std::string> input_rule_references(const InputCheck& when, const InputCheck& requirement);
 std::string input_manual_link(const std::string& label);
 std::string input_diagnostic(const InputDiagnostic& diagnostic);
+std::string input_diagnostic(const std::string& label, const std::string& value,
+                             const std::string& origin, const InputCheck& requirement);
 std::string input_diagnostic(const std::string& label, const std::string& value,
                              const std::string& origin, const std::string& expected);
 

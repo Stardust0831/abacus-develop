@@ -178,7 +178,7 @@ void ReadInput::item_exx()
             {
                 GlobalV::ofs_running << "For RT-TDDFT with hybrid functionals, only exx_separate_loop = 0 is supported" << std::endl;
                 this->reset_or_require(para, "exx_separate_loop", para.input.exx_separate_loop, false,
-                    {"esolver_type"}, "RT-TDDFT requires EXX evaluation within the electronic iteration.");
+                    "esolver_type==tddft");
             }
         };
         read_sync_bool(input.exx_separate_loop);
@@ -657,7 +657,7 @@ For multi-k calculations, D(k) is averaged over the unitary little group of each
         read_sync_bool(input.exx_symmetry_realspace);
         item.reset_value = [this](const Input_Item& item, Parameter& para) {
             if (para.input.symmetry != "1") { this->reset_or_require(para, "exx_symmetry_realspace", para.input.exx_symmetry_realspace, false,
-                                       {"symmetry"}, "Real-space EXX symmetry requires symmetry=1."); }
+                    "symmetry!=1"); }
             };
         item.description += "\n\nRequires symmetry=1 when explicitly enabled. It defaults to false when symmetry is disabled.";
         this->add_item(item);
@@ -742,8 +742,10 @@ void ReadInput::item_dftu()
             {
                 if (para.input.dft_plus_u != 0)
                 {
+                    const InputValue uncorrelated(-1);
+                    const InputCheck requirement = InputCheck::any_different("orbital_corr", uncorrelated);
                     this->reset_or_require(para, "dft_plus_u", para.input.dft_plus_u, 0,
-                        {"orbital_corr"}, "DFT+U requires at least one correlated atom in orbital_corr.");
+                        "dft_plus_u!=0", requirement);
                     ModuleBase::WARNING("ReadInput", "No atoms are correlated, DFT+U is closed!!!");
                 }
             }
@@ -851,7 +853,7 @@ SOC, spin constraints, force/stress, restart, EXX, U ramping, Yukawa U, occupati
         };
         item.reset_value = [this](const Input_Item& item, Parameter& para) {
             if (para.input.ntype == 0) { return; }
-            this->resize_default_vector(para, "orbital_corr", para.input.l_channel, para.input.ntype, -1, {"ntype"});
+            this->resize_default_vector(para, "orbital_corr", para.input.l_channel, para.input.ntype, -1, "ntype");
         };
 
         item.check_value = [](const Input_Item& item, const Parameter& para) {
@@ -899,7 +901,7 @@ SOC, spin constraints, force/stress, restart, EXX, U ramping, Yukawa U, occupati
         };
         item.reset_value = [this](const Input_Item& item, Parameter& para) {
             if (para.input.ntype == 0) { return; }
-            this->resize_default_vector(para, "hubbard_u", para.input.hubbard_u_eV, para.input.ntype, 0.0, {"ntype"});
+            this->resize_default_vector(para, "hubbard_u", para.input.hubbard_u_eV, para.input.ntype, 0.0, "ntype");
         };
         item.check_value = [](const Input_Item& item, const Parameter& para) {
             if (!item.is_read())
@@ -989,10 +991,9 @@ SOC, spin constraints, force/stress, restart, EXX, U ramping, Yukawa U, occupati
                 {
                     if (item.is_explicit() && para.input.uramping_eV > 0.0)
                     {
-                        const std::string message = this->input_conflict(
-                            para, "uramping", {"orbital_corr"}, "orbital_corr must select at least one correlated atom.",
-                            "Positive uramping requires correlated atoms in orbital_corr.",
-                            "Specify correlated atoms or disable U ramping.");
+                        const InputValue uncorrelated(-1);
+                        const InputCheck requirement = InputCheck::any_different("orbital_corr", uncorrelated);
+                        const std::string message = this->input_conflict(para, "uramping", "uramping>0", requirement);
                         throw std::invalid_argument(message);
                     }
                     para.sys.uramping = 0.0;

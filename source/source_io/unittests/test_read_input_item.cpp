@@ -125,7 +125,7 @@ TEST_F(InputTest, InvalidExplicitDomainDoesNotReachReadOrResetHooks)
     reader.readvalue_items.push_back(&item->second);
     Parameter input;
     const std::string error = reader.prepare_input(input);
-    EXPECT_THAT(error, testing::HasSubstr("supplied '3'"));
+    EXPECT_THAT(error, testing::HasSubstr("nspin = 3 (explicit)"));
     EXPECT_EQ(input.inp.nspin, 1);
     EXPECT_FALSE(reset_called);
 }
@@ -172,7 +172,7 @@ TEST_F(InputTest, MatrixOutputOptionsRejectMalformedTokens)
              std::vector<std::string>{"99999999999"}})
     {
         const std::string error = prepare("out_dos", tokens);
-        EXPECT_THAT(error, testing::HasSubstr("Invalid INPUT parameter 'out_dos'")) << error;
+        EXPECT_THAT(error, testing::HasSubstr("INPUT rule violation for 'out_dos'")) << error;
     }
     for (const std::vector<std::string>& tokens : {
              std::vector<std::string>{"maybe"},
@@ -180,7 +180,7 @@ TEST_F(InputTest, MatrixOutputOptionsRejectMalformedTokens)
              std::vector<std::string>{"1", "8", "9"}})
     {
         const std::string error = prepare("out_mat_xc", tokens);
-        EXPECT_THAT(error, testing::HasSubstr("Invalid INPUT parameter 'out_mat_xc'")) << error;
+        EXPECT_THAT(error, testing::HasSubstr("INPUT rule violation for 'out_mat_xc'")) << error;
     }
 
     for (const std::vector<std::string>& tokens : {std::vector<std::string>{"1"},
@@ -198,7 +198,7 @@ TEST_F(InputTest, MatrixOutputOptionsRejectMalformedTokens)
              std::vector<std::string>{"1", "999999999999999999999"}})
     {
         const std::string error = prepare("out_mat_p", tokens);
-        EXPECT_THAT(error, testing::HasSubstr("Invalid INPUT parameter 'out_mat_p'")) << error;
+        EXPECT_THAT(error, testing::HasSubstr("INPUT rule violation for 'out_mat_p'")) << error;
     }
 
     for (const std::vector<std::string>& tokens : {std::vector<std::string>{"true"},
@@ -248,7 +248,7 @@ TEST_F(InputTest, RelaxMethod)
     {
         it->second.str_values = invalid;
         const std::string error = readinput.prepare_input(param);
-        EXPECT_THAT(error, testing::HasSubstr("Invalid INPUT parameter 'relax_method'"));
+        EXPECT_THAT(error, testing::HasSubstr("INPUT rule violation for 'relax_method'"));
         EXPECT_THAT(error, testing::HasSubstr("Expected one String from {cg, cg_trad, bfgs, bfgs_trad, sd, cg_bfgs, lbfgs}"));
         EXPECT_THAT(error, testing::HasSubstr("input-main.html#relax-method"));
         EXPECT_EQ(param.inp.relax_method, previous_method);
@@ -336,19 +336,19 @@ TEST_F(InputTest, RejectInvalidMemSaver)
             testing::internal::CaptureStdout();
             EXPECT_EXIT(reader.read_parameters(param, filename), testing::ExitedWithCode(1), "");
             const std::string diagnostic = testing::internal::GetCapturedStdout();
-            const std::string invalid_value = "Invalid INPUT parameter 'mem_saver'";
+            const std::string invalid_value = "INPUT rule violation for 'mem_saver'";
             EXPECT_THAT(diagnostic, testing::HasSubstr(invalid_value));
             EXPECT_THAT(diagnostic, testing::HasSubstr("input-main.html#mem-saver"));
             if (value == 1)
             {
-                EXPECT_THAT(diagnostic, testing::HasSubstr("'mem_saver': explicit '1'"));
+                EXPECT_THAT(diagnostic, testing::HasSubstr("mem_saver = 1 (explicit)"));
                 const std::string invalid_mode = "calculation = " + calculation + " (explicit)";
                 EXPECT_THAT(diagnostic, testing::HasSubstr(invalid_mode));
-                EXPECT_THAT(diagnostic, testing::HasSubstr("Requires mem_saver==0"));
+                EXPECT_THAT(diagnostic, testing::HasSubstr("-> mem_saver==0"));
             }
             else
             {
-                const std::string supplied = "supplied '" + std::to_string(value) + "'";
+                const std::string supplied = "mem_saver = " + std::to_string(value) + " (explicit)";
                 EXPECT_THAT(diagnostic, testing::HasSubstr(supplied));
                 EXPECT_THAT(diagnostic, testing::HasSubstr("from {0, 1}"));
             }
@@ -1192,7 +1192,7 @@ TEST_F(InputTest, Item_test)
         testing::internal::CaptureStdout();
         EXPECT_EXIT(check_item(it->second, param), ::testing::ExitedWithCode(1), "");
         output = testing::internal::GetCapturedStdout();
-        EXPECT_THAT(output, testing::HasSubstr("Requires device==cpu"));
+        EXPECT_THAT(output, testing::HasSubstr("-> device==cpu"));
 #ifdef __ELPA
         TestParameters::input(param).towannier90 = true;
         TestParameters::input(param).basis_type = "lcao_in_pw";
@@ -3278,7 +3278,7 @@ TEST_F(InputTest, DfptMixTypeDomainContract)
     {
         it->second.str_values = invalid;
         const std::string error = readinput.prepare_input(param);
-        EXPECT_THAT(error, testing::HasSubstr("Invalid INPUT parameter 'dfpt_mix_type'"));
+        EXPECT_THAT(error, testing::HasSubstr("INPUT rule violation for 'dfpt_mix_type'"));
         EXPECT_THAT(error, testing::HasSubstr("Expected one String from {rho_plain, rho_kerker, rho_broyden, v_sc_plain, v_sc_broyden}"));
         EXPECT_THAT(error, testing::HasSubstr("input-main.html#dfpt-mix-type"));
         EXPECT_EQ(input.dfpt_mix_type, previous_scheme);
@@ -3321,7 +3321,7 @@ TEST_F(InputTest, DfptKerkerA2RuleBoundaries)
     {
         it->second.str_values = invalid;
         const std::string error = readinput.prepare_input(param);
-        EXPECT_THAT(error, testing::HasSubstr("Invalid INPUT parameter 'dfpt_kerker_a2'"));
+        EXPECT_THAT(error, testing::HasSubstr("INPUT rule violation for 'dfpt_kerker_a2'"));
         EXPECT_THAT(error, testing::HasSubstr("Expected one finite Real satisfying value>0."));
         EXPECT_THAT(error, testing::HasSubstr("input-main.html#dfpt-kerker-a2"));
         EXPECT_DOUBLE_EQ(input.dfpt_kerker_a2, previous_a2);
@@ -3363,7 +3363,7 @@ TEST_F(InputTest, DfptBroydenNdimRuleBoundaries)
     {
         it->second.str_values = invalid;
         const std::string error = readinput.prepare_input(param);
-        EXPECT_THAT(error, testing::HasSubstr("Invalid INPUT parameter 'dfpt_broyden_ndim'"));
+        EXPECT_THAT(error, testing::HasSubstr("INPUT rule violation for 'dfpt_broyden_ndim'"));
         EXPECT_THAT(error, testing::HasSubstr("Expected one Integer satisfying value>=1."));
         EXPECT_THAT(error, testing::HasSubstr("input-main.html#dfpt-broyden-ndim"));
         EXPECT_EQ(input.dfpt_broyden_ndim, previous_ndim);

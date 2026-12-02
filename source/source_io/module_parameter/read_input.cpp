@@ -57,22 +57,29 @@ InputDiagnosticValue ReadInput::describe_input(const Parameter& param, const std
 
 std::string ReadInput::input_conflict(const Parameter& param,
                                      const std::string& label,
-                                     const std::vector<std::string>& context,
-                                     const std::string& requirement,
-                                     const std::string& reason,
-                                     const std::string& suggestion) const
+                                     const std::string& when,
+                                     const InputCheck& requirement) const
+{
+    const InputCheck condition = InputCheck::predicate(when);
+    return this->input_conflict(param, label, condition, requirement);
+}
+
+std::string ReadInput::input_conflict(const Parameter& param,
+                                     const std::string& label,
+                                     const InputCheck& when,
+                                     const InputCheck& requirement) const
 {
     InputDiagnostic diagnostic;
     diagnostic.input = this->describe_input(param, label);
-    for (const std::string& name : context)
+    const std::vector<std::string> references = input_rule_references(when, requirement);
+    for (const std::string& name : references)
     {
         if (name == label) { continue; }
         const InputDiagnosticValue value = this->describe_input(param, name);
         diagnostic.context.push_back(value);
     }
+    diagnostic.when = when;
     diagnostic.requirement = requirement;
-    diagnostic.reason = reason;
-    diagnostic.suggestion = suggestion;
     return input_diagnostic(diagnostic);
 }
 
@@ -597,9 +604,10 @@ std::string ReadInput::prepare_input(Parameter& param)
         }
         if (!valid)
         {
-            errors += input_diagnostic(item->label, longstring(item->str_values), "supplied",
-                                       starts_with_boolean ? "Expected a Boolean and an optional Integer."
-                                                           : "Expected one Integer and an optional precision Integer.");
+            const std::string supplied = longstring(item->str_values);
+            const std::string expected = starts_with_boolean ? "Expected a Boolean and an optional Integer."
+                                                             : "Expected one Integer and an optional precision Integer.";
+            errors += input_diagnostic(item->label, supplied, "explicit", expected);
         }
     }
 
@@ -822,10 +830,9 @@ void ReadInput::normalize_hs_output_options(Parameter& param)
         if ((this->is_explicit("out_hsk") || this->is_explicit("out_mat_hs")) && param.input.out_hsk[0] != 1)
         {
             const std::string label = this->is_explicit("out_hsk") ? "out_hsk" : "out_mat_hs";
-            const std::string message = this->input_conflict(
-                param, label, {"qo_switch"}, "out_hsk format = 1",
-                "QO analysis requires the text H/S matrix output.",
-                "Set the output format to 1, or omit the output option to select it automatically.");
+            const InputValue text_format(1);
+            const InputCheck requirement = InputCheck::element_equal(label, 0, text_format);
+            const std::string message = this->input_conflict(param, label, "qo_switch==true", requirement);
             throw std::invalid_argument(message);
         }
         param.input.out_hsk[0] = 1;

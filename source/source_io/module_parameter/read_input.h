@@ -71,10 +71,12 @@ class ReadInput
     InputDiagnosticValue describe_input(const Parameter& param, const std::string& label) const;
     std::string input_conflict(const Parameter& param,
                                const std::string& label,
-                               const std::vector<std::string>& context,
-                               const std::string& requirement,
-                               const std::string& reason,
-                               const std::string& suggestion) const;
+                               const InputCheck& when,
+                               const InputCheck& requirement) const;
+    std::string input_conflict(const Parameter& param,
+                               const std::string& label,
+                               const std::string& when,
+                               const InputCheck& requirement) const;
 
     template <typename T>
     void require_consistent_alias(const Parameter& param,
@@ -85,40 +87,58 @@ class ReadInput
     {
         if (this->is_explicit(name) && this->is_explicit(alias) && value != alias_value)
         {
-            const std::string message = this->input_conflict(
-                param, name, {alias}, "Both spellings must request the same setting.",
-                "These keywords are aliases for the same INPUT setting.",
-                "Set one spelling or provide consistent values.");
+            const InputCheck requirement = InputCheck::equivalent(name, alias);
+            const std::string message = this->input_conflict(param, name, "", requirement);
             throw std::invalid_argument(message);
         }
     }
 
-    /// Apply a required contextual value without silently changing a user request.
-    /// Throwing here lets read_parameters broadcast the diagnostic before MPI exits.
+    /// Fill an omitted value; reject a conflicting explicit request with its rule.
+    /// Exceptions are collected before MPI broadcasts in read_parameters.
     template <typename T, typename U>
     void reset_or_require(const Parameter& param,
                           const std::string& label,
                           T& value,
                           const U& required,
-                          const std::vector<std::string>& context,
-                          const std::string& reason) const
+                          const InputCheck& when,
+                          const InputCheck& requirement) const
     {
         const T resolved = required;
         if (this->is_explicit(label))
         {
             if (value != resolved)
             {
-                const InputValue expected(resolved);
-                const std::string requirement = label + " = " + expected.format();
-                const std::string suggestion = "Set " + label + " to " + expected.format()
-                    + ", or omit it to select the value automatically.";
-                const std::string message = this->input_conflict(
-                    param, label, context, requirement, reason, suggestion);
+                const std::string message = this->input_conflict(param, label, when, requirement);
                 throw std::invalid_argument(message);
             }
             return;
         }
         value = resolved;
+    }
+
+    template <typename T, typename U>
+    void reset_or_require(const Parameter& param,
+                          const std::string& label,
+                          T& value,
+                          const U& required,
+                          const std::string& when,
+                          const InputCheck& requirement) const
+    {
+        const InputCheck condition = InputCheck::predicate(when);
+        this->reset_or_require(param, label, value, required, condition, requirement);
+    }
+
+    template <typename T, typename U>
+    void reset_or_require(const Parameter& param,
+                          const std::string& label,
+                          T& value,
+                          const U& required,
+                          const std::string& when) const
+    {
+        const T resolved = required;
+        const InputValue expected(resolved);
+        const InputCheck requirement = InputCheck::equal(label, expected);
+        this->reset_or_require(param, label, value, required, when, requirement);
     }
 
     template <typename T>
@@ -127,15 +147,13 @@ class ReadInput
                                std::vector<T>& values,
                                const int size,
                                const T& fill,
-                               const std::vector<std::string>& context) const
+                               const std::string& size_parameter) const
     {
         if (values.size() == static_cast<std::size_t>(size)) { return; }
         if (this->is_explicit(label))
         {
-            const std::string requirement = label + " requires exactly " + std::to_string(size) + " values.";
-            const std::string message = this->input_conflict(
-                param, label, context, requirement, "Explicit arrays are not truncated or padded.",
-                "Provide the required number of values, or omit the list to use its defaults.");
+            const InputCheck requirement = InputCheck::count(label, size_parameter);
+            const std::string message = this->input_conflict(param, label, "", requirement);
             throw std::invalid_argument(message);
         }
         values.resize(size, fill);

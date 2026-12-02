@@ -55,6 +55,12 @@ class Input_Item
     InputDomain domain;       ///< shared runtime validation and legal-value metadata
 
     /// Attach a prerequisite to one option of this parameter.
+    void add_choice_requirement(const std::string& choice, const std::string& require)
+    {
+        domain.add_choice_requirement(label, choice, "", require, "");
+    }
+
+    /// Optional explanation of the physics, shared with help and the manual.
     void add_choice_requirement(const std::string& choice, const std::string& require,
                                 const std::string& reason)
     {

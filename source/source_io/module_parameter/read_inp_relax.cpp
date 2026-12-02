@@ -65,8 +65,10 @@ void ReadInput::item_relax()
             {
                 if (para.input.relax_nmax != 0)
                 {
+                    const InputCheck requirement = InputCheck::predicate("relax_nmax in [0, 1]");
                     this->reset_or_require(para, "relax_nmax", para.input.relax_nmax, 1,
-                        {"calculation"}, "This task evaluates a single configuration; only 0 (dry run) or 1 is supported.");
+                        "calculation in [scf, nscf, get_s, get_pchg, get_wf, test_memory, test_neighbour, gen_bessel]",
+                        requirement);
                 }
             }
             else if (calculation == "relax" || calculation == "cell-relax")
@@ -112,10 +114,8 @@ void ReadInput::item_relax()
                 const double tolerance = 1e-12 * std::max(1.0, std::abs(expected_ev));
                 if (std::abs(para.input.force_thr_ev - expected_ev) > tolerance)
                 {
-                    const std::string message = this->input_conflict(
-                        para, "force_thr", {"force_thr_ev"}, "force_thr_ev = force_thr * 13.6058 / 0.529177",
-                        "force_thr and force_thr_ev specify inconsistent force thresholds.",
-                        "Set one unit or provide consistent values.");
+                    const InputCheck requirement = InputCheck::product("force_thr_ev", {"force_thr"}, {}, 13.6058, 0.529177);
+                    const std::string message = this->input_conflict(para, "force_thr", "", requirement);
                     throw std::invalid_argument(message);
                 }
                 return;

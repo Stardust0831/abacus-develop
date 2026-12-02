@@ -38,8 +38,8 @@ void ReadInput::item_bse()
             if (item.is_explicit() && para.input.bse_spin_types.empty())
             {
                 const std::string supplied = longstring(item.str_values);
-                const std::string message = input_diagnostic(item.label, supplied, "explicit",
-                                                              "bse_spin_types requires at least one value.");
+                const InputCheck requirement = InputCheck::min_count(item.label, 1);
+                const std::string message = input_diagnostic(item.label, supplied, "explicit", requirement);
                 throw std::invalid_argument(message);
             }
             if (para.input.bse_spin_types.empty()) { para.input.bse_spin_types={"singlet","triplet"}; }
@@ -49,10 +49,9 @@ void ReadInput::item_bse()
     }
     {
         Input_Item item("bse_mem_save");
-        item.add_choice_requirement("true", "bse_ri_hartree==true",
-                                    "The BSE memory-saving mode requires the RI Hartree contribution.");
+        item.add_choice_requirement("true", "bse_ri_hartree==true");
         item.add_choice_requirement("true", "bse_continue==0",
-                                    "The BSE memory-saving mode builds the matrix directly and cannot continue a saved matrix.");
+                                    "This mode builds the matrix directly instead of loading a saved matrix.");
         item.annotation = "whether to save memory by adding V and W to BSE matrix directly";
         item.category = "Bethe-Salpeter Equation";
         item.type = "Boolean";
@@ -214,8 +213,8 @@ void ReadInput::item_bse()
             if (para.input.exciton_fixed_coordinate.size() != 6)
             {
                 const std::string supplied = longstring(item.str_values);
-                const std::string message = input_diagnostic(item.label, supplied, "explicit",
-                                                              "exciton_fixed_coordinate requires exactly 6 values; the list is not resized.");
+                const InputCheck requirement = InputCheck::count(item.label, 6);
+                const std::string message = input_diagnostic(item.label, supplied, "explicit", requirement);
                 throw std::invalid_argument(message);
             }
         };

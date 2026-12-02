@@ -116,15 +116,6 @@ void collect_references(const AvailabilityExpr& expression, std::set<std::string
     for (const AvailabilityExpr& child : expression.children) { collect_references(child, references); }
 }
 
-std::string describe_values(const InputValues& values, const InputRequirement& rule)
-{
-    std::set<std::string> references;
-    collect_references(rule.when, references);
-    collect_references(rule.require, references);
-    std::vector<std::string> rendered;
-    for (const std::string& name : references) { rendered.push_back(name + "=" + values.at(name).format()); }
-    return join(rendered, ", ");
-}
 } // namespace
 
 InputValue::InputValue(int value) : kind(Kind::Integer)
@@ -156,6 +147,135 @@ std::string InputValue::format() const
         else { out << numbers[i]; }
     }
     return out.str();
+}
+
+InputCheck InputCheck::predicate(const AvailabilityExpr& expression)
+{
+    InputCheck check;
+    check.expression_ = expression.to_string();
+    std::set<std::string> references;
+    collect_references(expression, references);
+    check.references_.assign(references.begin(), references.end());
+    return check;
+}
+
+InputCheck InputCheck::predicate(const std::string& expression)
+{
+    const AvailabilityExpr parsed = parse_availability(expression);
+    return predicate(parsed);
+}
+
+InputCheck InputCheck::equal(const std::string& label, const InputValue& expected)
+{
+    InputCheck check;
+    std::string value = expected.format();
+    if (element_kind(expected.kind) != expected.kind) { value = "[" + value + "]"; }
+    check.expression_ = label + "==" + value;
+    check.references_ = {label};
+    return check;
+}
+
+InputCheck InputCheck::element_equal(const std::string& label, const int index, const InputValue& expected)
+{
+    InputCheck check = equal(label, expected);
+    check.expression_ = label + "[" + std::to_string(index) + "]==" + expected.format();
+    return check;
+}
+
+InputCheck InputCheck::count(const std::string& label, const std::string& size_parameter)
+{
+    InputCheck check;
+    check.expression_ = "count(" + label + ")==" + size_parameter;
+    check.references_ = {label, size_parameter};
+    return check;
+}
+
+InputCheck InputCheck::count(const std::string& label, const int size)
+{
+    InputCheck check;
+    check.expression_ = "count(" + label + ")==" + std::to_string(size);
+    check.references_ = {label};
+    return check;
+}
+
+InputCheck InputCheck::min_count(const std::string& label, const int size)
+{
+    InputCheck check;
+    check.expression_ = "count(" + label + ")>=" + std::to_string(size);
+    check.references_ = {label};
+    return check;
+}
+
+InputCheck InputCheck::equivalent(const std::string& label, const std::string& alias)
+{
+    InputCheck check;
+    check.expression_ = "equivalent(" + label + ", " + alias + ")";
+    check.references_ = {label, alias};
+    return check;
+}
+
+InputCheck InputCheck::product(const std::string& label, const std::vector<std::string>& factors,
+                               const std::vector<std::string>& divisors,
+                               const double numerator, const double denominator)
+{
+    InputCheck check;
+    std::ostringstream out;
+    out << std::setprecision(12) << label << "==";
+    if (numerator != 1.0 || factors.empty()) { out << numerator; }
+    for (size_t i = 0; i < factors.size(); ++i)
+    {
+        if (i != 0 || numerator != 1.0) { out << " * "; }
+        out << factors[i];
+    }
+    if (denominator != 1.0) { out << " / " << denominator; }
+    for (const std::string& divisor : divisors) { out << " / " << divisor; }
+    check.expression_ = out.str();
+    check.references_ = {label};
+    check.references_.insert(check.references_.end(), factors.begin(), factors.end());
+    check.references_.insert(check.references_.end(), divisors.begin(), divisors.end());
+    return check;
+}
+
+InputCheck InputCheck::any_different(const std::string& label, const InputValue& value)
+{
+    InputCheck check;
+    check.expression_ = "any(" + label + "!=" + value.format() + ")";
+    check.references_ = {label};
+    return check;
+}
+
+InputCheck InputCheck::combine(const std::vector<InputCheck>& checks, const std::string& operation)
+{
+    InputCheck result;
+    std::vector<std::string> expressions;
+    std::set<std::string> references;
+    for (const InputCheck& check : checks)
+    {
+        expressions.push_back("(" + check.format() + ")");
+        references.insert(check.references_.begin(), check.references_.end());
+    }
+    const std::string separator = " " + operation + " ";
+    result.expression_ = join(expressions, separator);
+    result.references_.assign(references.begin(), references.end());
+    return result;
+}
+
+InputCheck InputCheck::all_of(const std::vector<InputCheck>& checks) { return combine(checks, "and"); }
+InputCheck InputCheck::any_of(const std::vector<InputCheck>& checks) { return combine(checks, "or"); }
+
+InputCheck InputCheck::syntax(const std::string& label, const std::string& syntax)
+{
+    InputCheck check;
+    check.expression_ = label + ": " + syntax;
+    check.references_ = {label};
+    return check;
+}
+
+std::vector<std::string> input_rule_references(const InputCheck& when, const InputCheck& requirement)
+{
+    std::set<std::string> references(when.references().begin(), when.references().end());
+    references.insert(requirement.references().begin(), requirement.references().end());
+    return {references.begin(), references.end()};
 }
 
 bool evaluate_input_condition(const AvailabilityExpr& expression, const InputValues& values)
@@ -190,39 +310,40 @@ std::string input_manual_link(const std::string& label)
 std::string input_diagnostic(const std::string& label, const std::string& value,
                              const std::string& origin, const std::string& expected)
 {
+    const InputCheck requirement = InputCheck::syntax(label, expected);
+    return input_diagnostic(label, value, origin, requirement);
+}
+
+std::string input_diagnostic(const std::string& label, const std::string& value,
+                             const std::string& origin, const InputCheck& requirement)
+{
     InputDiagnostic diagnostic;
     diagnostic.input = {label, value, origin};
-    diagnostic.requirement = expected;
-    diagnostic.suggestion = "Correct the INPUT value to satisfy this requirement.";
+    diagnostic.requirement = requirement;
     return input_diagnostic(diagnostic);
 }
 
 std::string input_diagnostic(const InputDiagnostic& diagnostic)
 {
     std::ostringstream out;
-    if (!diagnostic.option.empty())
+    out << "INPUT rule violation for '" << diagnostic.input.label << "'.\nRule: ";
+    const std::string when = diagnostic.when.format();
+    if (!when.empty()) { out << when << " -> "; }
+    out << diagnostic.requirement.format() << "\nValues:\n";
+    std::vector<InputDiagnosticValue> values = {diagnostic.input};
+    values.insert(values.end(), diagnostic.context.begin(), diagnostic.context.end());
+    std::set<std::string> shown;
+    for (const InputDiagnosticValue& value : values)
     {
-        out << "Unmet requirement for INPUT option '" << diagnostic.option << "'.\n";
+        if (value.value.empty() && value.origin.empty()) { continue; }
+        if (!shown.insert(value.label).second) { continue; }
+        out << "  " << value.label << " = ";
+        if (value.value.empty()) { out << "<empty>"; }
+        else { out << value.value; }
+        if (!value.origin.empty()) { out << " (" << value.origin << ")"; }
+        out << '\n';
     }
-    else
-    {
-        out << "Invalid INPUT parameter '" << diagnostic.input.label << "': " << diagnostic.input.origin
-            << " '" << diagnostic.input.value << "'.\n";
-    }
-    if (!diagnostic.context.empty())
-    {
-        out << "Context:\n";
-        for (const InputDiagnosticValue& value : diagnostic.context)
-        {
-            out << "  " << value.label << " = " << value.value;
-            if (!value.origin.empty()) { out << " (" << value.origin << ")"; }
-            out << '\n';
-        }
-    }
-    if (!diagnostic.when.empty()) { out << "When: " << diagnostic.when << '\n'; }
-    out << "Requirement: " << diagnostic.requirement << '\n';
-    if (!diagnostic.reason.empty()) { out << "Reason: " << diagnostic.reason << '\n'; }
-    out << "Action: " << diagnostic.suggestion << '\n';
+    if (!diagnostic.note.empty()) { out << "Note: " << diagnostic.note << '\n'; }
     out << "See " << input_manual_link(diagnostic.input.label) << '\n';
     return out.str();
 }
@@ -385,7 +506,7 @@ std::string InputDomain::validate_explicit(const std::string& label, const std::
     }
     const std::string supplied = join(tokens, " ");
     const std::string requirement = expected();
-    return input_diagnostic(label, supplied, "supplied", requirement);
+    return input_diagnostic(label, supplied, "explicit", requirement);
 }
 
 std::string InputDomain::validate_resolved(const std::string& label, const InputValues& values) const
@@ -395,7 +516,7 @@ std::string InputDomain::validate_resolved(const std::string& label, const Input
     if (accepts(actual)) { return ""; }
     const std::string rendered = actual.format();
     const std::string requirement = expected();
-    return input_diagnostic(label, rendered, "resolved value", requirement);
+    return input_diagnostic(label, rendered, "resolved", requirement);
 }
 
 std::string InputDomain::validate_requirements(const std::string& label, const InputValues& values) const
@@ -413,26 +534,23 @@ std::string InputDomain::validate_requirements(const std::string& label, const I
         if (evaluate_input_condition(rule.when, values) && !evaluate_input_condition(rule.require, values))
         {
             InputDiagnostic diagnostic;
-            const std::string actual = describe_values(values, rule);
-            diagnostic.input = {label, actual, "configuration"};
-            if (!rule.owner.empty()) { diagnostic.option = rule.owner + "=" + rule.choice; }
+            diagnostic.input.label = label;
+            const InputValues::const_iterator actual = values.find(label);
+            if (actual != values.end()) { diagnostic.input = {label, actual->second.format(), "resolved"}; }
             const InputRequests::const_iterator supplied = requests.find(label);
             if (supplied != requests.end()) { diagnostic.input = {label, supplied->second, "explicit"}; }
-            std::set<std::string> references;
-            collect_references(rule.when, references);
-            collect_references(rule.require, references);
+            diagnostic.when = InputCheck::predicate(rule.when);
+            diagnostic.requirement = InputCheck::predicate(rule.require);
+            const std::vector<std::string> references = input_rule_references(diagnostic.when, diagnostic.requirement);
             for (const std::string& name : references)
             {
-                if (name == label && rule.owner.empty()) { continue; }
+                if (name == label) { continue; }
                 InputDiagnosticValue context = {name, values.at(name).format(), "resolved"};
                 const InputRequests::const_iterator request = requests.find(name);
                 if (request != requests.end()) { context = {name, request->second, "explicit"}; }
                 diagnostic.context.push_back(context);
             }
-            diagnostic.when = rule.when.to_string();
-            diagnostic.requirement = "Requires " + rule.require.to_string() + ".";
-            diagnostic.reason = rule.reason;
-            diagnostic.suggestion = "Change the conflicting INPUT value or the settings that activate this requirement.";
+            diagnostic.note = rule.reason;
             errors += input_diagnostic(diagnostic);
         }
     }

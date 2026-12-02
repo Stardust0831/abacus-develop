@@ -1,5 +1,5 @@
-#include "../input_domain.h"
-#include "../input_parameter.h"
+#include "source_io/module_parameter/input_domain.h"
+#include "source_io/module_parameter/input_parameter.h"
 
 #include <gtest/gtest.h>
 #include <stdexcept>
@@ -37,7 +37,7 @@ TEST(InputDomain, ParsesCompleteScalarIntegers)
              {"999999999999999999999999"}, {"2", "4"}})
     {
         const std::string error = domain.validate_explicit("nspin", tokens);
-        EXPECT_NE(error.find("Invalid INPUT parameter 'nspin'"), std::string::npos);
+        EXPECT_NE(error.find("INPUT rule violation for 'nspin'"), std::string::npos);
         EXPECT_NE(error.find("Expected one Integer from {1, 2, 4}"), std::string::npos);
         EXPECT_NE(error.find("input-main.html#nspin"), std::string::npos);
     }
@@ -58,7 +58,7 @@ TEST(InputDomain, ValuesAreReadFromTypedBindingWithoutMutation)
     }
     input.gga_grad = 1;
     const std::string error = copy.validate_resolved("gga_grad", {{"gga_grad", ModuleIO::InputValue(input.gga_grad)}});
-    EXPECT_NE(error.find("resolved value '1'"), std::string::npos);
+    EXPECT_NE(error.find("gga_grad = 1 (resolved)"), std::string::npos);
     EXPECT_NE(error.find("input-main.html#gga-grad"), std::string::npos);
     EXPECT_EQ(input.gga_grad, 1);
     EXPECT_EQ(copy.choices(), (std::vector<std::string>{"-1", "0", "2"}));
@@ -110,9 +110,9 @@ TEST(InputDomain, SharedConditionsAndDependencyDiagnostics)
     ModuleIO::InputDomain domain;
     domain.add_requirement("noncolin==true", "nspin==4");
     const auto error = domain.validate_requirements("nspin", values);
-    EXPECT_NE(error.find("noncolin=true"), std::string::npos);
-    EXPECT_NE(error.find("nspin=2"), std::string::npos);
-    EXPECT_NE(error.find("Requires nspin==4"), std::string::npos);
+    EXPECT_NE(error.find("noncolin = true (resolved)"), std::string::npos);
+    EXPECT_NE(error.find("nspin = 2 (resolved)"), std::string::npos);
+    EXPECT_NE(error.find("-> nspin==4"), std::string::npos);
     EXPECT_NE(error.find("input-main.html#nspin"), std::string::npos);
     EXPECT_THROW(domain.validate_schema("nspin", {}), std::invalid_argument);
 }
@@ -141,4 +141,31 @@ TEST(InputDomain, RejectsNonfiniteRuleLiteralsAndVectorScalarComparisons)
     ModuleIO::InputDomain vector_domain;
     vector_domain.add_requirement("axes==1", "flag==true");
     EXPECT_THROW(vector_domain.validate_schema("bad_vector", types), std::invalid_argument);
+}
+
+TEST(InputDomain, RuleDiagnosticNeedsNoCaseSpecificProse)
+{
+    ModuleIO::InputDomain domain;
+    domain.add_requirement("calculation==md", "cal_force==true");
+    const ModuleIO::InputValues values = {
+        {"calculation", ModuleIO::InputValue(std::string("md"))},
+        {"cal_force", ModuleIO::InputValue(false)}};
+    const ModuleIO::InputRequests requests = {{"calculation", "md"}, {"cal_force", "0"}};
+    const std::string error = domain.validate_requirements("calculation", values, requests);
+    const std::string expected =
+        "INPUT rule violation for 'calculation'.\n"
+        "Rule: calculation==md -> cal_force==true\n"
+        "Values:\n"
+        "  calculation = md (explicit)\n"
+        "  cal_force = 0 (explicit)\n"
+        "See https://abacus.deepmodeling.com/en/latest/advanced/input_files/input-main.html#calculation\n";
+    EXPECT_EQ(error, expected);
+
+    // General requirements need not bind their owner to a scalar value.
+    // Only referenced values present in the snapshot should be displayed.
+    const std::string unbound = domain.validate_requirements("task", values, requests);
+    EXPECT_NE(unbound.find("Rule: calculation==md -> cal_force==true"), std::string::npos);
+    EXPECT_NE(unbound.find("calculation = md (explicit)"), std::string::npos);
+    EXPECT_NE(unbound.find("cal_force = 0 (explicit)"), std::string::npos);
+    EXPECT_EQ(unbound.find("task ="), std::string::npos);
 }

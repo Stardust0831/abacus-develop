@@ -263,7 +263,7 @@ When false (default), both the direction and magnitude of the magnetic moment ar
                                                  "unexpected/unknown "
                                                  "qo_basis is found. Please check it.");
                     }
-                    this->resize_default_vector(para, "qo_strategy", para.input.qo_strategy, para.input.ntype, default_strategy, {"ntype"});
+                    this->resize_default_vector(para, "qo_strategy", para.input.qo_strategy, para.input.ntype, default_strategy, "ntype");
                 }
             }
         };
@@ -301,11 +301,12 @@ When false (default), both the direction and magnitude of the magnetic moment ar
                 }
                 else
                 {
-                    const std::string message = this->input_conflict(
-                        para, "qo_screening_coeff", {"ntype", "qo_basis"},
-                        "qo_screening_coeff requires ntype values, or one value for pswfc.",
-                        "Each atom type needs a screening coefficient; only pswfc supports single-value expansion.",
-                        "Provide the required number of coefficients.");
+                    const InputCheck per_type = InputCheck::count("qo_screening_coeff", "ntype");
+                    const InputCheck single = InputCheck::count("qo_screening_coeff", 1);
+                    const InputCheck pswfc = InputCheck::predicate("qo_basis==pswfc");
+                    const InputCheck expandable = InputCheck::all_of({pswfc, single});
+                    const InputCheck requirement = InputCheck::any_of({per_type, expandable});
+                    const std::string message = this->input_conflict(para, "qo_screening_coeff", "", requirement);
                     throw std::invalid_argument(message);
                 }
             }
@@ -811,12 +812,12 @@ When false (default), both the direction and magnitude of the magnetic moment ar
             if( para.input.dft_functional == "hf" || para.input.dft_functional == "pbe0" )
             {
                 this->reset_or_require(para, "rdmft_power_alpha", para.input.rdmft_power_alpha, 1.0,
-                    {"dft_functional"}, "The selected density-matrix functional fixes its power exponent.");
+                    "dft_functional in [hf, pbe0]");
             }
             else if( para.input.dft_functional == "muller" )
             {
                 this->reset_or_require(para, "rdmft_power_alpha", para.input.rdmft_power_alpha, 0.5,
-                    {"dft_functional"}, "The selected density-matrix functional fixes its power exponent.");
+                    "dft_functional==muller");
             }
         };
         item.description += "\n\nHF and PBE0 require 1; Muller requires 0.5. Conflicting explicit values are rejected.";
