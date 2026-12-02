@@ -88,25 +88,28 @@ TEST_F(InputDomainReaderTest, KeepsExplicitValuesAndContextualDefaults)
 TEST_F(InputDomainReaderTest, RequirementsExplainTheCalculationContext)
 {
     const std::string md = reject_input("calculation md\nmd_tfirst 300\ncal_force false\n");
-    EXPECT_NE(md.find("INPUT rule violation for 'calculation'."), std::string::npos);
-    EXPECT_NE(md.find("calculation = md (explicit)"), std::string::npos);
-    EXPECT_NE(md.find("cal_force = false (explicit)"), std::string::npos);
-    EXPECT_NE(md.find("Rule: calculation==md -> cal_force==true"), std::string::npos);
+    EXPECT_NE(md.find("INPUT requirement not satisfied for 'calculation'."), std::string::npos);
+    EXPECT_NE(md.find("calculation = md (explicitly set in INPUT)"), std::string::npos);
+    EXPECT_NE(md.find("cal_force = false (explicitly set in INPUT)"), std::string::npos);
+    EXPECT_NE(md.find("When calculation = md, the following is required:\n  cal_force = true"), std::string::npos);
     EXPECT_EQ(md.find("Action:"), std::string::npos);
     EXPECT_EQ(md.find("Reason:"), std::string::npos);
-    EXPECT_NE(md.find("input-main.html#calculation"), std::string::npos);
+    EXPECT_NE(md.find("https://abacus.deepmodeling.com/en/latest/advanced/input_files/input-main.html#calculation"),
+              std::string::npos);
+    EXPECT_NE(md.find("https://abacus.deepmodeling.com/en/latest/advanced/input_files/input-main.html#cal-force"),
+              std::string::npos);
     EXPECT_EQ(md.find("Rule 'cal_force'"), std::string::npos);
 
     const std::string cell = reject_input("calculation cell-relax\ncal_stress false\n");
-    EXPECT_NE(cell.find("calculation = cell-relax (explicit)"), std::string::npos);
-    EXPECT_NE(cell.find("cal_stress = false (explicit)"), std::string::npos);
-    EXPECT_NE(cell.find("Rule: calculation==cell-relax -> cal_stress==true"), std::string::npos);
-    EXPECT_NE(cell.find("INPUT rule violation for 'calculation'."), std::string::npos);
+    EXPECT_NE(cell.find("calculation = cell-relax (explicitly set in INPUT)"), std::string::npos);
+    EXPECT_NE(cell.find("cal_stress = false (explicitly set in INPUT)"), std::string::npos);
+    EXPECT_NE(cell.find("When calculation = cell-relax, the following is required:\n  cal_stress = true"), std::string::npos);
+    EXPECT_NE(cell.find("INPUT requirement not satisfied for 'calculation'."), std::string::npos);
 
     const std::string npt = reject_input("calculation md\nmd_type npt\nmd_tfirst 300\ncal_stress false\n");
-    EXPECT_NE(npt.find("calculation = md (explicit)"), std::string::npos);
-    EXPECT_NE(npt.find("md_type = npt (explicit)"), std::string::npos);
-    EXPECT_NE(npt.find("cal_stress==true"), std::string::npos);
+    EXPECT_NE(npt.find("calculation = md (explicitly set in INPUT)"), std::string::npos);
+    EXPECT_NE(npt.find("md_type = npt (explicitly set in INPUT)"), std::string::npos);
+    EXPECT_NE(npt.find("cal_stress = true"), std::string::npos);
 
     write_input("calculation md\nmd_type nve\nmd_tfirst 300\ncal_stress false\n");
     ModuleIO::ReadInput reader(0);
@@ -120,44 +123,44 @@ TEST_F(InputDomainReaderTest, RequirementsExplainTheCalculationContext)
 TEST_F(InputDomainReaderTest, ContextualDiagnosticsPreserveOriginalRequests)
 {
     const std::string time = reject_input("md_dt 1\ntd_dt 0.25\n");
-    EXPECT_NE(time.find("md_dt = 1 (explicit)"), std::string::npos);
-    EXPECT_NE(time.find("td_dt = 0.25 (explicit)"), std::string::npos);
+    EXPECT_NE(time.find("md_dt = 1 (explicitly set in INPUT)"), std::string::npos);
+    EXPECT_NE(time.find("td_dt = 0.25 (explicitly set in INPUT)"), std::string::npos);
     EXPECT_NE(time.find("estep_per_md = 1 (resolved)"), std::string::npos);
-    EXPECT_NE(time.find("Rule: td_dt!=-1 -> md_dt==td_dt * estep_per_md"), std::string::npos);
-    EXPECT_NE(time.find("INPUT rule violation for 'md_dt'."), std::string::npos);
+    EXPECT_NE(time.find("When td_dt != -1, the following is required:\n  md_dt = td_dt * estep_per_md"), std::string::npos);
+    EXPECT_NE(time.find("INPUT requirement not satisfied for 'md_dt'."), std::string::npos);
 
     const std::string preset = reject_input("of_kinetic mpn\nof_ml_gamma true\n");
-    EXPECT_NE(preset.find("of_kinetic = mpn (explicit)"), std::string::npos);
-    EXPECT_EQ(preset.find("of_kinetic = ml (explicit)"), std::string::npos);
-    EXPECT_NE(preset.find("Rule: of_kinetic==mpn -> of_ml_gamma==false"), std::string::npos);
-    EXPECT_NE(preset.find("of_ml_gamma = true (explicit)"), std::string::npos);
+    EXPECT_NE(preset.find("of_kinetic = mpn (explicitly set in INPUT)"), std::string::npos);
+    EXPECT_EQ(preset.find("of_kinetic = ml (explicitly set in INPUT)"), std::string::npos);
+    EXPECT_NE(preset.find("When of_kinetic = mpn, the following is required:\n  of_ml_gamma = false"), std::string::npos);
+    EXPECT_NE(preset.find("of_ml_gamma = true (explicitly set in INPUT)"), std::string::npos);
 }
 
 TEST_F(InputDomainReaderTest, CrossParameterAndUnitErrorsUseTheSameFormat)
 {
     const std::string bse = reject_input("bse_mem_save true\nbse_continue 1\n");
-    EXPECT_NE(bse.find("INPUT rule violation for 'bse_mem_save'."), std::string::npos);
-    EXPECT_NE(bse.find("bse_continue = 1 (explicit)"), std::string::npos);
-    EXPECT_NE(bse.find("bse_mem_save = true (explicit)"), std::string::npos);
-    EXPECT_NE(bse.find("Rule: bse_mem_save==true -> bse_continue==0"), std::string::npos);
-    EXPECT_NE(bse.find("Values:"), std::string::npos);
+    EXPECT_NE(bse.find("INPUT requirement not satisfied for 'bse_mem_save'."), std::string::npos);
+    EXPECT_NE(bse.find("bse_continue = 1 (explicitly set in INPUT)"), std::string::npos);
+    EXPECT_NE(bse.find("bse_mem_save = true (explicitly set in INPUT)"), std::string::npos);
+    EXPECT_NE(bse.find("When bse_mem_save = true, the following is required:\n  bse_continue = 0"), std::string::npos);
+    EXPECT_NE(bse.find("Current settings:"), std::string::npos);
     EXPECT_NE(bse.find("Note: This mode builds the matrix directly instead of loading a saved matrix."), std::string::npos);
     EXPECT_NE(bse.find("input-main.html#bse-mem-save"), std::string::npos);
 
     const std::string alias = reject_input("out_hsk 0\nout_mat_hs 1\n");
-    EXPECT_NE(alias.find("out_hsk = 0 (explicit)"), std::string::npos);
-    EXPECT_NE(alias.find("out_mat_hs = 1 (explicit)"), std::string::npos);
-    EXPECT_NE(alias.find("Rule: equivalent(out_hsk, out_mat_hs)"), std::string::npos);
+    EXPECT_NE(alias.find("out_hsk = 0 (explicitly set in INPUT)"), std::string::npos);
+    EXPECT_NE(alias.find("out_mat_hs = 1 (explicitly set in INPUT)"), std::string::npos);
+    EXPECT_NE(alias.find("The following is required:\n  equivalent(out_hsk, out_mat_hs)"), std::string::npos);
     EXPECT_NE(alias.find("input-main.html#out-hsk"), std::string::npos);
 
     for (const std::string input : {"smearing_sigma 0.1\nsmearing_sigma_temp 1000\n",
                                     "smearing_sigma_temp 1000\nsmearing_sigma 0.1\n"})
     {
         const std::string error = reject_input(input);
-        EXPECT_NE(error.find("smearing_sigma_temp = 1000 (explicit)"), std::string::npos);
-        EXPECT_NE(error.find("smearing_sigma = 0.1 (explicit)"), std::string::npos);
-        EXPECT_NE(error.find("Rule: smearing_sigma==3.166815e-06 * smearing_sigma_temp"), std::string::npos);
-        EXPECT_NE(error.find("Values:"), std::string::npos);
+        EXPECT_NE(error.find("smearing_sigma_temp = 1000 (explicitly set in INPUT)"), std::string::npos);
+        EXPECT_NE(error.find("smearing_sigma = 0.1 (explicitly set in INPUT)"), std::string::npos);
+        EXPECT_NE(error.find("The following is required:\n  smearing_sigma = 3.166815e-06 * smearing_sigma_temp"), std::string::npos);
+        EXPECT_NE(error.find("Current settings:"), std::string::npos);
         EXPECT_NE(error.find("input-main.html#smearing-sigma-temp"), std::string::npos);
     }
 }
@@ -165,39 +168,39 @@ TEST_F(InputDomainReaderTest, CrossParameterAndUnitErrorsUseTheSameFormat)
 TEST_F(InputDomainReaderTest, RulesDescribeAcceptedAlternatives)
 {
     const std::string symmetry = reject_input("calculation md\nmd_tfirst 300\nsymmetry 1\n");
-    EXPECT_NE(symmetry.find("Rule: calculation==md -> symmetry in [0, -1]"), std::string::npos);
-    EXPECT_NE(symmetry.find("symmetry = 1 (explicit)"), std::string::npos);
+    EXPECT_NE(symmetry.find("When calculation = md, the following is required:\n  symmetry in [0, -1]"), std::string::npos);
+    EXPECT_NE(symmetry.find("symmetry = 1 (explicitly set in INPUT)"), std::string::npos);
 
     const std::string relax = reject_input("relax_nmax 2\n");
-    EXPECT_NE(relax.find("-> relax_nmax in [0, 1]"), std::string::npos);
+    EXPECT_NE(relax.find("relax_nmax in [0, 1]"), std::string::npos);
     EXPECT_NE(relax.find("calculation = scf (resolved)"), std::string::npos);
 
     const std::string charge = reject_input("calculation nscf\ninit_chg atomic\n");
-    EXPECT_NE(charge.find("-> init_chg in [file, dm, dm_no_renormalize, hr]"), std::string::npos);
+    EXPECT_NE(charge.find("init_chg in [file, dm, dm_no_renormalize, hr]"), std::string::npos);
 
     const std::string dos = reject_input("calculation get_wf\nout_dos 1 8\n", "lcao");
-    EXPECT_NE(dos.find("-> (out_dos[0]==0) or (out_dos[0]==2)"), std::string::npos);
-    EXPECT_NE(dos.find("out_dos = 1 8 (explicit)"), std::string::npos);
+    EXPECT_NE(dos.find("(out_dos[0] = 0) or (out_dos[0] = 2)"), std::string::npos);
+    EXPECT_NE(dos.find("out_dos = 1 8 (explicitly set in INPUT)"), std::string::npos);
 }
 
 TEST_F(InputDomainReaderTest, RulesIncludeFormulaAndListDependencies)
 {
     const std::string spin = reject_input("nspin 2\nsc_mag_switch true\nmixing_restart 1\nsc_scf_thr 10\nscf_thr 1e-8\n");
-    EXPECT_NE(spin.find("Rule: sc_mag_switch==true and sc_scf_thr==10 -> mixing_restart==scf_thr / 10"),
+    EXPECT_NE(spin.find("When sc_mag_switch = true and sc_scf_thr = 10, the following is required:\n  mixing_restart = scf_thr / 10"),
               std::string::npos) << spin;
-    EXPECT_NE(spin.find("sc_scf_thr = 10 (explicit)"), std::string::npos);
-    EXPECT_NE(spin.find("scf_thr = 1e-8 (explicit)"), std::string::npos);
+    EXPECT_NE(spin.find("sc_scf_thr = 10 (explicitly set in INPUT)"), std::string::npos);
+    EXPECT_NE(spin.find("scf_thr = 1e-8 (explicitly set in INPUT)"), std::string::npos);
 
     const std::string count = reject_input("qo_basis pswfc\nqo_screening_coeff 0.1 0.2\n");
-    EXPECT_NE(count.find("count(qo_screening_coeff)==ntype"), std::string::npos);
-    EXPECT_NE(count.find("(qo_basis==pswfc) and (count(qo_screening_coeff)==1)"), std::string::npos);
-    EXPECT_NE(count.find("ntype = 1 (explicit)"), std::string::npos);
-    EXPECT_NE(count.find("qo_basis = pswfc (explicit)"), std::string::npos);
+    EXPECT_NE(count.find("count(qo_screening_coeff) = ntype"), std::string::npos);
+    EXPECT_NE(count.find("(qo_basis = pswfc) and (count(qo_screening_coeff) = 1)"), std::string::npos);
+    EXPECT_NE(count.find("ntype = 1 (explicitly set in INPUT)"), std::string::npos);
+    EXPECT_NE(count.find("qo_basis = pswfc (explicitly set in INPUT)"), std::string::npos);
 
     const std::string force = reject_input("force_thr 0.1\nforce_thr_ev 0.1\n");
-    EXPECT_NE(force.find("Rule: force_thr_ev==13.6058 * force_thr / 0.529177"), std::string::npos);
-    EXPECT_NE(force.find("force_thr = 0.1 (explicit)"), std::string::npos);
-    EXPECT_NE(force.find("force_thr_ev = 0.1 (explicit)"), std::string::npos);
+    EXPECT_NE(force.find("The following is required:\n  force_thr_ev = 13.6058 * force_thr / 0.529177"), std::string::npos);
+    EXPECT_NE(force.find("force_thr = 0.1 (explicitly set in INPUT)"), std::string::npos);
+    EXPECT_NE(force.find("force_thr_ev = 0.1 (explicitly set in INPUT)"), std::string::npos);
 }
 
 TEST_F(InputDomainReaderTest, RejectsMalformedAndOutOfDomainExplicitValues)
@@ -206,7 +209,7 @@ TEST_F(InputDomainReaderTest, RejectsMalformedAndOutOfDomainExplicitValues)
     {
         const std::string values = "nspin " + value + "\n";
         const std::string output = reject_input(values);
-        EXPECT_NE(output.find(" = " + value + " (explicit)"), std::string::npos);
+        EXPECT_NE(output.find(" = " + value + " (explicitly set in INPUT)"), std::string::npos);
         EXPECT_NE(output.find("Expected one Integer from {1, 2, 4}"), std::string::npos);
         EXPECT_NE(output.find("input-main.html#nspin"), std::string::npos);
         EXPECT_NE(output.find(filename), std::string::npos);
@@ -216,15 +219,15 @@ TEST_F(InputDomainReaderTest, RejectsMalformedAndOutOfDomainExplicitValues)
     EXPECT_NE(output.find("input-main.html#gga-grad"), std::string::npos);
 
     const std::string exx_output = reject_input("device_exx ddla\n", "lcao");
-    EXPECT_NE(exx_output.find("device_exx = ddla (explicit)"), std::string::npos);
+    EXPECT_NE(exx_output.find("device_exx = ddla (explicitly set in INPUT)"), std::string::npos);
     EXPECT_NE(exx_output.find("Expected one String from {cpu, gpu}."), std::string::npos);
 }
 
 TEST_F(InputDomainReaderTest, ReportsIndependentErrorsTogether)
 {
     const std::string output = reject_input("nspin 3\ngga_grad -1\n");
-    EXPECT_NE(output.find("INPUT rule violation for 'nspin'"), std::string::npos);
-    EXPECT_NE(output.find("INPUT rule violation for 'gga_grad'"), std::string::npos);
+    EXPECT_NE(output.find("INPUT requirement not satisfied for 'nspin'"), std::string::npos);
+    EXPECT_NE(output.find("INPUT requirement not satisfied for 'gga_grad'"), std::string::npos);
 }
 
 TEST_F(InputDomainReaderTest, RejectsAngularMomentumOutputWithSpinorBasis)
@@ -239,7 +242,7 @@ TEST_F(InputDomainReaderTest, RejectsMissingValuesIncludingLastLineWithoutNewlin
     for (const std::string values : {"nspin\n", "nspin", "gga_grad # missing value\n"})
     {
         const std::string output = reject_input(values);
-        EXPECT_NE(output.find("= <empty> (explicit)"), std::string::npos);
+        EXPECT_NE(output.find("= <empty> (explicitly set in INPUT)"), std::string::npos);
     }
     const std::string output = reject_input("nspin\nnspin 2\n");
     EXPECT_NE(output.find("has been read twice"), std::string::npos);
@@ -296,7 +299,7 @@ TEST_F(InputDomainReaderTest, PreservesPerSpeciesRequestsWhenNtypeComesFromStru)
         EXPECT_EXIT(invalid_reader.read_parameters(invalid, filename), testing::ExitedWithCode(1), "");
         const std::string diagnostic = testing::internal::GetCapturedStdout();
         EXPECT_NE(diagnostic.find(label), std::string::npos);
-        const std::string count_rule = "Rule: count(" + label + ")==ntype";
+        const std::string count_rule = "The following is required:\n  count(" + label + ") = ntype";
         EXPECT_NE(diagnostic.find(count_rule), std::string::npos);
         EXPECT_NE(diagnostic.find("ntype = 2 (resolved)"), std::string::npos);
     }
@@ -311,7 +314,7 @@ TEST_F(InputDomainReaderTest, RejectsMalformedRpaCutoffTokens)
         {
             const std::string cut_input = cut_name + cut_tokens;
             const std::string cut_output = reject_input(cut_input);
-            const std::string cut_error = "INPUT rule violation for '" + cut_name + "'";
+            const std::string cut_error = "INPUT requirement not satisfied for '" + cut_name + "'";
             EXPECT_NE(cut_output.find(cut_error), std::string::npos) << cut_input;
         }
     }
@@ -321,7 +324,7 @@ TEST_F(InputDomainReaderTest, RejectsMalformedRpaCutoffTokens)
                                        "rpa_cut_width nan\n", "rpa_cut_width inf\n"})
     {
         const std::string cut_output = reject_input(cut_input);
-        EXPECT_NE(cut_output.find("INPUT rule violation for 'rpa_cut_"), std::string::npos) << cut_input;
+        EXPECT_NE(cut_output.find("INPUT requirement not satisfied for 'rpa_cut_"), std::string::npos) << cut_input;
     }
 }
 
@@ -353,7 +356,7 @@ TEST_F(InputDomainReaderTest, RejectsMissingOrdinaryStringValues)
         {
             const std::string values = label + ending;
             const std::string output = reject_input(values);
-            const std::string diagnostic = label + " = <empty> (explicit)";
+            const std::string diagnostic = label + " = <empty> (explicitly set in INPUT)";
             const std::string manual = ModuleIO::input_manual_link(label);
             EXPECT_NE(output.find(diagnostic), std::string::npos);
             EXPECT_NE(output.find("Expected one String."), std::string::npos);
@@ -366,7 +369,7 @@ TEST_F(InputDomainReaderTest, RejectsMissingOrdinaryStringValues)
 TEST_F(InputDomainReaderTest, RejectsExtraOrdinaryStringValues)
 {
     const std::string output = reject_input("stru_file STRU extra\n");
-    EXPECT_NE(output.find("stru_file = STRU extra (explicit)"), std::string::npos);
+    EXPECT_NE(output.find("stru_file = STRU extra (explicitly set in INPUT)"), std::string::npos);
     EXPECT_NE(output.find("Expected one String."), std::string::npos);
     EXPECT_NE(output.find("input-main.html#stru-file"), std::string::npos);
 }
@@ -535,13 +538,13 @@ TEST_F(InputDomainReaderTest, RoundTripsDftuAlphaAtFullDoublePrecision)
 TEST_F(InputDomainReaderTest, RejectsMissingStringChoiceAtEndOfFile)
 {
     const std::string output = reject_input("calculation");
-    EXPECT_NE(output.find("calculation = <empty> (explicit)"), std::string::npos);
+    EXPECT_NE(output.find("calculation = <empty> (explicitly set in INPUT)"), std::string::npos);
 }
 
 TEST_F(InputDomainReaderTest, RetainsExistingSpinDependencyCheck)
 {
     const std::string output = reject_input("nspin 2\nnoncolin 1\n");
-    EXPECT_NE(output.find("-> nspin==4"), std::string::npos);
+    EXPECT_NE(output.find("nspin = 4"), std::string::npos);
 }
 
 TEST_F(InputDomainReaderTest, RejectsPrivateSentinelsBeforeDefaultResolution)
@@ -549,7 +552,7 @@ TEST_F(InputDomainReaderTest, RejectsPrivateSentinelsBeforeDefaultResolution)
     for (const std::string value : {"-1", "0", "3", "1abc"})
     {
         const std::string output = reject_input("scf_thr_type " + value + "\n");
-        EXPECT_NE(output.find(" = " + value + " (explicit)"), std::string::npos);
+        EXPECT_NE(output.find(" = " + value + " (explicitly set in INPUT)"), std::string::npos);
         EXPECT_NE(output.find("from {1, 2}"), std::string::npos);
         EXPECT_NE(output.find("input-main.html#scf-thr-type"), std::string::npos);
     }
@@ -587,14 +590,14 @@ TEST_F(InputDomainReaderTest, ChecksTypesRangesAndDependenciesThroughOnePath)
     for (const std::pair<std::string, std::string>& example : invalid)
     {
         const std::string output = reject_input(example.first + "\n");
-        EXPECT_NE(output.find("INPUT rule violation for"), std::string::npos) << example.first;
+        EXPECT_NE(output.find("INPUT requirement not satisfied for"), std::string::npos) << example.first;
         EXPECT_NE(output.find("input-main.html#" + example.second), std::string::npos) << example.first;
     }
     // The legacy nupdown reset used to erase this conflicting explicit value.
     const std::string output = reject_input("nupdown 1\nnspin 1\n");
-    EXPECT_NE(output.find("nupdown = 1 (explicit)"), std::string::npos);
-    EXPECT_NE(output.find("nspin = 1 (explicit)"), std::string::npos);
-    EXPECT_NE(output.find("-> nupdown==0"), std::string::npos);
+    EXPECT_NE(output.find("nupdown = 1 (explicitly set in INPUT)"), std::string::npos);
+    EXPECT_NE(output.find("nspin = 1 (explicitly set in INPUT)"), std::string::npos);
+    EXPECT_NE(output.find("nupdown = 0"), std::string::npos);
 }
 
 TEST_F(InputDomainReaderTest, PreservesDisabledModesNegativePhysicsAndInactiveSwitches)

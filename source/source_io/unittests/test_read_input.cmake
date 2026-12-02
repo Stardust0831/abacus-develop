@@ -31,37 +31,46 @@ elseif(INPUT_CASE STREQUAL "invalid_value")
   set(expected_manual "input-main.html#nspin")
 elseif(INPUT_CASE STREQUAL "invalid_dependency")
   string(APPEND contents "nspin 2\nnoncolin true\n")
-  set(expected "-> nspin==4")
+  set(expected "nspin = 4")
   set(expected_manual "input-main.html#nspin")
 elseif(INPUT_CASE STREQUAL "explicit_force_conflict")
   string(APPEND contents "calculation md\nmd_tfirst 300\ncal_force false\n")
-  set(expected "INPUT rule violation for 'calculation'")
+  set(expected "INPUT requirement not satisfied for 'calculation'")
   set(expected_manual "input-main.html#calculation")
   set(expected_details
-      "calculation = md (explicit)" "cal_force = false (explicit)"
-      "Rule: calculation==md -> cal_force==true" "Values:")
+      "calculation = md (explicitly set in INPUT)"
+      "cal_force = false (explicitly set in INPUT)"
+      "When calculation = md, the following is required:\n  cal_force = true"
+      "Current settings:")
 elseif(INPUT_CASE STREQUAL "explicit_cross_parameter_conflict")
   string(APPEND contents "bse_mem_save true\nbse_ri_hartree false\n")
-  set(expected "INPUT rule violation for 'bse_mem_save'")
+  set(expected "INPUT requirement not satisfied for 'bse_mem_save'")
   set(expected_manual "input-main.html#bse-mem-save")
   set(expected_details
-      "bse_mem_save = true (explicit)" "bse_ri_hartree = false (explicit)"
-      "Rule: bse_mem_save==true -> bse_ri_hartree==true" "Values:")
+      "bse_mem_save = true (explicitly set in INPUT)"
+      "bse_ri_hartree = false (explicitly set in INPUT)"
+      "When bse_mem_save = true, the following is required:\n  bse_ri_hartree = true"
+      "Current settings:")
 elseif(INPUT_CASE STREQUAL "explicit_unit_conflict")
   string(APPEND contents "smearing_sigma_temp 1000\nsmearing_sigma 0.1\n")
-  set(expected "Rule: smearing_sigma==3.166815e-06 * smearing_sigma_temp")
+  set(expected
+      "The following is required:\n  smearing_sigma = 3.166815e-06 * smearing_sigma_temp"
+  )
   set(expected_manual "input-main.html#smearing-sigma-temp")
-  set(expected_details "smearing_sigma = 0.1 (explicit)"
-                       "smearing_sigma_temp = 1000 (explicit)" "Values:")
+  set(expected_details
+      "smearing_sigma = 0.1 (explicitly set in INPUT)"
+      "smearing_sigma_temp = 1000 (explicitly set in INPUT)"
+      "Current settings:")
 elseif(INPUT_CASE STREQUAL "explicit_inferred_ntype_conflict")
   file(WRITE "${CASE_DIR}/STRU"
        "ATOMIC_SPECIES\nSi 28 Si.upf\nO 16 O.upf\nLATTICE_CONSTANT\n1.0\n")
   set(contents "INPUT_PARAMETERS\nstru_file ${CASE_DIR}/STRU\norbital_corr 2\n")
   set(reader_flags --infer-ntype)
-  set(expected "Rule: count(orbital_corr)==ntype")
+  set(expected "The following is required:\n  count(orbital_corr) = ntype")
   set(expected_manual "input-main.html#orbital-corr")
-  set(expected_details "ntype = 2 (resolved)" "orbital_corr = 2 (explicit)"
-                       "Values:")
+  set(expected_details
+      "ntype = 2 (resolved)" "orbital_corr = 2 (explicitly set in INPUT)"
+      "Current settings:")
 elseif(INPUT_CASE STREQUAL "unsupported_libxc_cuda")
   string(APPEND contents "device gpu\ndevice_xc gpu\n")
   set(expected
@@ -87,13 +96,13 @@ elseif(INPUT_CASE STREQUAL "out_mat_tk_zero_precision")
   set(expected_manual "")
 elseif(INPUT_CASE STREQUAL "out_mat_p_invalid_boolean")
   string(APPEND contents "out_mat_p maybe\n")
-  set(expected "out_mat_p = maybe (explicit)")
+  set(expected "out_mat_p = maybe (explicitly set in INPUT)")
 elseif(INPUT_CASE STREQUAL "out_mat_p_invalid_precision")
   string(APPEND contents "out_mat_p 1 8junk\n")
-  set(expected "out_mat_p = 1 8junk (explicit)")
+  set(expected "out_mat_p = 1 8junk (explicitly set in INPUT)")
 elseif(INPUT_CASE STREQUAL "out_mat_p_extra_token")
   string(APPEND contents "out_mat_p 1 8 9\n")
-  set(expected "out_mat_p = 1 8 9 (explicit)")
+  set(expected "out_mat_p = 1 8 9 (explicitly set in INPUT)")
 elseif(INPUT_CASE STREQUAL "valid")
   string(APPEND contents "nspin 2\n")
   set(expected_exit 0)
@@ -110,7 +119,7 @@ elseif(INPUT_CASE MATCHES "^dftu_alpha_")
     message(FATAL_ERROR "Unknown invalid alpha test case: ${INPUT_CASE}")
   endif()
   string(APPEND contents "dftu_dc mixed\ndftu_alpha ${alpha}\n")
-  set(expected "INPUT rule violation for 'dftu_alpha'")
+  set(expected "INPUT requirement not satisfied for 'dftu_alpha'")
   set(expected_manual "input-main.html#dftu-alpha")
 elseif(INPUT_CASE MATCHES "^dftu_")
   set(contents

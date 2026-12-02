@@ -37,7 +37,7 @@ TEST(InputDomain, ParsesCompleteScalarIntegers)
              {"999999999999999999999999"}, {"2", "4"}})
     {
         const std::string error = domain.validate_explicit("nspin", tokens);
-        EXPECT_NE(error.find("INPUT rule violation for 'nspin'"), std::string::npos);
+        EXPECT_NE(error.find("INPUT requirement not satisfied for 'nspin'"), std::string::npos);
         EXPECT_NE(error.find("Expected one Integer from {1, 2, 4}"), std::string::npos);
         EXPECT_NE(error.find("input-main.html#nspin"), std::string::npos);
     }
@@ -112,7 +112,7 @@ TEST(InputDomain, SharedConditionsAndDependencyDiagnostics)
     const auto error = domain.validate_requirements("nspin", values);
     EXPECT_NE(error.find("noncolin = true (resolved)"), std::string::npos);
     EXPECT_NE(error.find("nspin = 2 (resolved)"), std::string::npos);
-    EXPECT_NE(error.find("-> nspin==4"), std::string::npos);
+    EXPECT_NE(error.find("nspin = 4"), std::string::npos);
     EXPECT_NE(error.find("input-main.html#nspin"), std::string::npos);
     EXPECT_THROW(domain.validate_schema("nspin", {}), std::invalid_argument);
 }
@@ -153,19 +153,69 @@ TEST(InputDomain, RuleDiagnosticNeedsNoCaseSpecificProse)
     const ModuleIO::InputRequests requests = {{"calculation", "md"}, {"cal_force", "0"}};
     const std::string error = domain.validate_requirements("calculation", values, requests);
     const std::string expected =
-        "INPUT rule violation for 'calculation'.\n"
-        "Rule: calculation==md -> cal_force==true\n"
-        "Values:\n"
-        "  calculation = md (explicit)\n"
-        "  cal_force = 0 (explicit)\n"
-        "See https://abacus.deepmodeling.com/en/latest/advanced/input_files/input-main.html#calculation\n";
+        "ERROR: INPUT requirement not satisfied for 'calculation'.\n\n"
+        "When calculation = md, the following is required:\n"
+        "  cal_force = true\n\n"
+        "Current settings:\n"
+        "  calculation = md (explicitly set in INPUT)\n"
+        "  cal_force = 0 (explicitly set in INPUT)\n\n"
+        "Documentation:\n"
+        "  https://abacus.deepmodeling.com/en/latest/advanced/input_files/input-main.html#calculation\n"
+        "  https://abacus.deepmodeling.com/en/latest/advanced/input_files/input-main.html#cal-force\n";
     EXPECT_EQ(error, expected);
 
     // General requirements need not bind their owner to a scalar value.
     // Only referenced values present in the snapshot should be displayed.
     const std::string unbound = domain.validate_requirements("task", values, requests);
-    EXPECT_NE(unbound.find("Rule: calculation==md -> cal_force==true"), std::string::npos);
-    EXPECT_NE(unbound.find("calculation = md (explicit)"), std::string::npos);
-    EXPECT_NE(unbound.find("cal_force = 0 (explicit)"), std::string::npos);
+    EXPECT_NE(unbound.find("When calculation = md, the following is required:\n  cal_force = true"), std::string::npos);
+    EXPECT_NE(unbound.find("calculation = md (explicitly set in INPUT)"), std::string::npos);
+    EXPECT_NE(unbound.find("cal_force = 0 (explicitly set in INPUT)"), std::string::npos);
     EXPECT_EQ(unbound.find("task ="), std::string::npos);
+}
+
+TEST(InputDomain, RequirementTemplatePreservesNestedActivation)
+{
+    ModuleIO::InputDomain domain;
+    domain.add_requirement("calculation==md and (esolver_type in [lj, dp] or md_type in [msst, npt])",
+                           "cal_stress==true");
+    ModuleIO::InputValues values = {
+        {"calculation", ModuleIO::InputValue(std::string("md"))},
+        {"esolver_type", ModuleIO::InputValue(std::string("dp"))},
+        {"md_type", ModuleIO::InputValue(std::string("nve"))},
+        {"cal_stress", ModuleIO::InputValue(false)}};
+    const std::string error = domain.validate_requirements("calculation", values);
+    const std::string explanation =
+        "When calculation = md and (esolver_type in [lj, dp] or md_type in [msst, npt]), "
+        "the following is required:\n  cal_stress = true";
+    EXPECT_NE(error.find(explanation), std::string::npos) << error;
+    EXPECT_EQ(error.find("omit"), std::string::npos);
+    // Both alternatives independently activate the requirement.
+    values["esolver_type"] = ModuleIO::InputValue(std::string("ksdft"));
+    EXPECT_TRUE(domain.validate_requirements("calculation", values).empty());
+    values["md_type"] = ModuleIO::InputValue(std::string("npt"));
+    EXPECT_FALSE(domain.validate_requirements("calculation", values).empty());
+    values["cal_stress"] = ModuleIO::InputValue(true);
+    EXPECT_TRUE(domain.validate_requirements("calculation", values).empty());
+}
+
+TEST(InputDomain, RequirementTemplatePreservesLiteralsAndAlternatives)
+{
+    ModuleIO::InputDomain domain;
+    domain.add_requirement("selector==\"x==y\"", "(cal_force==true and cal_stress==true) or nspin==4");
+    ModuleIO::InputValues values = {
+        {"selector", ModuleIO::InputValue(std::string("x==y"))},
+        {"cal_force", ModuleIO::InputValue(true)},
+        {"cal_stress", ModuleIO::InputValue(false)},
+        {"nspin", ModuleIO::InputValue(2)}};
+    const std::string error = domain.validate_requirements("nspin", values);
+    const std::string explanation =
+        "When selector = \"x==y\", the following is required:\n"
+        "  (cal_force = true and cal_stress = true) or nspin = 4";
+    EXPECT_NE(error.find(explanation), std::string::npos) << error;
+    EXPECT_NE(error.find("nspin = 2 (resolved)"), std::string::npos);
+    values["cal_stress"] = ModuleIO::InputValue(true);
+    EXPECT_TRUE(domain.validate_requirements("nspin", values).empty());
+    values["cal_stress"] = ModuleIO::InputValue(false);
+    values["nspin"] = ModuleIO::InputValue(4);
+    EXPECT_TRUE(domain.validate_requirements("nspin", values).empty());
 }

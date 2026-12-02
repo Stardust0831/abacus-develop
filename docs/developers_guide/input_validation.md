@@ -46,26 +46,41 @@ Return input errors to `read_parameters` so all MPI ranks receive the same
 diagnostic. Shared validation reports the offending value, the expected values
 or rule, and a link to the parameter manual.
 
-Use one rule-based diagnostic for scalar domains, registered requirements and
-explicit conflicts. For example, `calculation md` with `cal_force false` produces:
+Use a shared requirement template for scalar domains, registered requirements
+and explicit conflicts. The existing
+`add_choice_requirement("md", "cal_force==true")` declaration produces:
 
 ```text
-INPUT rule violation for 'calculation'.
-Rule: calculation==md -> cal_force==true
-Values:
-  calculation = md (explicit)
-  cal_force = false (explicit)
-See https://abacus.deepmodeling.com/en/latest/advanced/input_files/input-main.html#calculation
+ERROR: INPUT requirement not satisfied for 'calculation'.
+
+When calculation = md, the following is required:
+  cal_force = true
+
+Current settings:
+  calculation = md (explicitly set in INPUT)
+  cal_force = false (explicitly set in INPUT)
+
+Documentation:
+  https://abacus.deepmodeling.com/en/latest/advanced/input_files/input-main.html#calculation
+  https://abacus.deepmodeling.com/en/latest/advanced/input_files/input-main.html#cal-force
 ```
 
-The condition and requirement generate the `Rule` line. Their parameter
-references generate the `Values` list automatically, with duplicates removed.
+The template is `When {condition}, the following is required: {requirement}`.
+An unconditional constraint uses `The following is required:`. Keep equality,
+comparisons, `and`, `or` and parentheses visible, so the relationship remains
+precise. Display formatting walks the existing predicate AST and preserves its
+grouping and literal values; canonical registration and metadata syntax stay
+unchanged. Typed array, alias and formula constraints use the same template.
+Parameter registrations need no additional natural-language sentences.
+
+The rule's references generate the current-settings list and full HTTPS manual
+links automatically, with duplicates removed and the owning parameter first.
 Explicit values are the original INPUT tokens; omitted parameters show their
-resolved values. Empty explicit values are shown as `<empty>`. The link points
-to the owning parameter. A physics explanation may be added as a `Note`, shared
-with help and the manual, but is not needed to understand the violated rule.
-Do not write a second description of the constraint or per-case `Reason` and
-`Action` messages.
+resolved values. Empty explicit values are shown as `<empty>`. Optional physics
+notes may be shared with help and the manual, but the template explains the
+requirement without them. Do not maintain per-case `Reason` and `Action`
+messages. A requirement alone does not establish a valid omitted-value default,
+so it does not imply a recommendation to remove a conflicting parameter.
 
 Inside the reader, pass the condition and an `InputCheck` to `input_conflict`.
 Fixed-value resets derive the equality from their required value; provide a
@@ -75,8 +90,8 @@ MD allows `symmetry in [0, -1]` although its default is `0`.
 `InputCheck` provides diagnostic builders for predicates, equality, vector
 elements (zero-based `[0]` denotes the first INPUT value), list counts, alias
 equivalence, products/unit conversions and combinations. Examples of generated
-constraints are `count(orbital_corr)==ntype`, `equivalent(out_hsk, out_mat_hs)`
-and `md_dt==td_dt * estep_per_md`. Use these builders rather than writing
+constraints are `count(orbital_corr) = ntype`, `equivalent(out_hsk, out_mat_hs)`
+and `md_dt = td_dt * estep_per_md`. Use these builders rather than writing
 sentences or manually maintaining a list of related keywords. Count checks
 refer to the expanded list where the parameter reader supports repetition.
 The scalar syntax builder uses the existing type/choice/range metadata.

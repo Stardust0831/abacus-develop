@@ -56,6 +56,7 @@ class InputCheck
     static InputCheck all_of(const std::vector<InputCheck>& checks);
     static InputCheck any_of(const std::vector<InputCheck>& checks);
     static InputCheck syntax(const std::string& label, const std::string& syntax);
+    /// Display text; predicate registration still uses canonical condition syntax.
     const std::string& format() const { return expression_; }
     const std::vector<std::string>& references() const { return references_; }
 

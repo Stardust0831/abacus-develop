@@ -230,14 +230,14 @@ TEST_F(InputTest, RejectsExplicitValuesThatContextWouldOverwrite)
         {"md_prec_level 2\n", "md_prec_level"},
         {"md_pmode iso\nmd_pcouple none\n", "md_pcouple"},
         {"md_dt 1\ntd_dt 0.25\nestep_per_md 2\n", "md_dt"},
-        {"force_thr 0.001\nforce_thr_ev 0.1\n", "Rule: force_thr_ev==13.6058 * force_thr / 0.529177"},
-        {"smearing_sigma 0.1\nsmearing_sigma_temp 1000\n", "Rule: smearing_sigma==3.166815e-06 * smearing_sigma_temp"},
-        {"smearing_sigma_temp 1000\nsmearing_sigma 0.1\n", "Rule: smearing_sigma==3.166815e-06 * smearing_sigma_temp"},
-        {"out_hsk 0\nout_mat_hs 1\n", "Rule: equivalent(out_hsk, out_mat_hs)"},
-        {"out_hsr 1\nout_hsr_npz true\n", "Rule: equivalent(out_hsr, out_hsr_npz)"},
-        {"out_mat_tk 0\nout_mat_h_t 1\n", "Rule: equivalent(out_mat_tk, out_mat_h_t)"},
-        {"init_occ_mat 0\nomc 1\n", "Rule: equivalent(init_occ_mat, omc)"},
-        {"out_eband false\nout_eband_terms true\n", "Rule: equivalent(out_eband, out_eband_terms)"},
+        {"force_thr 0.001\nforce_thr_ev 0.1\n", "The following is required:\n  force_thr_ev = 13.6058 * force_thr / 0.529177"},
+        {"smearing_sigma 0.1\nsmearing_sigma_temp 1000\n", "The following is required:\n  smearing_sigma = 3.166815e-06 * smearing_sigma_temp"},
+        {"smearing_sigma_temp 1000\nsmearing_sigma 0.1\n", "The following is required:\n  smearing_sigma = 3.166815e-06 * smearing_sigma_temp"},
+        {"out_hsk 0\nout_mat_hs 1\n", "The following is required:\n  equivalent(out_hsk, out_mat_hs)"},
+        {"out_hsr 1\nout_hsr_npz true\n", "The following is required:\n  equivalent(out_hsr, out_hsr_npz)"},
+        {"out_mat_tk 0\nout_mat_h_t 1\n", "The following is required:\n  equivalent(out_mat_tk, out_mat_h_t)"},
+        {"init_occ_mat 0\nomc 1\n", "The following is required:\n  equivalent(init_occ_mat, omc)"},
+        {"out_eband false\nout_eband_terms true\n", "The following is required:\n  equivalent(out_eband, out_eband_terms)"},
         {"qo_strategy all all\n", "qo_strategy"},
         {"qo_basis pswfc\nqo_screening_coeff 0.1 0.2\n", "qo_screening_coeff"},
         {"orbital_corr 2 2\n", "orbital_corr"},
@@ -266,8 +266,8 @@ TEST_F(InputTest, RequirementValidationDoesNotRepairExplicitForce)
     EXPECT_THROW(read_parameters(filename, values, param), std::runtime_error);
     const std::string output = testing::internal::GetCapturedStdout();
     EXPECT_FALSE(param.inp.cal_force);
-    EXPECT_THAT(output, testing::HasSubstr("calculation = md (explicit)"));
-    EXPECT_THAT(output, testing::HasSubstr("Rule: calculation==md -> cal_force==true"));
+    EXPECT_THAT(output, testing::HasSubstr("calculation = md (explicitly set in INPUT)"));
+    EXPECT_THAT(output, testing::HasSubstr("When calculation = md, the following is required:\n  cal_force = true"));
 }
 
 TEST_F(InputTest, RejectsExplicitPrivateDefaultSentinels)
@@ -282,7 +282,7 @@ TEST_F(InputTest, RejectsExplicitPrivateDefaultSentinels)
     {
         SCOPED_TRACE(value);
         const std::string input = "ntype 1\n" + value + "\n";
-        expect_invalid_input(filename, input, "INPUT rule violation for");
+        expect_invalid_input(filename, input, "INPUT requirement not satisfied for");
     }
 }
 
@@ -552,13 +552,13 @@ TEST_F(InputTest, ValidateNoncollinearSpin)
 
     expect_invalid_input("noncolin_missing_nspin_INPUT",
                          "noncolin 1\n",
-                         "-> nspin==4");
+                         "nspin = 4");
     expect_invalid_input("noncolin_invalid_nspin_INPUT",
                          "noncolin 1\nnspin 2\n",
-                         "-> nspin==4");
+                         "nspin = 4");
     expect_invalid_input("soc_missing_nspin_INPUT",
                          "lspinorb 1\n",
-                         "-> nspin==4");
+                         "nspin = 4");
 }
 
 TEST_F(InputTest, ValidateSdftStochasticBands)
@@ -665,10 +665,10 @@ TEST_F(InputTest, ValidateDeepksOutputFrequency)
 
     expect_invalid_input("deepks_freq_negative_INPUT",
                          "deepks_out_freq_elec -1\n",
-                         "Rule: deepks_out_freq_elec: Expected one Integer satisfying value>=0.");
+                         "The following is required:\n  deepks_out_freq_elec: Expected one Integer satisfying value>=0.");
     expect_invalid_input("deepks_freq_missing_base_INPUT",
                          "deepks_out_freq_elec 2\n",
-                         "-> deepks_out_base!=none");
+                         "deepks_out_base != none");
 
     Parameter enabled_param;
     testing::internal::CaptureStdout();
