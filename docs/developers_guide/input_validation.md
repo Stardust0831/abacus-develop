@@ -66,7 +66,8 @@ value)`. For a computed default, `item.domain.default_from` takes a condition,
 formula description and a function returning `InputValue` from a const
 `Parameter`. The common resolver owns assignment and explicit-value protection.
 The first matching default is selected; requirements are checked afterwards.
-These declarations also supply the default text in help and the manual.
+These declarations also supply conditional default text in help and the manual,
+alongside the existing default summary so that ordinary defaults remain visible.
 
 Use `item.set_availability(...)` to describe when a parameter applies. Use
 `add_requirement(...)` when an incompatible combination should produce an

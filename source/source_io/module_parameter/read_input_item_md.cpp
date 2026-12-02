@@ -128,7 +128,7 @@ If md_tfirst is unset or less than zero, init_vel is autoset to be true. If init
 If md_tfirst is set to a positive value and init_vel is true simultaneously, please make sure they are consistent, otherwise abacus will exit immediately.
 
 Note that md_tlast is only used in NVT/NPT simulations. If md_tlast is unset, it is set to md_tfirst. If md_tlast is set to be different from md_tfirst, ABACUS will automatically change the temperature from md_tfirst to md_tlast.)";
-        item.default_value = "No default";
+        item.default_value = "md_tfirst";
         item.unit = "K";
         item.domain.default_from("md_tlast<0", "md_tfirst",
                                  [](const Parameter& para) { return InputValue(para.mdp.md_tfirst); });
@@ -330,7 +330,7 @@ Note: It is a system-dependent empirical parameter, ranging from 1/(40*md_dt) to
         item.category = "Molecular dynamics";
         item.type = "Real";
         item.description = "The target pressure used in NPT ensemble simulations, the default value of md_plast is md_pfirst. If md_plast is set to be different from md_pfirst, ABACUS will automatically change the target pressure from md_pfirst to md_plast.";
-        item.default_value = "-1.0";
+        item.default_value = "md_pfirst";
         item.unit = "kbar";
         item.domain.default_from("", "md_pfirst",
                                  [](const Parameter& para) { return InputValue(para.mdp.md_pfirst); });

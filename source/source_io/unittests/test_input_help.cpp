@@ -47,6 +47,23 @@ TEST_F(ParameterHelpTest, GetMetadataKnownParameter) {
     EXPECT_EQ(meta.unit, "Ry");
 }
 
+TEST_F(ParameterHelpTest, DefaultSummaryAndConditionalRules) {
+    const ModuleIO::ParameterMetadata cell = ModuleIO::ParameterHelp::get_metadata("cell_factor");
+    EXPECT_EQ(cell.default_value.find("1.2"), 0);
+    EXPECT_NE(cell.default_value.find("When calculation==cell-relax and cell_factor<2: 2"), std::string::npos);
+
+    std::ostringstream yaml;
+    ModuleIO::ParameterHelp::generate_yaml(yaml);
+    const std::string output = yaml.str();
+    const size_t begin = output.find("  - name: cell_factor\n");
+    ASSERT_NE(begin, std::string::npos);
+    const size_t search_after = begin + 1;
+    const size_t end = output.find("  - name:", search_after);
+    const size_t length = end - begin;
+    const std::string parameter = output.substr(begin, length);
+    EXPECT_NE(parameter.find(cell.default_value), std::string::npos);
+}
+
 // Test: Get metadata for unknown parameter
 TEST_F(ParameterHelpTest, GetMetadataUnknownParameter) {
     ModuleIO::ParameterMetadata meta = ModuleIO::ParameterHelp::get_metadata("nonexistent_parameter_xyz");

@@ -87,7 +87,7 @@ class InputDomain
                       const std::function<InputValue(const Parameter&)>& value);
     bool has_defaults() const;
     void apply_default(Parameter& input, const InputValues& values) const;
-    std::string format_defaults() const;
+    std::string format_defaults(const std::string& summary) const;
     const std::vector<InputRequirement>& requirements() const;
     void require_when(const std::string& when, const std::string& require);
     void require_when(const std::string& when, const std::string& require, const InputValues& fallbacks);

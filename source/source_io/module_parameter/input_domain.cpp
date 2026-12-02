@@ -395,14 +395,15 @@ void InputDomain::apply_default(Parameter& input, const InputValues& values) con
         return;
     }
 }
-std::string InputDomain::format_defaults() const
+std::string InputDomain::format_defaults(const std::string& summary) const
 {
     std::vector<std::string> rendered;
+    if (!summary.empty()) { rendered.push_back(summary); }
     for (const InputDefault& rule : defaults_)
     {
         const std::string when = rule.when.to_string();
         const std::string text = when.empty() ? rule.description : "When " + when + ": " + rule.description;
-        rendered.push_back(text);
+        if (text != summary) { rendered.push_back(text); }
     }
     return join(rendered, "; ");
 }
