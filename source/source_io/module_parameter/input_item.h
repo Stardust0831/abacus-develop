@@ -57,21 +57,14 @@ class Input_Item
     /// Attach a prerequisite to one option of this parameter.
     void add_choice_requirement(const std::string& choice, const std::string& require)
     {
-        domain.add_choice_requirement(label, choice, "", require, "");
-    }
-
-    /// Optional explanation of the physics, shared with help and the manual.
-    void add_choice_requirement(const std::string& choice, const std::string& require,
-                                const std::string& reason)
-    {
-        domain.add_choice_requirement(label, choice, "", require, reason);
+        domain.add_choice_requirement(label, choice, "", require);
     }
 
     /// An option may impose an additional prerequisite only in a given context.
     void add_choice_requirement(const std::string& choice, const std::string& when,
-                                const std::string& require, const std::string& reason)
+                                const std::string& require)
     {
-        domain.add_choice_requirement(label, choice, when, require, reason);
+        domain.add_choice_requirement(label, choice, when, require);
     }
 
     /// Set and validate the canonical availability expression. An empty value

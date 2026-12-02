@@ -21,8 +21,8 @@ This constructs the condition `calculation==md` from the owning item and the
 selected option. An overload accepts an additional condition, for example the
 MD ensemble that requires stress. The option is checked against the owner's
 scalar domain. Boolean switches can attach prerequisites to `true` in the same
-way. Conditions and optional explanatory notes appear under the owning parameter in built-in help
-and the generated manual; do not duplicate the declaration on the required
+way. Conditions and requirements appear under the owning parameter in built-in
+help and the generated manual; do not duplicate the declaration on the required
 parameter. An unmet option requirement reports the selected option and the
 conflicting values together, and links to that option's owning manual entry.
 
@@ -76,10 +76,10 @@ Parameter registrations need no additional natural-language sentences.
 The rule's references generate the current-settings list and full HTTPS manual
 links automatically, with duplicates removed and the owning parameter first.
 Explicit values are the original INPUT tokens; omitted parameters show their
-resolved values. Empty explicit values are shown as `<empty>`. Optional physics
-notes may be shared with help and the manual, but the template explains the
-requirement without them. Do not maintain per-case `Reason` and `Action`
-messages. A requirement alone does not establish a valid omitted-value default,
+resolved values. Empty explicit values are shown as `<empty>`. The requirement
+API accepts conditions and constraints, with no per-case reason, note or action
+text. Keep physical explanations in the parameter description. A requirement
+alone does not establish a valid omitted-value default,
 so it does not imply a recommendation to remove a conflicting parameter.
 
 Inside the reader, pass the condition and an `InputCheck` to `input_conflict`.
@@ -110,4 +110,7 @@ out of the list of choices. Apply defaults only to omitted parameters and
 preserve explicit values such as `0` or `false`.
 
 Built-in help and the generated INPUT manual use the same declarations.
-Update the C++ registration when a constraint changes.
+Update the C++ registration when a constraint changes. Do not append sentences
+to each parameter description restating its requirements or explaining that
+conflicting explicit values are rejected. The manual states the explicit-value
+policy once; its Requirements entries come from the registered constraints.

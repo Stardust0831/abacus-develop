@@ -50,14 +50,12 @@ void ReadInput::item_bse()
     {
         Input_Item item("bse_mem_save");
         item.add_choice_requirement("true", "bse_ri_hartree==true");
-        item.add_choice_requirement("true", "bse_continue==0",
-                                    "This mode builds the matrix directly instead of loading a saved matrix.");
+        item.add_choice_requirement("true", "bse_continue==0");
         item.annotation = "whether to save memory by adding V and W to BSE matrix directly";
         item.category = "Bethe-Salpeter Equation";
         item.type = "Boolean";
         item.description
-            = "Whether to save memory by adding V and W directly to the BSE matrix. When enabled, "
-              "bse_ri_hartree is enabled and bse_continue is reset to 0.";
+            = "Whether to save memory by adding V and W directly to the BSE matrix.";
         item.default_value = "false";
         item.reset_value = [this](const Input_Item& item, Parameter& para) {
             if (para.input.bse_mem_save)
@@ -67,7 +65,6 @@ void ReadInput::item_bse()
             }
         };
         read_sync_bool(input.bse_mem_save);
-        item.description += "\n\nExplicit bse_continue or bse_ri_hartree values conflicting with this mode are rejected.";
         this->add_item(item);
     }
     {
@@ -225,7 +222,6 @@ void ReadInput::item_bse()
             }
         };
         sync_doublevec(input.exciton_fixed_coordinate, 6, 0.0);
-        item.description += "\n\nExplicit lists must contain exactly six values after repetition expansion; they are not truncated or padded.";
         this->add_item(item);
     }
     {

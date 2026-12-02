@@ -37,7 +37,6 @@ void ReadInput::item_elec_stru()
                 }
             }
         };
-        item.description += "\n\ntowannier90 does not silently change an explicit lcao_in_pw request to lcao. Select lcao explicitly for that interface.";
         this->add_item(item);
     }
     // Electronic Structure
@@ -546,7 +545,6 @@ When omitted, the value is `2` for `esolver_type=tddft` and `0` otherwise. Expli
         item.default_value = "0.015";
         item.unit = "Ry";
         read_sync_double(input.smearing_sigma);
-        item.description += "\n\nIf smearing_sigma_temp is also specified, the two widths must agree after unit conversion; keyword order does not select a winner.";
         this->add_item(item);
     }
     {
@@ -587,7 +585,6 @@ When omitted, the value is `2` for `esolver_type=tddft` and `0` otherwise. Expli
         };
         // only to set smearing_sigma, so no need to write to output INPUT file
         // or bcast.
-        item.description += "\n\nIf smearing_sigma is also specified, the two widths must agree after unit conversion; keyword order does not select a winner.";
         this->add_item(item);
     }
     {
@@ -801,7 +798,7 @@ This setting takes effect only when the selected exchange-correlation functional
 * 0: more than one k-point is used and the ABACUS is slower compared to the gamma only algorithm.
 * 1: ABACUS uses gamma only, the algorithm is faster and you don't need to specify the k-points file.
 
-An explicit gamma_only=1 is rejected for PW. For a PW Gamma calculation, specify a Gamma-only mesh in KPT and use gamma_only=0.)";
+For a PW Gamma calculation, specify a Gamma-only mesh in KPT and use gamma_only=0.)";
         item.default_value = "0";
         item.unit = "";
         item.set_availability("basis_type==lcao");
@@ -849,7 +846,6 @@ An explicit gamma_only=1 is rejected for PW. For a PW Gamma calculation, specify
                     "calculation==nscf");
             }
         };
-        item.description += "\n\nNSCF requires 1. If omitted it is selected automatically; a different explicit value is rejected.";
         this->add_item(item);
     }
     {
@@ -916,7 +912,6 @@ An explicit gamma_only=1 is rejected for PW. For a PW Gamma calculation, specify
                     when, requirement);
             }
         };
-        item.description += "\n\nWith sc_mag_switch=true, this must equal sc_scf_thr, or scf_thr/10 when sc_scf_thr=10. Omitted values are selected after scf_thr is resolved; conflicting explicit values are rejected.";
         this->add_item(item);
     }
     {
@@ -1292,7 +1287,6 @@ Use case: When experimental or high-level theoretical results suggest that the S
                     "basis_type in [pw, lcao_in_pw] or calculation==get_wf");
             }
         };
-        item.description += "\n\nPW, lcao_in_pw and get_wf require bx=by=bz=1. Conflicting explicit block sizes are rejected.";
         this->add_item(item);
     }
     {

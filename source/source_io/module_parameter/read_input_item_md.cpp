@@ -51,7 +51,6 @@ void ReadInput::item_md()
             }
         };
         read_sync_int(input.mdp.md_nstep);
-        item.description += "\n\nExplicit zero is preserved; negative step counts are rejected.";
         this->add_item(item);
     }
     {
@@ -84,7 +83,6 @@ void ReadInput::item_md()
             item.final_value << std::setprecision(std::numeric_limits<double>::max_digits10)
                              << para.mdp.md_dt;
         };
-        item.description += "\n\nWhen td_dt is specified, md_dt=td_dt*estep_per_md is required. An omitted md_dt is derived; inconsistent explicit time steps are rejected.";
         this->add_item(item);
     }
     {
@@ -117,7 +115,7 @@ If md_tfirst is unset or less than zero, init_vel is autoset to be true. If init
 
 If md_tfirst is set to a positive value and init_vel is true simultaneously, please make sure they are consistent, otherwise abacus will exit immediately.
 
-Note that md_tlast is only used in NVT/NPT simulations. If md_tlast is unset, it is set to md_tfirst; an explicitly negative md_tlast is rejected. If md_tlast is set to be different from md_tfirst, ABACUS will automatically change the temperature from md_tfirst to md_tlast.)";
+Note that md_tlast is only used in NVT/NPT simulations. If md_tlast is unset, it is set to md_tfirst. If md_tlast is set to be different from md_tfirst, ABACUS will automatically change the temperature from md_tfirst to md_tlast.)";
         item.default_value = "No default";
         item.unit = "K";
         read_sync_double(input.mdp.md_tfirst);
@@ -136,7 +134,7 @@ If md_tfirst is unset or less than zero, init_vel is autoset to be true. If init
 
 If md_tfirst is set to a positive value and init_vel is true simultaneously, please make sure they are consistent, otherwise abacus will exit immediately.
 
-Note that md_tlast is only used in NVT/NPT simulations. If md_tlast is unset, it is set to md_tfirst; an explicitly negative md_tlast is rejected. If md_tlast is set to be different from md_tfirst, ABACUS will automatically change the temperature from md_tfirst to md_tlast.)";
+Note that md_tlast is only used in NVT/NPT simulations. If md_tlast is unset, it is set to md_tfirst. If md_tlast is set to be different from md_tfirst, ABACUS will automatically change the temperature from md_tfirst to md_tlast.)";
         item.default_value = "No default";
         item.unit = "K";
         item.reset_value = [](const Input_Item& item, Parameter& para) {
@@ -173,7 +171,6 @@ Note that md_tlast is only used in NVT/NPT simulations. If md_tlast is unset, it
             }
         };
         read_sync_int(input.mdp.md_prec_level);
-        item.description += "\n\nNonzero values require calculation=md with md_type=npt or msst. Incompatible explicit values are rejected.";
         this->add_item(item);
     }
     {
@@ -346,7 +343,6 @@ Note: It is a system-dependent empirical parameter, ranging from 1/(40*md_dt) to
             }
         };
         read_sync_string(input.mdp.md_pcouple);
-        item.description += "\n\nmd_pmode=iso requires xyz. An omitted value is selected automatically; a conflicting explicit value is rejected.";
         this->add_item(item);
     }
     {

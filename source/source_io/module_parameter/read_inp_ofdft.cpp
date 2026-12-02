@@ -193,7 +193,6 @@ void ReadInput::item_ofdft()
             }
         };
         read_sync_string(input.of_kinetic);
-        item.description += "\n\nMPN and CPN5 presets reject conflicting explicit of_ml_* settings. Explicit kernel arrays must contain of_ml_nkernel entries; they are not silently truncated or padded.";
         this->add_item(item);
     }
     {
@@ -346,7 +345,6 @@ void ReadInput::item_ofdft()
                     "of_wt_rho0!=0"); // sunliang add 2022-06-17
             }
         };
-        item.description += "\n\nA nonzero of_wt_rho0 requires true; an explicit false is rejected.";
         this->add_item(item);
     }
     {
@@ -406,7 +404,6 @@ void ReadInput::item_ofdft()
                     "of_kinetic!=wt"); // sunliang add 2022-09-12
             }
         };
-        item.description += "\n\nOnly wt accepts true. Incompatible explicit requests are rejected.";
         this->add_item(item);
     }
     {
@@ -460,7 +457,6 @@ Note: Even dimensions may cause slight errors in FFT. It should be ignorable in 
                     "of_full_pw==false"); // sunliang add 2022-08-31
             }
         };
-        item.description += "\n\nWhen of_full_pw is false, this must be 0. A conflicting explicit value is rejected.";
         this->add_item(item);
     }
     {

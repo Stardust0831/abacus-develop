@@ -144,7 +144,6 @@ TEST_F(InputDomainReaderTest, CrossParameterAndUnitErrorsUseTheSameFormat)
     EXPECT_NE(bse.find("bse_mem_save = true (explicitly set in INPUT)"), std::string::npos);
     EXPECT_NE(bse.find("When bse_mem_save = true, the following is required:\n  bse_continue = 0"), std::string::npos);
     EXPECT_NE(bse.find("Current settings:"), std::string::npos);
-    EXPECT_NE(bse.find("Note: This mode builds the matrix directly instead of loading a saved matrix."), std::string::npos);
     EXPECT_NE(bse.find("input-main.html#bse-mem-save"), std::string::npos);
 
     const std::string alias = reject_input("out_hsk 0\nout_mat_hs 1\n");
@@ -677,7 +676,7 @@ TEST(InputChoiceRequirements, ValidateOwnerAndDeclaredOptions)
         {"cal_force", ModuleIO::AvailabilityValueKind::Boolean}};
     EXPECT_NO_THROW(item.domain.validate_schema("calculation", types));
     EXPECT_THROW(item.domain.validate_schema("cal_force", types), std::invalid_argument);
-    item.add_choice_requirement("mdd", "cal_force==true", "Invalid option spelling.");
+    item.add_choice_requirement("mdd", "cal_force==true");
     EXPECT_THROW(item.domain.validate_schema("calculation", types), std::invalid_argument);
 }
 

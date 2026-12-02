@@ -229,7 +229,7 @@ When false (default), both the direction and magnitude of the magnetic moment ar
         item.annotation = "strategy to generate generate radial orbitals";
         item.category = "Quasiatomic Orbital (QO) analysis";
         item.type = "Vector of String (1 or n values where n is the number of atomic types)";
-        item.description = "Strategy to generate radial orbitals for QO analysis. For hydrogen: energy-valence, for pswfc and szv: all. Provide one value for all species or exactly ntype values; other explicit lengths are rejected.";
+        item.description = "Strategy to generate radial orbitals for QO analysis. For hydrogen: energy-valence, for pswfc and szv: all. Provide one value for all species or exactly ntype values.";
         item.default_value = "for hydrogen: energy-valence, for pswfc and szv: all";
         item.unit = "";
         item.read_value = [](const Input_Item& item, Parameter& para) {
@@ -275,7 +275,7 @@ When false (default), both the direction and magnitude of the magnetic moment ar
         item.annotation = "rescale the shape of radial orbitals";
         item.category = "Quasiatomic Orbital (QO) analysis";
         item.type = "Vector of Real (n values where n is the number of atomic types; 1 value allowed for qo_basis=pswfc)";
-        item.description = "The screening coefficient for each atom type to rescale the shape of radial orbitals. Provide ntype values, or one value for qo_basis=pswfc; other explicit lengths are rejected.";
+        item.description = "The screening coefficient for each atom type to rescale the shape of radial orbitals. Provide ntype values, or one value for qo_basis=pswfc.";
         item.default_value = "0.1";
         item.unit = "Bohr^-1";
         item.read_value = [](const Input_Item& item, Parameter& para) {
@@ -820,7 +820,6 @@ When false (default), both the direction and magnitude of the magnetic moment ar
                     "dft_functional==muller");
             }
         };
-        item.description += "\n\nHF and PBE0 require 1; Muller requires 0.5. Conflicting explicit values are rejected.";
         this->add_item(item);
     }
 

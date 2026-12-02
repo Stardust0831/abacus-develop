@@ -155,7 +155,7 @@ void ReadInput::item_system()
         }
         item.add_choice_requirement("cell-relax", "cal_stress==true");
         item.add_choice_requirement("md", "esolver_type in [lj, dp] or md_type in [msst, npt]",
-                                    "cal_stress==true", "");
+                                    "cal_stress==true");
         for (const std::string& choice : {"get_wf", "get_pchg", "get_s"})
         {
             item.add_choice_requirement(choice, "cal_force==false");
@@ -409,7 +409,6 @@ Socket mode always computes energy. Force and stress extraction follows cal_forc
                     condition, requirement);
             }
         };
-        item.description += "\n\nExplicit symmetry is preserved. MD and electric-field calculations require 0 or -1; RT-TDDFT, QO and Berry-phase calculations require -1. Incompatible explicit choices are rejected.";
         this->add_item(item);
     }
     {
@@ -475,7 +474,6 @@ In socket_driver mode, this flag controls whether the returned frame advertises 
             }
         };
         read_sync_bool(input.cal_force);
-        item.description += "\n\nOmitted values are selected for the calculation task; explicit values must satisfy the requirements of the selected calculation option.";
         this->add_item(item);
     }
     {
@@ -572,7 +570,6 @@ In socket_driver mode, this flag controls whether the returned frame advertises 
             }
         };
 #endif
-        item.description += "\n\nFor GPU PW calculations, an explicit kpar must satisfy kpar*bndpar=NPROC. Only an omitted kpar is selected automatically.";
         this->add_item(item);
         add_int_bcast(sys.kpar_lcao);
     }
@@ -586,7 +583,7 @@ In socket_driver mode, this flag controls whether the returned frame advertises 
 * With BPCG, distribute contiguous ranges of global Kohn-Sham bands among the band groups. nbands does not need to be divisible by bndpar, but bndpar cannot exceed a positive nbands. Groups with lower indices receive one additional band when necessary.
 * In SDFT, distribute stochastic orbitals among the band groups. When the deterministic Kohn-Sham eigensolver is not BPCG, band group 0 calculates the deterministic orbitals and broadcasts them to the other groups.
 * bndpar must be positive and no greater than the number of MPI processes. When bndpar is greater than 1, kpar * bndpar must divide the number of MPI processes exactly.
-[NOTE] For PW calculations on GPU, if the input kpar * bndpar differs from the number of MPI processes, ABACUS selects kpar=NPROC/bndpar only when kpar is omitted; a conflicting explicit kpar is rejected.)";
+[NOTE] For PW calculations on GPU, kpar * bndpar = NPROC, where NPROC is the number of MPI processes.)";
         item.default_value = "1";
         item.unit = "";
         item.set_availability("(basis_type==pw and esolver_type==sdft) or "
@@ -743,9 +740,9 @@ For `basis_type=lcao`, the file options are:
 
 The selected format is required; ABACUS does not automatically detect or fall back to the other format. The files must use a compatible NAO basis, match the current k-point and spin setup, and contain enough bands. File initialization matches independent files without geometry-step indices. Files accumulated with `out_app_flag` or files under `WFC/` with a `g*` geometry-step index are not supported.
 
-For `basis_type=lcao_in_pw`, `init_wfc` must be `nao`. An omitted value is selected automatically.
+For `basis_type=lcao_in_pw`, `init_wfc` must be `nao`.
 
-[NOTE] For `calculation=get_wf` or `calculation=get_pchg`, file initialization is required. An omitted option is selected for the basis; conflicting explicit choices are rejected. An explicitly selected file format is preserved.)";
+[NOTE] For `calculation=get_wf` or `calculation=get_pchg`, file initialization is required.)";
         item.default_value = "atomic";
         item.unit = "";
         item.read_value = [](const Input_Item& item, Parameter& para) {
@@ -851,7 +848,6 @@ For `basis_type=lcao_in_pw`, `init_wfc` must be `nao`. An omitted value is selec
                 ModuleBase::WARNING_QUIT("ReadInput", warningstr);
             }
         };
-        item.description += "\n\nget_wf and get_pchg require atomic. NSCF and get_s require file, dm, dm_no_renormalize or hr. Omitted choices are resolved automatically; conflicting explicit choices are rejected.";
         this->add_item(item);
     }
     {
@@ -873,7 +869,6 @@ For `basis_type=lcao_in_pw`, `init_wfc` must be `nao`. An omitted value is selec
             }
         };
         read_sync_bool(input.init_vel);
-        item.description += "\n\nWhen MD restarts or md_tfirst is negative, true is required. An explicit false is rejected.";
         this->add_item(item);
     }
     {
@@ -919,7 +914,6 @@ In socket_driver mode, this flag independently controls whether the returned fra
             }
         };
         read_sync_bool(input.cal_stress);
-        item.description += "\n\nOmitted values are selected for the calculation task; explicit values must satisfy the requirements of the selected calculation option.";
         this->add_item(item);
     }
     {
@@ -1202,7 +1196,6 @@ PW RT-TDDFT does not support DFT+U or spin constraints at any precision.)";
                 para.input.cell_factor = 2.0; // follows QE
             }
         };
-        item.description += "\n\nAn explicit positive value is preserved; 2.0 is selected for cell-relax only when this parameter is omitted.";
         this->add_item(item);
     }
     {
@@ -1270,7 +1263,6 @@ updates structures smoothly enough for second-order extrapolation.)";
                 else { para.input.chg_extrap = "atomic"; }
             }
         };
-        item.description += "\n\nget_wf and get_pchg require atomic. A conflicting explicit method is rejected; default continues to request automatic selection.";
         this->add_item(item);
     }
     {

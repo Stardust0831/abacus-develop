@@ -304,7 +304,6 @@ void ReadInput::item_deepks()
                 }
             }
         };
-        item.description += "\n\nThis mode requires deepks_out_labels=1 and deepks_scf=true. Conflicting explicit values are rejected.";
         this->add_item(item);
     }
 }

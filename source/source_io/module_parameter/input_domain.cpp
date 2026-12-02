@@ -373,7 +373,6 @@ std::string input_diagnostic(const InputDiagnostic& diagnostic)
         out << '\n';
         if (value.label != diagnostic.input.label) { documented.push_back(value.label); }
     }
-    if (!diagnostic.note.empty()) { out << "\nNote: " << diagnostic.note << '\n'; }
     out << "\nDocumentation:\n";
     for (const std::string& label : documented) { out << "  " << input_manual_link(label) << '\n'; }
     return out.str();
@@ -403,21 +402,14 @@ void InputDomain::set_rule(const std::string& rule)
 void InputDomain::set_active_when(const std::string& condition) { active_when_ = parse_availability(condition); }
 void InputDomain::add_requirement(const std::string& when, const std::string& require)
 {
-    this->add_requirement(when, require, "");
-}
-
-void InputDomain::add_requirement(const std::string& when, const std::string& require, const std::string& reason)
-{
     InputRequirement rule;
     rule.when = parse_availability(when);
     rule.require = parse_availability(require);
-    rule.reason = reason;
     requirements_.push_back(rule);
 }
 
 void InputDomain::add_choice_requirement(const std::string& owner, const std::string& choice,
-                                         const std::string& when, const std::string& require,
-                                         const std::string& reason)
+                                         const std::string& when, const std::string& require)
 {
     InputRequirement rule;
     rule.owner = owner;
@@ -433,7 +425,6 @@ void InputDomain::add_choice_requirement(const std::string& owner, const std::st
         rule.when.children = {selected, context};
     }
     rule.require = parse_availability(require);
-    rule.reason = reason;
     requirements_.push_back(rule);
 }
 bool InputDomain::empty() const { return !scalar_; }
@@ -457,8 +448,7 @@ std::string InputDomain::format_requirements() const
     {
         const std::string when = rule.when.to_string();
         const std::string condition = rule.require.to_string();
-        std::string text = when.empty() ? condition : "When " + when + ": require " + condition;
-        if (!rule.reason.empty()) { text += " (" + rule.reason + ")"; }
+        const std::string text = when.empty() ? condition : "When " + when + ": require " + condition;
         rendered.push_back(text);
     }
     return join(rendered, "; ");
@@ -581,7 +571,6 @@ std::string InputDomain::validate_requirements(const std::string& label, const I
                 if (request != requests.end()) { context = {name, request->second, "explicit"}; }
                 diagnostic.context.push_back(context);
             }
-            diagnostic.note = rule.reason;
             errors += input_diagnostic(diagnostic);
         }
     }

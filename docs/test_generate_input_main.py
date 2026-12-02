@@ -15,13 +15,12 @@ class InputDomainDocumentationTest(unittest.TestCase):
     def test_ranges_and_requirements_share_reference_links(self):
         rendered = generate_parameter_markdown(
             {"name": "mixing_beta", "type": "Real", "value_rule": "value>=0",
-             "requirements": "When noncolin==true: require nspin==4. Noncollinear spin requires spinors."},
+             "requirements": "When noncolin==true: require nspin==4"},
             {"noncolin": "#noncolin", "nspin": "#nspin"},
         )
         self.assertIn("**Legal range**", rendered)
         self.assertIn("**Requirements**", rendered)
         self.assertIn("[`nspin`](#nspin)", rendered)
-        self.assertIn("Noncollinear spin requires spinors.", rendered)
 
     def test_undeclared_domain_is_not_an_empty_restriction(self):
         rendered = generate_parameter_markdown({"name": "legacy", "type": "Real"}, {})

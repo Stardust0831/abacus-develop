@@ -73,7 +73,6 @@ struct InputDiagnostic
     std::vector<InputDiagnosticValue> context;
     InputCheck when;
     InputCheck requirement;
-    std::string note;
 };
 
 bool evaluate_input_condition(const AvailabilityExpr& expression, const InputValues& values);
@@ -91,7 +90,6 @@ struct InputRequirement
     std::string choice;
     AvailabilityExpr when;
     AvailabilityExpr require;
-    std::string reason;
 };
 
 class InputDomain
@@ -106,10 +104,8 @@ class InputDomain
     // Only effective defaults may be inactive; explicit input is always checked.
     void set_active_when(const std::string& condition);
     void add_requirement(const std::string& when, const std::string& require);
-    void add_requirement(const std::string& when, const std::string& require, const std::string& reason);
     void add_choice_requirement(const std::string& owner, const std::string& choice,
-                                const std::string& when, const std::string& require,
-                                const std::string& reason);
+                                const std::string& when, const std::string& require);
 
     bool empty() const;
     bool bound() const;

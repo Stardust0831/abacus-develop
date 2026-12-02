@@ -310,6 +310,18 @@ def generate(yaml_path: Path, output: Path, verbose: bool = False):
         "<!-- This file is auto-generated from parameters.yaml -->",
         "<!-- Do not edit manually - changes will be overwritten -->",
         "",
+        "Defaults fill omitted parameters. A keyword present in INPUT is an explicit "
+        "request, including `0`, `false`, or a value equal to the default. "
+        "Conflicting explicit requests are reported as input errors. "
+        "Documented automatic choices such as `auto` or `default` still request "
+        "automatic selection; unit conversion and documented list expansion "
+        "preserve the meaning of the request.",
+        "",
+        "Requirements state conditions that must hold. In `When A: require B`, "
+        "`B` must hold whenever `A` holds; this does not by itself define a default. "
+        "When both aliases or equivalent unit forms are supplied, they must "
+        "describe the same setting.",
+        "",
         "<!-- Table of Contents -->",
         generate_toc(sorted_categories),
         ""

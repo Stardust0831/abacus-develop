@@ -80,7 +80,6 @@ void ReadInput::item_relax()
             }
         };
         read_sync_int(input.relax_nmax);
-        item.description += "\n\nFor single-geometry tasks such as scf and nscf, explicitly select 0 (dry run) or 1. Other explicit counts are rejected.";
         this->add_item(item);
     }
     {
@@ -132,7 +131,6 @@ void ReadInput::item_relax()
             item.final_value << std::setprecision(std::numeric_limits<double>::max_digits10)
                              << para.inp.force_thr;
         };
-        item.description += "\n\nIf force_thr_ev is also specified, both values must agree after conversion. Neither explicit value takes precedence.";
         this->add_item(item);
     }
     {
@@ -150,7 +148,6 @@ void ReadInput::item_relax()
             item.final_value << std::setprecision(std::numeric_limits<double>::max_digits10)
                              << para.inp.force_thr_ev;
         };
-        item.description += "\n\nIf force_thr is also specified, both values must agree after conversion. Neither explicit value takes precedence.";
         this->add_item(item);
     }
     {

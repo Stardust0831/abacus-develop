@@ -393,7 +393,7 @@ Only effective for `lin_solver=gmres`; ignored otherwise.)";
         item.annotation = "time step for evolving wavefunction";
         item.category = "Real-Time TDDFT (Common)";
         item.type = "Real";
-        item.description = R"(The time step used for electronic propagation. If `td_dt` is omitted, it is set to `md_dt / estep_per_md`. If only `td_dt` is specified, `md_dt` is derived as `td_dt * estep_per_md`. When both time steps are explicit, they must satisfy this relation; conflicting values are rejected.)";
+        item.description = R"(The time step used for electronic propagation. The ionic and electronic time steps satisfy `md_dt = td_dt * estep_per_md`.)";
         item.default_value = "md_dt / estep_per_md";
         item.unit = "fs";
         item.reset_value = [](const Input_Item& item, Parameter& para) {
@@ -1424,7 +1424,7 @@ At `nspin = 2` this selects only the relaxation target; single-point runs still 
         item.annotation = "the range of wavelength(nm) to output the absorption spectrum ";
         item.category = "Linear Response TDDFT";
         item.type = "Real Real";
-        item.description = "The range of the wavelength for the absorption spectrum calculation. Exactly two values are required; explicit ranges are not truncated or padded.";
+        item.description = "The range of the wavelength for the absorption spectrum calculation. Specify the lower and upper wavelengths.";
         item.default_value = "0.0 0.0";
         item.unit = "nm";
         item.read_value = [](const Input_Item& item, Parameter& para) {

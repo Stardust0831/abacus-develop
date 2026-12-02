@@ -182,7 +182,6 @@ void ReadInput::item_exx()
             }
         };
         read_sync_bool(input.exx_separate_loop);
-        item.description += "\n\nRT-TDDFT requires false. A conflicting explicit true is rejected.";
         this->add_item(item);
     }
     {
@@ -659,7 +658,6 @@ For multi-k calculations, D(k) is averaged over the unitary little group of each
             if (para.input.symmetry != "1") { this->reset_or_require(para, "exx_symmetry_realspace", para.input.exx_symmetry_realspace, false,
                     "symmetry!=1"); }
             };
-        item.description += "\n\nRequires symmetry=1 when explicitly enabled. It defaults to false when symmetry is disabled.";
         this->add_item(item);
     }
     {
@@ -760,7 +758,6 @@ void ReadInput::item_dftu()
                 }
             }
         };
-        item.description += "\n\nAn explicit nonzero value requires at least one correlated atom in orbital_corr; it is not silently disabled.";
         this->add_item(item);
     }
     {
@@ -876,7 +873,6 @@ SOC, spin constraints, force/stress, restart, EXX, U ramping, Yukawa U, occupati
             }
         };
         sync_intvec(input.l_channel, para.input.ntype, -1);
-        item.description += "\n\nAn explicit list must have exactly ntype entries, including when ntype is inferred from STRU. Invalid lengths are rejected before broadcast.";
         this->add_item(item);
     }
     {
@@ -924,7 +920,6 @@ SOC, spin constraints, force/stress, restart, EXX, U ramping, Yukawa U, occupati
         };
         sync_doublevec(input.hubbard_u_eV, para.input.ntype, 0.0);
         add_doublevec_bcast(sys.hubbard_u, para.input.ntype, 0.0);
-        item.description += "\n\nAn explicit list must have exactly ntype entries, including when ntype is inferred from STRU. Invalid lengths are rejected before broadcast.";
         this->add_item(item);
     }
     {
@@ -1003,7 +998,6 @@ SOC, spin constraints, force/stress, restart, EXX, U ramping, Yukawa U, occupati
         };
         sync_double(input.uramping_eV);
         add_double_bcast(sys.uramping);
-        item.description += "\n\nA positive explicit value requires correlated atoms in orbital_corr; the request is not silently disabled.";
         this->add_item(item);
     }
     {
@@ -1029,8 +1023,7 @@ SOC, spin constraints, force/stress, restart, EXX, U ramping, Yukawa U, occupati
         item.annotation = "legacy alias for init_occ_mat";
         item.category = "DFT+U correction";
         item.type = "Integer";
-        item.description = "Legacy alias for init_occ_mat with the same meaning. If both omc and "
-                           "init_occ_mat are present, their explicit values must agree.";
+        item.description = "Legacy alias for init_occ_mat with the same meaning.";
         item.default_value = "0";
         item.unit = "";
         read_sync_int(input.omc);
