@@ -35,18 +35,19 @@ elseif(INPUT_CASE STREQUAL "invalid_dependency")
   set(expected_manual "input-main.html#nspin")
 elseif(INPUT_CASE STREQUAL "explicit_force_conflict")
   string(APPEND contents "calculation md\nmd_tfirst 300\ncal_force false\n")
-  set(expected "Invalid INPUT parameter 'cal_force': explicit 'false'")
-  set(expected_manual "input-main.html#cal-force")
+  set(expected "Unmet requirement for INPUT option 'calculation=md'")
+  set(expected_manual "input-main.html#calculation")
   set(expected_details
-      "calculation = md (explicit)" "When: calculation==md"
-      "Requirement: Requires cal_force==true."
+      "calculation = md (explicit)" "cal_force = false (explicit)"
+      "When: calculation==md" "Requirement: Requires cal_force==true."
       "Reason: Molecular dynamics requires atomic forces." "Action:")
 elseif(INPUT_CASE STREQUAL "explicit_cross_parameter_conflict")
   string(APPEND contents "bse_mem_save true\nbse_ri_hartree false\n")
-  set(expected "Invalid INPUT parameter 'bse_ri_hartree': explicit 'false'")
-  set(expected_manual "input-main.html#bse-ri-hartree")
-  set(expected_details "bse_mem_save = true (explicit)"
-                       "When: bse_mem_save==true" "Reason:" "Action:")
+  set(expected "Unmet requirement for INPUT option 'bse_mem_save=true'")
+  set(expected_manual "input-main.html#bse-mem-save")
+  set(expected_details
+      "bse_mem_save = true (explicit)" "bse_ri_hartree = false (explicit)"
+      "When: bse_mem_save==true" "Reason:" "Action:")
 elseif(INPUT_CASE STREQUAL "explicit_unit_conflict")
   string(APPEND contents "smearing_sigma_temp 1000\nsmearing_sigma 0.1\n")
   set(expected "smearing_sigma and smearing_sigma_temp specify inconsistent")

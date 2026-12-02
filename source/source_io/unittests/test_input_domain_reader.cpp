@@ -4,7 +4,9 @@
 #include <gtest/gtest.h>
 #include <cstdio>
 #include <fstream>
+#include <map>
 #include <sstream>
+#include <stdexcept>
 
 namespace
 {
@@ -86,17 +88,19 @@ TEST_F(InputDomainReaderTest, KeepsExplicitValuesAndContextualDefaults)
 TEST_F(InputDomainReaderTest, RequirementsExplainTheCalculationContext)
 {
     const std::string md = reject_input("calculation md\nmd_tfirst 300\ncal_force false\n");
-    EXPECT_NE(md.find("Invalid INPUT parameter 'cal_force': explicit 'false'."), std::string::npos);
-    EXPECT_NE(md.find("Context:\n  calculation = md (explicit)"), std::string::npos);
+    EXPECT_NE(md.find("Unmet requirement for INPUT option 'calculation=md'."), std::string::npos);
+    EXPECT_NE(md.find("calculation = md (explicit)"), std::string::npos);
+    EXPECT_NE(md.find("cal_force = false (explicit)"), std::string::npos);
     EXPECT_NE(md.find("When: calculation==md"), std::string::npos);
     EXPECT_NE(md.find("Requirement: Requires cal_force==true."), std::string::npos);
     EXPECT_NE(md.find("Reason: Molecular dynamics requires atomic forces."), std::string::npos);
     EXPECT_NE(md.find("Action:"), std::string::npos);
-    EXPECT_NE(md.find("input-main.html#cal-force"), std::string::npos);
+    EXPECT_NE(md.find("input-main.html#calculation"), std::string::npos);
     EXPECT_EQ(md.find("Rule 'cal_force'"), std::string::npos);
 
     const std::string cell = reject_input("calculation cell-relax\ncal_stress false\n");
     EXPECT_NE(cell.find("calculation = cell-relax (explicit)"), std::string::npos);
+    EXPECT_NE(cell.find("cal_stress = false (explicit)"), std::string::npos);
     EXPECT_NE(cell.find("When: calculation==cell-relax"), std::string::npos);
     EXPECT_NE(cell.find("Reason: Cell relaxation requires stress"), std::string::npos);
 
@@ -104,6 +108,14 @@ TEST_F(InputDomainReaderTest, RequirementsExplainTheCalculationContext)
     EXPECT_NE(npt.find("calculation = md (explicit)"), std::string::npos);
     EXPECT_NE(npt.find("md_type = npt (explicit)"), std::string::npos);
     EXPECT_NE(npt.find("cal_stress==true"), std::string::npos);
+
+    write_input("calculation md\nmd_type nve\nmd_tfirst 300\ncal_stress false\n");
+    ModuleIO::ReadInput reader(0);
+    reader.check_ntype_flag = false;
+    Parameter nve;
+    reader.read_parameters(nve, filename);
+    EXPECT_TRUE(nve.inp.cal_force);
+    EXPECT_FALSE(nve.inp.cal_stress);
 }
 
 TEST_F(InputDomainReaderTest, ContextualDiagnosticsPreserveOriginalRequests)
@@ -125,11 +137,13 @@ TEST_F(InputDomainReaderTest, ContextualDiagnosticsPreserveOriginalRequests)
 TEST_F(InputDomainReaderTest, CrossParameterAndUnitErrorsUseTheSameFormat)
 {
     const std::string bse = reject_input("bse_mem_save true\nbse_continue 1\n");
-    EXPECT_NE(bse.find("Invalid INPUT parameter 'bse_continue': explicit '1'."), std::string::npos);
+    EXPECT_NE(bse.find("Unmet requirement for INPUT option 'bse_mem_save=true'."), std::string::npos);
+    EXPECT_NE(bse.find("bse_continue = 1 (explicit)"), std::string::npos);
     EXPECT_NE(bse.find("bse_mem_save = true (explicit)"), std::string::npos);
     EXPECT_NE(bse.find("When: bse_mem_save==true"), std::string::npos);
     EXPECT_NE(bse.find("Requirement: Requires bse_continue==0."), std::string::npos);
     EXPECT_NE(bse.find("Reason: The BSE memory-saving mode"), std::string::npos);
+    EXPECT_NE(bse.find("input-main.html#bse-mem-save"), std::string::npos);
 
     const std::string alias = reject_input("out_hsk 0\nout_mat_hs 1\n");
     EXPECT_NE(alias.find("'out_hsk': explicit '0'"), std::string::npos);
@@ -589,11 +603,15 @@ TEST(InputDomainHelp, ExportsTheRuntimeRules)
     EXPECT_EQ(criterion.allowed_values, "1, 2");
     EXPECT_NE(spin.requirements.find("nspin==4"), std::string::npos);
     const ModuleIO::ParameterMetadata force = ModuleIO::ParameterHelp::get_metadata("cal_force");
-    EXPECT_NE(force.requirements.find("When calculation==md: require cal_force==true ("), std::string::npos);
-    EXPECT_NE(force.requirements.find("Molecular dynamics requires atomic forces."), std::string::npos);
-    EXPECT_NE(dump.find(force.requirements), std::string::npos);
+    EXPECT_TRUE(force.requirements.empty());
+    const ModuleIO::ParameterMetadata calculation = ModuleIO::ParameterHelp::get_metadata("calculation");
+    EXPECT_NE(calculation.requirements.find("When calculation==md: require cal_force==true ("), std::string::npos);
+    EXPECT_NE(calculation.requirements.find("Molecular dynamics requires atomic forces."), std::string::npos);
+    EXPECT_NE(dump.find(calculation.requirements), std::string::npos);
+    const ModuleIO::ParameterMetadata bse = ModuleIO::ParameterHelp::get_metadata("bse_mem_save");
+    EXPECT_NE(bse.requirements.find("When bse_mem_save==true: require bse_continue==0"), std::string::npos);
     std::ostringstream force_help;
-    ASSERT_TRUE(ModuleIO::ParameterHelp::show_parameter_help("cal_force", force_help));
+    ASSERT_TRUE(ModuleIO::ParameterHelp::show_parameter_help("calculation", force_help));
     const std::string wrapped = force_help.str();
     std::istringstream words(wrapped);
     std::string word;
@@ -604,6 +622,22 @@ TEST(InputDomainHelp, ExportsTheRuntimeRules)
         unwrapped += word;
     }
     EXPECT_NE(unwrapped.find("Molecular dynamics requires atomic forces."), std::string::npos);
+}
+
+TEST(InputChoiceRequirements, ValidateOwnerAndDeclaredOptions)
+{
+    ModuleIO::Input_Item item("calculation");
+    item.domain.bind(ModuleIO::AvailabilityValueKind::String,
+                     [](const Parameter& param) { return ModuleIO::InputValue(param.inp.calculation); });
+    item.domain.set_choices({"scf", "md"});
+    item.add_choice_requirement("md", "cal_force==true", "Molecular dynamics requires atomic forces.");
+    const std::map<std::string, ModuleIO::AvailabilityValueKind> types = {
+        {"calculation", ModuleIO::AvailabilityValueKind::String},
+        {"cal_force", ModuleIO::AvailabilityValueKind::Boolean}};
+    EXPECT_NO_THROW(item.domain.validate_schema("calculation", types));
+    EXPECT_THROW(item.domain.validate_schema("cal_force", types), std::invalid_argument);
+    item.add_choice_requirement("mdd", "cal_force==true", "Invalid option spelling.");
+    EXPECT_THROW(item.domain.validate_schema("calculation", types), std::invalid_argument);
 }
 
 } // namespace

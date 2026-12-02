@@ -148,6 +148,21 @@ void ReadInput::item_system()
         item.domain.set_choices({"scf", "relax", "md", "cell-relax", "nscf", "get_s", "get_wf", "get_pchg", "gen_bessel", "gen_opt_abfs", "test_memory", "test_neighbour"});
         item.domain.add_requirement("calculation in [get_pchg, get_wf]", "basis_type!=pw");
         item.domain.add_requirement("calculation==gen_bessel", "basis_type==pw");
+        item.add_choice_requirement("md", "cal_force==true", "Molecular dynamics requires atomic forces.");
+        for (const std::string& choice : {"relax", "cell-relax"})
+        {
+            item.add_choice_requirement(choice, "cal_force==true", "Geometry relaxation requires atomic forces.");
+        }
+        item.add_choice_requirement("cell-relax", "cal_stress==true",
+                                    "Cell relaxation requires stress to update the simulation cell.");
+        item.add_choice_requirement("md", "esolver_type in [lj, dp] or md_type in [msst, npt]",
+                                    "cal_stress==true",
+                                    "These MD modes require stress evaluation in the current implementation.");
+        for (const std::string& choice : {"get_wf", "get_pchg", "get_s"})
+        {
+            item.add_choice_requirement(choice, "cal_force==false",
+                                        "These postprocessing tasks do not support force evaluation.");
+        }
         item.annotation = "scf; relax; md; cell-relax; nscf; get_s; get_wf; get_pchg; gen_bessel; gen_opt_abfs; test_memory; test_neighbour";
         item.category = "System variables";
         item.type = "String";
@@ -427,12 +442,6 @@ Socket mode always computes energy. Force and stress extraction follows cal_forc
     }
     {
         Input_Item item("cal_force");
-        item.domain.add_requirement("calculation==md", "cal_force==true",
-                                    "Molecular dynamics requires atomic forces.");
-        item.domain.add_requirement("calculation in [relax, cell-relax]", "cal_force==true",
-                                    "Geometry relaxation requires atomic forces.");
-        item.domain.add_requirement("calculation in [get_wf, get_pchg, get_s]", "cal_force==false",
-                                    "These postprocessing tasks do not support force evaluation.");
         item.annotation = "if calculate the force at the end of the electronic iteration";
         item.category = "System variables";
         item.type = "Boolean";
@@ -463,7 +472,7 @@ In socket_driver mode, this flag controls whether the returned frame advertises 
             }
         };
         read_sync_bool(input.cal_force);
-        item.description += "\n\nOmitted values are selected for the calculation task; explicit values must satisfy the requirements above.";
+        item.description += "\n\nOmitted values are selected for the calculation task; explicit values must satisfy the requirements of the selected calculation option.";
         this->add_item(item);
     }
     {
@@ -885,11 +894,6 @@ Legal values are 0 and 1. For calculation=scf or relax, mem_saver must be 0; set
     }
     {
         Input_Item item("cal_stress");
-        item.domain.add_requirement("calculation==cell-relax", "cal_stress==true",
-                                    "Cell relaxation requires stress to update the simulation cell.");
-        item.domain.add_requirement(
-            "calculation==md and (esolver_type in [lj, dp] or md_type in [msst, npt])", "cal_stress==true",
-            "These MD modes require stress evaluation in the current implementation.");
         item.annotation = "calculate the stress or not";
         item.category = "System variables";
         item.type = "Boolean";
@@ -912,7 +916,7 @@ In socket_driver mode, this flag independently controls whether the returned fra
             }
         };
         read_sync_bool(input.cal_stress);
-        item.description += "\n\nOmitted values are selected for the calculation task; explicit values must satisfy the requirements above.";
+        item.description += "\n\nOmitted values are selected for the calculation task; explicit values must satisfy the requirements of the selected calculation option.";
         this->add_item(item);
     }
     {

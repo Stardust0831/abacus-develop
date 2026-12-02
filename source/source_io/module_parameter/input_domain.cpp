@@ -200,8 +200,15 @@ std::string input_diagnostic(const std::string& label, const std::string& value,
 std::string input_diagnostic(const InputDiagnostic& diagnostic)
 {
     std::ostringstream out;
-    out << "Invalid INPUT parameter '" << diagnostic.input.label << "': " << diagnostic.input.origin
-        << " '" << diagnostic.input.value << "'.\n";
+    if (!diagnostic.option.empty())
+    {
+        out << "Unmet requirement for INPUT option '" << diagnostic.option << "'.\n";
+    }
+    else
+    {
+        out << "Invalid INPUT parameter '" << diagnostic.input.label << "': " << diagnostic.input.origin
+            << " '" << diagnostic.input.value << "'.\n";
+    }
     if (!diagnostic.context.empty())
     {
         out << "Context:\n";
@@ -255,6 +262,28 @@ void InputDomain::add_requirement(const std::string& when, const std::string& re
     rule.reason = reason;
     requirements_.push_back(rule);
 }
+
+void InputDomain::add_choice_requirement(const std::string& owner, const std::string& choice,
+                                         const std::string& when, const std::string& require,
+                                         const std::string& reason)
+{
+    InputRequirement rule;
+    rule.owner = owner;
+    rule.choice = choice;
+    AvailabilityExpr selected;
+    selected.condition = {owner, "==", {choice}};
+    rule.when = selected;
+    if (!when.empty())
+    {
+        const AvailabilityExpr context = parse_availability(when);
+        rule.when = AvailabilityExpr();
+        rule.when.op = "and";
+        rule.when.children = {selected, context};
+    }
+    rule.require = parse_availability(require);
+    rule.reason = reason;
+    requirements_.push_back(rule);
+}
 bool InputDomain::empty() const { return !scalar_; }
 bool InputDomain::bound() const { return static_cast<bool>(getter_); }
 bool InputDomain::can_write(const Parameter& input) const
@@ -298,6 +327,18 @@ void InputDomain::validate_schema(const std::string& label, const std::map<std::
     validate_runtime_condition(label, active_when_, types);
     for (const InputRequirement& rule : requirements_)
     {
+        if (!rule.owner.empty())
+        {
+            if (rule.owner != label || !scalar_ || !bound())
+            {
+                throw std::invalid_argument("Option requirement must belong to its bound scalar INPUT parameter: " + label);
+            }
+            const InputValue choice = parse_scalar(kind_, rule.choice);
+            if (!accepts(choice))
+            {
+                throw std::invalid_argument("Requirement selects an unsupported option for " + label + ": " + rule.choice);
+            }
+        }
         validate_runtime_condition(label, rule.when, types);
         validate_runtime_condition(label, rule.require, types);
     }
@@ -374,6 +415,7 @@ std::string InputDomain::validate_requirements(const std::string& label, const I
             InputDiagnostic diagnostic;
             const std::string actual = describe_values(values, rule);
             diagnostic.input = {label, actual, "configuration"};
+            if (!rule.owner.empty()) { diagnostic.option = rule.owner + "=" + rule.choice; }
             const InputRequests::const_iterator supplied = requests.find(label);
             if (supplied != requests.end()) { diagnostic.input = {label, supplied->second, "explicit"}; }
             std::set<std::string> references;
@@ -381,7 +423,7 @@ std::string InputDomain::validate_requirements(const std::string& label, const I
             collect_references(rule.require, references);
             for (const std::string& name : references)
             {
-                if (name == label) { continue; }
+                if (name == label && rule.owner.empty()) { continue; }
                 InputDiagnosticValue context = {name, values.at(name).format(), "resolved"};
                 const InputRequests::const_iterator request = requests.find(name);
                 if (request != requests.end()) { context = {name, request->second, "explicit"}; }

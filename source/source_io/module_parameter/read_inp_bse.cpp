@@ -49,6 +49,10 @@ void ReadInput::item_bse()
     }
     {
         Input_Item item("bse_mem_save");
+        item.add_choice_requirement("true", "bse_ri_hartree==true",
+                                    "The BSE memory-saving mode requires the RI Hartree contribution.");
+        item.add_choice_requirement("true", "bse_continue==0",
+                                    "The BSE memory-saving mode builds the matrix directly and cannot continue a saved matrix.");
         item.annotation = "whether to save memory by adding V and W to BSE matrix directly";
         item.category = "Bethe-Salpeter Equation";
         item.type = "Boolean";
@@ -69,8 +73,6 @@ void ReadInput::item_bse()
     }
     {
         Input_Item item("bse_ri_hartree");
-        item.domain.add_requirement("bse_mem_save==true", "bse_ri_hartree==true",
-                                    "The BSE memory-saving mode requires the RI Hartree contribution.");
         item.annotation = "whether to use RI approximation for Hartree term in BSE";
         item.category = "Bethe-Salpeter Equation";
         item.type = "Boolean";
@@ -128,8 +130,6 @@ void ReadInput::item_bse()
     }
     {
         Input_Item item("bse_continue");
-        item.domain.add_requirement("bse_mem_save==true", "bse_continue==0",
-                                    "The BSE memory-saving mode builds the matrix directly and cannot continue a saved matrix.");
         item.annotation = "which step to continue from previous BSE calculation";
         item.category = "Bethe-Salpeter Equation";
         item.type = "Integer";

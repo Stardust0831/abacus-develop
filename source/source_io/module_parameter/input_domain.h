@@ -41,6 +41,7 @@ struct InputDiagnosticValue
 struct InputDiagnostic
 {
     InputDiagnosticValue input;
+    std::string option;
     std::vector<InputDiagnosticValue> context;
     std::string when;
     std::string requirement;
@@ -56,6 +57,8 @@ std::string input_diagnostic(const std::string& label, const std::string& value,
 
 struct InputRequirement
 {
+    std::string owner;
+    std::string choice;
     AvailabilityExpr when;
     AvailabilityExpr require;
     std::string reason;
@@ -74,6 +77,9 @@ class InputDomain
     void set_active_when(const std::string& condition);
     void add_requirement(const std::string& when, const std::string& require);
     void add_requirement(const std::string& when, const std::string& require, const std::string& reason);
+    void add_choice_requirement(const std::string& owner, const std::string& choice,
+                                const std::string& when, const std::string& require,
+                                const std::string& reason);
 
     bool empty() const;
     bool bound() const;
