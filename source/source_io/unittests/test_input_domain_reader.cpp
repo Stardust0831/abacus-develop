@@ -85,6 +85,24 @@ TEST_F(InputDomainReaderTest, KeepsExplicitValuesAndContextualDefaults)
     EXPECT_EQ(input.inp.gga_grad, 0);
 }
 
+TEST_F(InputDomainReaderTest, SharedResolutionAppliesOwnedRequirements)
+{
+    write_input("calculation md\nmd_type npt\nmd_tfirst 300\nsymmetry -1\n");
+    ModuleIO::ReadInput reader(0);
+    reader.check_ntype_flag = false;
+    Parameter input;
+    reader.read_parameters(input, filename);
+    EXPECT_TRUE(input.inp.cal_force);
+    EXPECT_TRUE(input.inp.cal_stress);
+    EXPECT_EQ(input.mdp.md_pcouple, "xyz");
+    EXPECT_EQ(input.inp.symmetry, "-1");
+    EXPECT_FALSE(reader.is_explicit("cal_force"));
+    EXPECT_TRUE(reader.is_explicit("symmetry"));
+
+    const std::string unsupported = reject_input("gamma_only true\nnspin 4\n", "lcao");
+    EXPECT_NE(unsupported.find("nspin != 4"), std::string::npos);
+}
+
 TEST_F(InputDomainReaderTest, RequirementsExplainTheCalculationContext)
 {
     const std::string md = reject_input("calculation md\nmd_tfirst 300\ncal_force false\n");

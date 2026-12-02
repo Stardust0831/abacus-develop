@@ -67,6 +67,13 @@ class Input_Item
         domain.add_choice_requirement(label, choice, when, require);
     }
 
+    template <typename T>
+    void default_when(const std::string& when, const T& value)
+    {
+        const InputValue resolved(value);
+        domain.default_when(when, resolved);
+    }
+
     /// Set and validate the canonical availability expression. An empty value
     /// means that the item is always available.
     void set_availability(const std::string& value)

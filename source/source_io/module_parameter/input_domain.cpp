@@ -88,6 +88,26 @@ bool compare(const InputValue& actual, const std::string& op, const std::string&
     return number == wanted;
 }
 
+// Infer only fixed equalities in conjunctions. Alternatives need a declared fallback.
+bool equality_default(const AvailabilityExpr& expression, const std::string& target,
+                      const InputValues& values, InputValue& result)
+{
+    if (expression.is_leaf())
+    {
+        const AvailabilityCondition& condition = expression.condition;
+        if (condition.param != target || condition.op != "==" || condition.values.size() != 1) { return false; }
+        const Kind kind = values.at(target).kind;
+        result = parse_scalar(kind, condition.values.front());
+        return true;
+    }
+    if (expression.op != "and") { return false; }
+    for (const AvailabilityExpr& child : expression.children)
+    {
+        if (equality_default(child, target, values, result)) { return true; }
+    }
+    return false;
+}
+
 void validate_runtime_condition(const std::string& owner, const AvailabilityExpr& expression,
                                 const std::map<std::string, Kind>& types)
 {
@@ -160,6 +180,25 @@ InputValue::InputValue(const std::vector<int>& value) : kind(Kind::IntegerVector
 }
 InputValue::InputValue(const std::vector<double>& value) : kind(Kind::RealVector), numbers(value) {}
 InputValue::InputValue(const std::vector<std::string>& value) : kind(Kind::StringVector), strings(value) {}
+
+InputValue::InputValue(const char* value) : kind(Kind::String) { strings.push_back(value); }
+void InputValue::assign_to(int& value) const { value = static_cast<int>(numbers.front()); }
+void InputValue::assign_to(double& value) const { value = numbers.front(); }
+void InputValue::assign_to(bool& value) const { value = numbers.front() != 0; }
+void InputValue::assign_to(std::string& value) const { value = strings.front(); }
+void InputValue::assign_to(std::vector<int>& value) const { value.assign(numbers.begin(), numbers.end()); }
+void InputValue::assign_to(std::vector<double>& value) const { value = numbers; }
+void InputValue::assign_to(std::vector<std::string>& value) const { value = strings; }
+
+bool InputRequirement::default_for(const std::string& target, const InputValues& values, InputValue& result) const
+{
+    if (!evaluate_input_condition(when, values)) { return false; }
+    if (equality_default(require, target, values, result)) { return true; }
+    const InputValues::const_iterator fallback = fallbacks.find(target);
+    if (fallback == fallbacks.end() || evaluate_input_condition(require, values)) { return false; }
+    result = fallback->second;
+    return true;
+}
 
 std::string InputValue::format() const
 {
@@ -284,6 +323,60 @@ void InputDomain::bind(const Kind kind, const std::function<InputValue(const Par
     kind_ = kind;
     getter_ = getter;
 }
+void InputDomain::bind(const Kind kind, const std::function<InputValue(const Parameter&)>& getter,
+                       const std::function<void(Parameter&, const InputValue&)>& setter)
+{
+    bind(kind, getter);
+    setter_ = setter;
+}
+void InputDomain::assign(Parameter& input, const InputValue& value) const { setter_(input, value); }
+void InputDomain::default_when(const std::string& when, const InputValue& value)
+{
+    const std::string description = value.format();
+    default_from(when, description, [value](const Parameter&) { return value; });
+}
+void InputDomain::default_from(const std::string& when, const std::string& expression,
+                               const std::function<InputValue(const Parameter&)>& value)
+{
+    InputDefault rule;
+    rule.when = parse_availability(when);
+    rule.value = value;
+    rule.description = expression;
+    defaults_.push_back(rule);
+}
+bool InputDomain::has_defaults() const { return !defaults_.empty(); }
+void InputDomain::apply_default(Parameter& input, const InputValues& values) const
+{
+    for (const InputDefault& rule : defaults_)
+    {
+        if (!evaluate_input_condition(rule.when, values)) { continue; }
+        const InputValue resolved = rule.value(input);
+        assign(input, resolved);
+        return;
+    }
+}
+std::string InputDomain::format_defaults() const
+{
+    std::vector<std::string> rendered;
+    for (const InputDefault& rule : defaults_)
+    {
+        const std::string when = rule.when.to_string();
+        const std::string text = when.empty() ? rule.description : "When " + when + ": " + rule.description;
+        rendered.push_back(text);
+    }
+    return join(rendered, "; ");
+}
+const std::vector<InputRequirement>& InputDomain::requirements() const { return requirements_; }
+void InputDomain::require_when(const std::string& when, const std::string& require)
+{
+    require_when(when, require, {});
+}
+void InputDomain::require_when(const std::string& when, const std::string& require, const InputValues& fallbacks)
+{
+    add_requirement(when, require);
+    requirements_.back().resolve_defaults = true;
+    requirements_.back().fallbacks = fallbacks;
+}
 void InputDomain::scalar() { scalar_ = true; }
 void InputDomain::set_choices(const std::vector<std::string>& choices)
 {
@@ -316,6 +409,7 @@ void InputDomain::add_choice_requirement(const std::string& owner, const std::st
     AvailabilityExpr selected;
     selected.condition = {owner, "==", {choice}};
     rule.when = selected;
+    rule.resolve_defaults = true;
     if (!when.empty())
     {
         const AvailabilityExpr context = parse_availability(when);
@@ -347,7 +441,11 @@ std::string InputDomain::format_requirements() const
     {
         const std::string when = rule.when.to_string();
         const std::string condition = rule.require.to_string();
-        const std::string text = when.empty() ? condition : "When " + when + ": require " + condition;
+        std::string text = when.empty() ? condition : "When " + when + ": require " + condition;
+        for (const InputValues::value_type& fallback : rule.fallbacks)
+        {
+            text += "; default " + input_equality(fallback.first, fallback.second) + " when omitted";
+        }
         rendered.push_back(text);
     }
     return join(rendered, "; ");
@@ -366,6 +464,7 @@ void InputDomain::validate_schema(const std::string& label, const std::map<std::
         validate_runtime_condition(label, rule_, domain_types);
     }
     validate_runtime_condition(label, active_when_, types);
+    for (const InputDefault& rule : defaults_) { validate_runtime_condition(label, rule.when, types); }
     for (const InputRequirement& rule : requirements_)
     {
         validate_runtime_condition(label, rule.when, types);

@@ -273,6 +273,14 @@ ReadInput::ReadInput(const int& rank)
         for (const std::pair<std::string, Input_Item>& entry : this->input_lists)
         {
             entry.second.domain.validate_schema(entry.first, bound_types);
+            for (const InputRequirement& rule : entry.second.domain.requirements())
+            {
+                if (!rule.resolve_defaults) { continue; }
+                for (const std::string& target : input_references(rule.require))
+                {
+                    default_rules_[target].push_back(&rule);
+                }
+            }
             validate_availability_expr(entry.first,
                                        entry.second.get_availability_expr(),
                                        parameter_types);
@@ -555,6 +563,27 @@ std::string ReadInput::read_txt_input(Parameter& param, const std::string& filen
     return this->prepare_input(param);
 }
 
+void ReadInput::resolve_defaults(Input_Item& item, Parameter& param)
+{
+    if (item.is_explicit()) { return; }
+    const std::map<std::string, std::vector<const InputRequirement*>>::const_iterator rules
+        = default_rules_.find(item.label);
+    if (!item.domain.has_defaults() && rules == default_rules_.end()) { return; }
+    InputValues values;
+    for (const std::pair<std::string, Input_Item>& entry : input_lists)
+    {
+        if (entry.second.domain.bound()) { values[entry.first] = entry.second.domain.value(param); }
+    }
+    item.domain.apply_default(param, values);
+    values[item.label] = item.domain.value(param);
+    if (rules == default_rules_.end()) { return; }
+    for (const InputRequirement* rule : rules->second)
+    {
+        InputValue required;
+        if (rule->default_for(item.label, values, required)) { item.domain.assign(param, required); }
+    }
+}
+
 std::string ReadInput::prepare_input(Parameter& param)
 try
 {
@@ -628,6 +657,7 @@ try
     for (std::pair<std::string, ModuleIO::Input_Item>& input_item: this->input_lists)
     {
         Input_Item* resetvalue_item = &(input_item.second);
+        this->resolve_defaults(*resetvalue_item, param);
         if (resetvalue_item->reset_value != nullptr) 
         {
             resetvalue_item->reset_value(*resetvalue_item, param);

@@ -368,7 +368,8 @@ void ParameterHelp::build_registry() {
         meta.category = item.category;
         meta.type = item.type;
         meta.description = item.description;
-        meta.default_value = item.default_value;
+        meta.default_value = item.domain.format_defaults();
+        if (meta.default_value.empty()) { meta.default_value = item.default_value; }
         meta.unit = item.unit;
         meta.availability = item.get_availability();
         meta.allowed_values = item.domain.format_choices();
@@ -547,7 +548,9 @@ void ParameterHelp::generate_yaml(std::ostream& os) {
             emit_block_scalar(os, item.description, 6);
         }
 
-        os << "    default_value: " << yaml_quote_if_needed(item.default_value) << "\n";
+        std::string default_value = item.domain.format_defaults();
+        if (default_value.empty()) { default_value = item.default_value; }
+        os << "    default_value: " << yaml_quote_if_needed(default_value) << "\n";
         os << "    unit: " << yaml_quote_if_needed(item.unit) << "\n";
         os << "    availability: " << yaml_quote_if_needed(item.get_availability()) << "\n";
     }

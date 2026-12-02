@@ -237,7 +237,7 @@ void ReadInput::item_ofdft()
     }
     {
         Input_Item item("of_wt_rho0");
-        item.domain.add_requirement("of_wt_rho0!=0", "of_hold_rho0==true");
+        item.domain.require_when("of_wt_rho0!=0", "of_hold_rho0==true");
         item.annotation = "the average density of system, used in WT KEDF, in Bohr^-3";
         item.category = "OFDFT: orbital free density functional theory";
         item.type = "Real";
@@ -262,13 +262,6 @@ void ReadInput::item_ofdft()
         item.unit = "";
         item.set_availability("esolver_type==ofdft and of_kinetic==wt");
         read_sync_bool(input.of_hold_rho0);
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            if (item.is_explicit()) { return; }
-            if (para.input.of_wt_rho0 != 0)
-            {
-                para.input.of_hold_rho0 = true; // sunliang add 2022-06-17
-            }
-        };
         this->add_item(item);
     }
     {
@@ -309,7 +302,7 @@ void ReadInput::item_ofdft()
     }
     {
         Input_Item item("of_read_kernel");
-        item.add_choice_requirement("true", "of_kinetic==wt");
+        item.domain.add_requirement("of_read_kernel==true", "of_kinetic==wt");
         item.annotation = "If set to 1, the kernel of WT KEDF will be filled "
                           "from file of_kernel_file, not from "
                           "formula. Only usable for WT KEDF";
@@ -322,13 +315,7 @@ void ReadInput::item_ofdft()
         item.unit = "";
         item.set_availability("esolver_type==ofdft and of_kinetic==wt");
         read_sync_bool(input.of_read_kernel);
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            if (item.is_explicit()) { return; }
-            if (para.input.of_kinetic != "wt")
-            {
-                para.input.of_read_kernel = false; // sunliang add 2022-09-12
-            }
-        };
+        item.default_when("of_kinetic!=wt", false);
         this->add_item(item);
     }
     {
@@ -376,13 +363,6 @@ Note: Even dimensions may cause slight errors in FFT. It should be ignorable in 
         item.unit = "";
         item.set_availability("esolver_type==ofdft and of_full_pw==true");
         read_sync_int(input.of_full_pw_dim);
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            if (item.is_explicit()) { return; }
-            if (!para.input.of_full_pw)
-            {
-                para.input.of_full_pw_dim = 0; // sunliang add 2022-08-31
-            }
-        };
         this->add_item(item);
     }
     {

@@ -42,14 +42,7 @@ void ReadInput::item_md()
         item.description = "The total number of molecular dynamics steps.";
         item.default_value = "10";
         item.unit = "";
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            if (item.is_explicit()) { return; }
-            if (para.input.mdp.md_nstep == 0 && para.input.esolver_type != "tddft")
-            {
-                GlobalV::ofs_running << "md_nstep should be set. Autoset md_nstep to 50!" << std::endl;
-                para.input.mdp.md_nstep = 50;
-            }
-        };
+        item.default_when("md_nstep==0 and esolver_type!=tddft", 50);
         read_sync_int(input.mdp.md_nstep);
         this->add_item(item);
     }
@@ -137,19 +130,14 @@ If md_tfirst is set to a positive value and init_vel is true simultaneously, ple
 Note that md_tlast is only used in NVT/NPT simulations. If md_tlast is unset, it is set to md_tfirst. If md_tlast is set to be different from md_tfirst, ABACUS will automatically change the temperature from md_tfirst to md_tlast.)";
         item.default_value = "No default";
         item.unit = "K";
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            if (item.is_explicit()) { return; }
-            if (para.mdp.md_tlast < 0)
-            {
-                para.input.mdp.md_tlast = para.mdp.md_tfirst;
-            }
-        };
+        item.domain.default_from("md_tlast<0", "md_tfirst",
+                                 [](const Parameter& para) { return InputValue(para.mdp.md_tfirst); });
         read_sync_double(input.mdp.md_tlast);
         this->add_item(item);
     }
     {
         Input_Item item("md_prec_level");
-        item.domain.add_requirement("md_prec_level!=0", "calculation==md and md_type in [npt, msst]");
+        item.domain.require_when("calculation!=md or (md_type!=npt and md_type!=msst)", "md_prec_level==0");
         item.annotation = "precision level for vc-md";
         item.category = "Molecular dynamics";
         item.type = "Integer";
@@ -158,18 +146,6 @@ Note that md_tlast is only used in NVT/NPT simulations. If md_tlast is unset, it
 * 2: FFT grids change per step. This level is suitable for cases where the variation of the volume and shape is large, such as the MSST method. However, accuracy comes at the cost of efficiency.)";
         item.default_value = "0";
         item.unit = "";
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            if (item.is_explicit()) { return; }
-            if (para.input.calculation != "md")
-            {
-                para.input.mdp.md_prec_level = 0;
-            }
-            // md_prec_level only used in vc-md  liuyu 2023-03-27
-            else if (para.input.mdp.md_type != "msst" && para.input.mdp.md_type != "npt")
-            {
-                para.input.mdp.md_prec_level = 0;
-            }
-        };
         read_sync_int(input.mdp.md_prec_level);
         this->add_item(item);
     }
@@ -252,13 +228,11 @@ A structure frame with velocities is required for {istep}. New runs write it to 
 Note: It is a system-dependent empirical parameter, ranging from 1/(40*md_dt) to 1/(100*md_dt). An improper choice might lead to the failure of jobs.)";
         item.default_value = "1/40/md_dt";
         item.unit = "";
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            if (item.is_explicit()) { return; }
-            if (para.input.mdp.md_tfreq == 0 && para.input.calculation == "md")
-            {
-                para.input.mdp.md_tfreq = 1.0 / 40 / para.input.mdp.md_dt;
-            }
-        };
+        item.domain.default_from("md_tfreq==0 and calculation==md", "1 / (40 * md_dt)",
+                                 [](const Parameter& para) {
+                                     const double value = 1.0 / 40 / para.mdp.md_dt;
+                                     return InputValue(value);
+                                 });
         read_sync_double(input.mdp.md_tfreq);
         this->add_item(item);
     }
@@ -336,13 +310,6 @@ Note: It is a system-dependent empirical parameter, ranging from 1/(40*md_dt) to
 * yz: Lattice vectors y and z scale proportionally.)";
         item.default_value = "none";
         item.unit = "";
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            if (item.is_explicit()) { return; }
-            if (para.mdp.md_pmode == "iso")
-            {
-                para.input.mdp.md_pcouple = "xyz";
-            }
-        };
         read_sync_string(input.mdp.md_pcouple);
         this->add_item(item);
     }
@@ -365,11 +332,8 @@ Note: It is a system-dependent empirical parameter, ranging from 1/(40*md_dt) to
         item.description = "The target pressure used in NPT ensemble simulations, the default value of md_plast is md_pfirst. If md_plast is set to be different from md_pfirst, ABACUS will automatically change the target pressure from md_pfirst to md_plast.";
         item.default_value = "-1.0";
         item.unit = "kbar";
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            if (!item.is_read()) { // no md_plast in INPUT
-                para.input.mdp.md_plast = para.input.mdp.md_pfirst;
-}
-        };
+        item.domain.default_from("", "md_pfirst",
+                                 [](const Parameter& para) { return InputValue(para.mdp.md_pfirst); });
         read_sync_double(input.mdp.md_plast);
         this->add_item(item);
     }
@@ -388,13 +352,11 @@ Above the default frequency, a cell deformation component exceeding 1% in one MD
 Note: It is a system-dependent empirical parameter. An improper choice might lead to the failure of jobs.)";
         item.default_value = "1/400/md_dt";
         item.unit = "";
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            if (item.is_explicit()) { return; }
-            if (para.input.mdp.md_pfreq == 0 && para.input.calculation == "md")
-            {
-                para.input.mdp.md_pfreq = para.input.mdp.default_pfreq();
-            }
-        };
+        item.domain.default_from("md_pfreq==0 and calculation==md", "1 / (400 * md_dt)",
+                                 [](const Parameter& para) {
+                                     const double value = para.mdp.default_pfreq();
+                                     return InputValue(value);
+                                 });
         read_sync_double(input.mdp.md_pfreq);
         this->add_item(item);
     }

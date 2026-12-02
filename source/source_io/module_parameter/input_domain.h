@@ -22,10 +22,18 @@ struct InputValue
     explicit InputValue(double value);
     explicit InputValue(bool value);
     explicit InputValue(const std::string& value);
+    explicit InputValue(const char* value);
     explicit InputValue(const std::vector<int>& value);
     explicit InputValue(const std::vector<double>& value);
     explicit InputValue(const std::vector<std::string>& value);
     std::string format() const;
+    void assign_to(int& value) const;
+    void assign_to(double& value) const;
+    void assign_to(bool& value) const;
+    void assign_to(std::string& value) const;
+    void assign_to(std::vector<int>& value) const;
+    void assign_to(std::vector<double>& value) const;
+    void assign_to(std::vector<std::string>& value) const;
 };
 using InputValues = std::map<std::string, InputValue>;
 using InputRequests = std::map<std::string, std::string>;
@@ -47,6 +55,16 @@ struct InputRequirement
 {
     AvailabilityExpr when;
     AvailabilityExpr require;
+    bool resolve_defaults = false;
+    InputValues fallbacks;
+    bool default_for(const std::string& target, const InputValues& values, InputValue& result) const;
+};
+
+struct InputDefault
+{
+    AvailabilityExpr when;
+    std::function<InputValue(const Parameter&)> value;
+    std::string description;
 };
 
 class InputDomain
@@ -54,6 +72,18 @@ class InputDomain
   public:
     InputDomain() = default;
     void bind(AvailabilityValueKind kind, const std::function<InputValue(const Parameter&)>& getter);
+    void bind(AvailabilityValueKind kind, const std::function<InputValue(const Parameter&)>& getter,
+              const std::function<void(Parameter&, const InputValue&)>& setter);
+    void assign(Parameter& input, const InputValue& value) const;
+    void default_when(const std::string& when, const InputValue& value);
+    void default_from(const std::string& when, const std::string& expression,
+                      const std::function<InputValue(const Parameter&)>& value);
+    bool has_defaults() const;
+    void apply_default(Parameter& input, const InputValues& values) const;
+    std::string format_defaults() const;
+    const std::vector<InputRequirement>& requirements() const;
+    void require_when(const std::string& when, const std::string& require);
+    void require_when(const std::string& when, const std::string& require, const InputValues& fallbacks);
     void scalar();
     void set_choices(const std::vector<std::string>& choices);
     // Predicates use "value", e.g. "value>0 and value<=1".
@@ -84,6 +114,8 @@ class InputDomain
   private:
     AvailabilityValueKind kind_ = AvailabilityValueKind::Unknown;
     std::function<InputValue(const Parameter&)> getter_;
+    std::function<void(Parameter&, const InputValue&)> setter_;
+    std::vector<InputDefault> defaults_;
     bool scalar_ = false;
     std::vector<std::string> choices_;
     AvailabilityExpr rule_;

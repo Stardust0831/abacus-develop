@@ -396,14 +396,11 @@ Only effective for `lin_solver=gmres`; ignored otherwise.)";
         item.description = R"(The time step used for electronic propagation. The ionic and electronic time steps satisfy `md_dt = td_dt * estep_per_md`.)";
         item.default_value = "md_dt / estep_per_md";
         item.unit = "fs";
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            if (item.is_explicit()) { return; }
-            if (para.input.td_dt == -1.0)
-            {
-                GlobalV::ofs_running << "td_dt don't exist, set td_dt with md_dt" << std::endl;
-                para.input.td_dt = para.input.mdp.md_dt / para.input.estep_per_md;
-            }
-        };
+        item.domain.default_from("td_dt==-1", "md_dt / estep_per_md",
+                                 [](const Parameter& para) {
+                                     const double value = para.mdp.md_dt / para.inp.estep_per_md;
+                                     return InputValue(value);
+                                 });
         read_sync_double(input.td_dt);
         item.get_final_value = [](Input_Item& item, const Parameter& para) {
             item.final_value << std::setprecision(std::numeric_limits<double>::max_digits10)

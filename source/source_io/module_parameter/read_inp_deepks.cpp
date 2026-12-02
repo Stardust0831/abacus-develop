@@ -286,13 +286,6 @@ void ReadInput::item_deepks()
         item.default_value = "False";
         item.unit = "";
         read_sync_bool(input.deepks_out_unittest);
-        item.reset_value = [this](const Input_Item& item, Parameter& para) {
-            if (para.input.deepks_out_unittest)
-            {
-                if (!this->is_explicit("deepks_out_labels")) { para.input.deepks_out_labels = 1; }
-                if (!this->is_explicit("deepks_scf")) { para.input.deepks_scf = true; }
-            }
-        };
         item.check_value = [](const Input_Item& item, const Parameter& para) {
             if (para.input.deepks_out_unittest)
             {

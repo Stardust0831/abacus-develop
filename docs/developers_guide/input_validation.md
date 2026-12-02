@@ -26,9 +26,30 @@ help and the generated manual; do not duplicate the declaration on the required
 parameter. An unmet option requirement reports the selected option and the
 conflicting values together, and links to that option's owning manual entry.
 
-Requirements validate configuration; they do not assign defaults. For example,
-the force default selects true for MD only when `cal_force` is omitted. An
-explicit false remains unchanged and fails the requirement above.
+The common resolver fills omitted targets of fixed equalities in an option
+requirement, including conjunctions. It preserves explicit values and the final
+validation rejects conflicts. For example, the declaration above supplies
+`cal_force=true` for MD without a separate force reset callback.
+
+Use `item.domain.require_when(condition, requirement)` for the same behavior
+with an arbitrary condition. Alternatives need a declared default:
+
+```cpp
+item.domain.require_when("calculation in [nscf, get_s]",
+                         "init_chg in [file, dm, dm_no_renormalize, hr]",
+                         {{"init_chg", InputValue("file")}});
+```
+
+The resolver preserves an already accepted alternative. It never chooses a
+branch of an `or` expression on its own. `domain.add_requirement` remains the
+validation-only interface for dependencies without automatic defaults.
+
+Declare ordinary conditional defaults with `item.default_when(condition,
+value)`. For a computed default, `item.domain.default_from` takes a condition,
+formula description and a function returning `InputValue` from a const
+`Parameter`. The common resolver owns assignment and explicit-value protection.
+The first matching default is selected; requirements are checked afterwards.
+These declarations also supply the default text in help and the manual.
 
 Use `item.set_availability(...)` to describe when a parameter applies. Use
 `add_requirement(...)` when an incompatible combination should produce an
@@ -80,13 +101,13 @@ links automatically, with duplicates removed and the owning parameter first.
 Explicit values are the original INPUT tokens; omitted parameters show their
 resolved values. Empty explicit values are shown as `<empty>`. The requirement
 API accepts conditions and constraints, with no per-case reason, note or action
-text. Keep physical explanations in the parameter description. A requirement
-alone does not establish a valid omitted-value default,
-so it does not imply a recommendation to remove a conflicting parameter.
+text. Keep physical explanations in the parameter description. A general requirement
+without a unique value or declared fallback does not establish an omitted-value
+default, so diagnostics do not recommend removing a conflicting parameter.
 
 Ordinary parameter dependencies belong in `InputDomain`, so the existing
-predicate is used for validation, diagnostics and documentation. Their reset
-callbacks only fill omitted values.
+predicate is used for validation, diagnostics and documentation. The common resolver applies their defaults; do not add a separate reset
+callback for the same dependency.
 
 Keep checks requiring parsed arrays, unit conversion or calculation state at
 the point where that data is available. Use `input_conflict` with the condition,
@@ -96,7 +117,9 @@ Fixed-value guards derive the equality from the required value. Preserve the
 existing numerical tolerances; do not add another expression language for
 these checks. Array indices such as `[0]` denote the first INPUT value.
 
-Requirements do not schedule defaults or automatically assign their operands.
+Resolution follows the existing preparation order; it does not solve arbitrary
+constraints or repeatedly reset values until they pass. Conflicting requirements
+remain errors after resolution.
 Untouched legacy validation remains incremental migration work.
 
 ## Documentation and defaults

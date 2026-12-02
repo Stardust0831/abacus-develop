@@ -69,6 +69,8 @@ class ReadInput
 
   private:
     bool is_read(const std::string& name) const;
+    void resolve_defaults(Input_Item& item, Parameter& param);
+    std::map<std::string, std::vector<const InputRequirement*>> default_rules_;
     std::string input_conflict(const Parameter& param,
                                const std::string& label,
                                const std::string& when,

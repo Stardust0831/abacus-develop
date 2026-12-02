@@ -146,9 +146,11 @@ void ReadInput::item_system()
     {
         Input_Item item("calculation");
         item.add_choice_requirement("nscf", "scf_nmax==1");
-        item.domain.add_requirement("calculation in [nscf, get_s]", "init_chg in [file, dm, dm_no_renormalize, hr]");
-        item.domain.add_requirement("calculation in [get_wf, get_pchg]", "init_chg==atomic and out_proj_band==false");
-        item.domain.add_requirement("calculation in [scf, nscf, get_s, get_pchg, get_wf, test_memory, test_neighbour, gen_bessel]", "relax_nmax in [0, 1]");
+        item.domain.require_when("calculation in [nscf, get_s]", "init_chg in [file, dm, dm_no_renormalize, hr]",
+                                 {{"init_chg", InputValue("file")}});
+        item.domain.require_when("calculation in [get_wf, get_pchg]", "init_chg==atomic and out_proj_band==false");
+        item.domain.require_when("calculation in [scf, nscf, get_s, get_pchg, get_wf, test_memory, test_neighbour, gen_bessel]", "relax_nmax in [0, 1]",
+                                 {{"relax_nmax", InputValue(1)}});
         item.domain.set_choices({"scf", "relax", "md", "cell-relax", "nscf", "get_s", "get_wf", "get_pchg", "gen_bessel", "gen_opt_abfs", "test_memory", "test_neighbour"});
         item.domain.add_requirement("calculation in [get_pchg, get_wf]", "basis_type!=pw");
         item.domain.add_requirement("calculation==gen_bessel", "basis_type==pw");
@@ -452,29 +454,6 @@ Socket mode always computes energy. Force and stress extraction follows cal_forc
         item.description = R"(If set to True, calculate the force at the end of the electronic iteration.
 In socket_driver mode, this flag controls whether the returned frame advertises forces; it is not forced on by the socket protocol.)";
         item.default_value = "False";
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            if (item.is_explicit()) { return; }
-            std::vector<std::string> use_force = {"cell-relax", "relax", "md"};
-            std::vector<std::string> not_use_force = {"get_wf", "get_pchg", "get_s"};
-            if (std::find(use_force.begin(), use_force.end(), para.input.calculation) != use_force.end())
-            {
-                const bool changed = !para.input.cal_force;
-                para.input.cal_force = true;
-                if (changed)
-                {
-                    ModuleBase::GlobalFunc::AUTO_SET("cal_force", "true");
-                }
-            }
-            else if (std::find(not_use_force.begin(), not_use_force.end(), para.input.calculation) != not_use_force.end())
-            {
-                const bool changed = para.input.cal_force;
-                para.input.cal_force = false;
-                if (changed)
-                {
-                    ModuleBase::GlobalFunc::AUTO_SET("cal_force", "false");
-                }
-            }
-        };
         read_sync_bool(input.cal_force);
         this->add_item(item);
     }
@@ -821,25 +800,6 @@ For `basis_type=lcao_in_pw`, `init_wfc` must be `nao`.
 * auto: Abacus first attempts to read the density from a file; if not found, it defaults to using atomic density.)";
         item.default_value = "atomic";
         read_sync_string(input.init_chg);
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            if (item.is_explicit()) { return; }
-            if (para.input.calculation == "get_pchg" || para.input.calculation == "get_wf")
-            {
-                para.input.init_chg = "atomic";
-            }
-            if (para.input.calculation == "nscf" || para.input.calculation == "get_s")
-            {
-                // dm and hr are valid options for nscf calculation (e.g., band structure, wannier90)
-                if (para.input.init_chg != "file" && 
-                    para.input.init_chg != "dm" && 
-                    para.input.init_chg != "dm_no_renormalize" &&
-                    para.input.init_chg != "hr")
-                {
-                    para.input.init_chg = "file";
-                    ModuleBase::GlobalFunc::AUTO_SET("init_chg", para.input.init_chg);
-                }
-            }
-        };
         item.check_value = [](const Input_Item& item, const Parameter& para) {
             const std::vector<std::string> init_chgs = {"atomic", "file", "wfc", "auto", "dm", "dm_no_renormalize", "hr"};
             if (std::find(init_chgs.begin(), init_chgs.end(), para.input.init_chg) == init_chgs.end())
@@ -898,21 +858,6 @@ Legal values are 0 and 1. For calculation=scf or relax, mem_saver must be 0; set
         item.description = R"(If set to True, calculate the stress at the end of the electronic iteration.
 In socket_driver mode, this flag independently controls whether the returned frame advertises stress/virial.)";
         item.default_value = "False";
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            if (item.is_explicit()) { return; }
-            if (para.input.calculation == "md")
-            {
-                if (para.input.esolver_type == "lj" || para.input.esolver_type == "dp"
-                    || para.input.mdp.md_type == "msst" || para.input.mdp.md_type == "npt")
-                {
-                    para.input.cal_stress = true;
-                }
-            }
-            else if (para.input.calculation == "cell-relax")
-            {
-                para.input.cal_stress = true;
-            }
-        };
         read_sync_bool(input.cal_stress);
         this->add_item(item);
     }
@@ -1189,13 +1134,7 @@ PW RT-TDDFT does not support DFT+U or spin constraints at any precision.)";
                           "For cell-relax calculations, the default is 2.0.";
         item.default_value = "1.2";
         read_sync_double(input.cell_factor);
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            if (item.is_explicit()) { return; }
-            if (para.input.calculation == "cell-relax" && para.input.cell_factor < 2.0)
-            {
-                para.input.cell_factor = 2.0; // follows QE
-            }
-        };
+        item.default_when("calculation==cell-relax and cell_factor<2", 2.0);
         this->add_item(item);
     }
     {

@@ -319,7 +319,9 @@ def generate(yaml_path: Path, output: Path, verbose: bool = False):
         "preserve the meaning of the request.",
         "",
         "Requirements state conditions that must hold. In `When A: require B`, "
-        "`B` must hold whenever `A` holds; this does not by itself define a default. "
+        "`B` must hold whenever `A` holds. Fixed-value requirements and declared "
+        "defaults can fill omitted parameters; an allowed range or alternative "
+        "alone does not select a default. "
         "When both aliases or equivalent unit forms are supplied, they must "
         "describe the same setting.",
         "",

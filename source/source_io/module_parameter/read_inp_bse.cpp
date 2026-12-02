@@ -50,13 +50,6 @@ void ReadInput::item_bse()
         item.description
             = "Whether to save memory by adding V and W directly to the BSE matrix.";
         item.default_value = "false";
-        item.reset_value = [this](const Input_Item& item, Parameter& para) {
-            if (para.input.bse_mem_save)
-            {
-                if (!this->is_explicit("bse_continue")) { para.input.bse_continue = 0; }
-                if (!this->is_explicit("bse_ri_hartree")) { para.input.bse_ri_hartree = true; }
-            }
-        };
         read_sync_bool(input.bse_mem_save);
         this->add_item(item);
     }

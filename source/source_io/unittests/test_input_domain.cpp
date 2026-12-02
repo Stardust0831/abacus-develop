@@ -219,3 +219,28 @@ TEST(InputDomain, RequirementTemplatePreservesLiteralsAndAlternatives)
     values["nspin"] = ModuleIO::InputValue(4);
     EXPECT_TRUE(domain.validate_requirements("nspin", values).empty());
 }
+
+TEST(InputDomain, RequirementDefaultsUseEqualitiesAndDeclaredAlternatives)
+{
+    ModuleIO::InputDomain domain;
+    domain.require_when("calculation==md", "cal_force==true and cal_stress==true");
+    domain.require_when("calculation==md", "symmetry in [0, -1]", {{"symmetry", ModuleIO::InputValue("0")}});
+    domain.require_when("calculation==md", "nspin==1 or nspin==2");
+    ModuleIO::InputValues values = {
+        {"calculation", ModuleIO::InputValue("md")}, {"cal_force", ModuleIO::InputValue(false)},
+        {"cal_stress", ModuleIO::InputValue(false)}, {"symmetry", ModuleIO::InputValue("-1")},
+        {"nspin", ModuleIO::InputValue(4)}};
+    ModuleIO::InputValue resolved;
+    const std::vector<ModuleIO::InputRequirement>& rules = domain.requirements();
+    ASSERT_TRUE(rules[0].default_for("cal_force", values, resolved));
+    EXPECT_EQ(resolved.format(), "true");
+    ASSERT_TRUE(rules[0].default_for("cal_stress", values, resolved));
+    EXPECT_EQ(resolved.format(), "true");
+    EXPECT_FALSE(rules[1].default_for("symmetry", values, resolved));
+    values["symmetry"] = ModuleIO::InputValue("1");
+    ASSERT_TRUE(rules[1].default_for("symmetry", values, resolved));
+    EXPECT_EQ(resolved.format(), "0");
+    EXPECT_FALSE(rules[2].default_for("nspin", values, resolved));
+    values["calculation"] = ModuleIO::InputValue("scf");
+    EXPECT_FALSE(rules[0].default_for("cal_force", values, resolved));
+}

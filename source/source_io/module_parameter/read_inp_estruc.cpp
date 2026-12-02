@@ -16,7 +16,7 @@ void ReadInput::item_elec_stru()
     {
         Input_Item item("basis_type");
         item.add_choice_requirement("pw", "gamma_only==false");
-        item.domain.add_requirement("basis_type in [pw, lcao_in_pw] or calculation==get_wf", "bx==1 and by==1 and bz==1");
+        item.domain.require_when("basis_type in [pw, lcao_in_pw] or calculation==get_wf", "bx==1 and by==1 and bz==1");
         item.domain.set_choices({"pw", "lcao", "lcao_in_pw"});
         item.annotation = "PW; LCAO in pw; LCAO";
         item.category = "Electronic structure";
@@ -301,7 +301,7 @@ Then the user has to correct the input file and restart the calculation.)";
     }
     {
         Input_Item item("dft_functional");
-        item.domain.add_requirement("dft_functional in [hf, pbe0]", "rdmft_power_alpha==1");
+        item.domain.require_when("dft_functional in [hf, pbe0]", "rdmft_power_alpha==1");
         item.add_choice_requirement("muller", "rdmft_power_alpha==0.5");
         item.annotation = "exchange correlation functional";
         item.category = "Electronic structure";
@@ -625,24 +625,8 @@ For spin-polarized calculations (nspin=2 or nspin=4) that are difficult to conve
         item.default_value = "0.8 for nspin=1, 0.4 for nspin=2 and nspin=4.";
         item.unit = "";
         read_sync_double(input.mixing_beta);
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            if (item.is_explicit()) { return; }
-            if (para.input.mixing_beta < 0.0)
-            {
-                if (para.input.nspin == 1)
-                {
-                    para.input.mixing_beta = 0.8;
-                }
-                else if (para.input.nspin == 2)
-                {
-                    para.input.mixing_beta = 0.4;
-                }
-                else if (para.input.nspin == 4) // I will add this
-                {
-                    para.input.mixing_beta = 0.4;
-                }
-            }
-        };
+        item.default_when("mixing_beta<0 and nspin==1", 0.8);
+        item.default_when("mixing_beta<0 and nspin in [2, 4]", 0.4);
         this->add_item(item);
     }
     {
@@ -661,23 +645,11 @@ If SCF convergence is difficult with spin polarization (nspin=2 or nspin=4), try
         item.default_value = "4*mixing_beta, but the maximum value is 1.6.";
         item.unit = "";
         read_sync_double(input.mixing_beta_mag);
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            if (item.is_explicit()) { return; }
-            if (para.input.mixing_beta_mag < 0.0)
-            {
-                if (para.input.nspin == 2 || para.input.nspin == 4)
-                {
-                    if (para.input.mixing_beta <= 0.4)
-                    {
-                        para.input.mixing_beta_mag = 4 * para.input.mixing_beta;
-                    }
-                    else
-                    {
-                        para.input.mixing_beta_mag = 1.6; // 1.6 can be discussed
-                    }
-                }
-            }
-        };
+        item.domain.default_from("mixing_beta_mag<0 and nspin in [2, 4]", "min(4 * mixing_beta, 1.6)",
+                                 [](const Parameter& para) {
+                                     const double value = std::min(4 * para.inp.mixing_beta, 1.6);
+                                     return InputValue(value);
+                                 });
         this->add_item(item);
     }
     {
@@ -793,6 +765,7 @@ This setting takes effect only when the selected exchange-correlation functional
     }
     {
         Input_Item item("gamma_only");
+        item.add_choice_requirement("true", "basis_type==lcao", "nspin!=4");
         item.annotation = "Only for localized orbitals set and gamma point. If "
                           "set to 1, a fast algorithm is used";
         item.category = "Electronic structure";
@@ -806,31 +779,6 @@ For a PW Gamma calculation, specify a Gamma-only mesh in KPT and use gamma_only=
         item.unit = "";
         item.set_availability("basis_type==lcao");
         read_sync_bool(input.gamma_only);
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            if (item.is_explicit()) { return; }
-            if (para.input.basis_type == "pw" && para.input.gamma_only)
-            {
-                para.input.gamma_only = false;
-                GlobalV::ofs_warning << " WARNING : gamma_only has not been implemented for pw yet" << std::endl;
-                GlobalV::ofs_warning << "gamma_only is not supported in the pw model" << std::endl;
-                GlobalV::ofs_warning << " the INPUT parameter gamma_only has been reset to 0" << std::endl;
-                GlobalV::ofs_warning << " and a new KPT is generated with gamma point as the only k point"<< std::endl;
-                GlobalV::ofs_warning << " Auto generating k-points file: " << para.input.kpoint_file << std::endl;
-                std::ofstream ofs(para.input.kpoint_file.c_str());
-                ofs << "K_POINTS" << std::endl;
-                ofs << "0" << std::endl;
-                ofs << "Gamma" << std::endl;
-                ofs << "1 1 1 0 0 0" << std::endl;
-                ofs.close();
-            }
-            if (para.input.basis_type == "lcao" && para.input.gamma_only)
-            {
-                if (para.input.nspin == 4)
-                {
-                    ModuleBase::WARNING_QUIT("NOTICE", "nspin=4 (soc or noncollinear-spin) does not support gamma\n only calculation");
-                }
-            }
-        };
         this->add_item(item);
     }
     {
@@ -842,13 +790,6 @@ For a PW Gamma calculation, specify a Gamma-only mesh in KPT and use gamma_only=
         item.default_value = "100";
         item.unit = "";
         read_sync_int(input.scf_nmax);
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            if (item.is_explicit()) { return; }
-            if (para.input.calculation == "nscf")
-            {
-                para.input.scf_nmax = 1;
-            }
-        };
         this->add_item(item);
     }
     {
@@ -861,29 +802,9 @@ For a PW Gamma calculation, specify a Gamma-only mesh in KPT and use gamma_only=
         item.default_value = "1.0e-9 (PW SCF), 1.0e-6 (PW NSCF), or 1.0e-7 (localized atomic orbital basis).";
         item.unit = "Ry if scf_thr_type=1, dimensionless if scf_thr_type=2";
         read_sync_double(input.scf_thr);
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            if (item.is_explicit()) { return; }
-            if (para.input.scf_thr == -1.0)
-            {
-                if (para.input.basis_type == "lcao" || para.input.basis_type == "lcao_in_pw")
-                {
-                    para.input.scf_thr = 1.0e-7;
-                }
-                else if (para.input.basis_type == "pw" && para.input.calculation != "nscf")
-                {
-                    para.input.scf_thr = 1.0e-9;
-                }
-                else if (para.input.basis_type == "pw" && para.input.calculation == "nscf")
-                {
-                    para.input.scf_thr = 1.0e-6;
-                    // In NSCF calculation, the diagonalization threshold is set
-                    // to 0.1*scf/nelec. In other words, the scf_thr is used to
-                    // control diagonalization convergence threthod in NSCF. In
-                    // this case, the default 1.0e-9 is too strict. renxi
-                    // 20230908
-                }
-            }
-        };
+        item.default_when("scf_thr==-1 and basis_type in [lcao, lcao_in_pw]", 1.0e-7);
+        item.default_when("scf_thr==-1 and basis_type==pw and calculation!=nscf", 1.0e-9);
+        item.default_when("scf_thr==-1 and basis_type==pw and calculation==nscf", 1.0e-6);
         this->add_item(item);
     }
     {
@@ -1279,15 +1200,6 @@ Use case: When experimental or high-level theoretical results suggest that the S
         item.default_value = "0";
         item.unit = "";
         read_sync_int(input.bx);
-        item.reset_value = [this](const Input_Item& item, Parameter& para) {
-            if (para.input.basis_type == "pw" || para.input.basis_type == "lcao_in_pw"
-                || para.input.calculation == "get_wf")
-            {
-                if (!this->is_explicit("bx")) { para.input.bx = 1; }
-                if (!this->is_explicit("by")) { para.input.by = 1; }
-                if (!this->is_explicit("bz")) { para.input.bz = 1; }
-            }
-        };
         this->add_item(item);
     }
     {
