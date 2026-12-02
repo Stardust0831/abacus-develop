@@ -36,51 +36,26 @@ std::string longstring(const std::vector<std::string>& words)
     return FmtCore::join(" ", words);
 }
 
-InputDiagnosticValue ReadInput::describe_input(const Parameter& param, const std::string& label) const
-{
-    for (const std::pair<std::string, Input_Item>& entry : this->input_lists)
-    {
-        if (entry.first != label) { continue; }
-        if (entry.second.is_explicit())
-        {
-            return {label, longstring(entry.second.str_values), "explicit"};
-        }
-        if (entry.second.domain.bound())
-        {
-            const InputValue value = entry.second.domain.value(param);
-            return {label, value.format(), "resolved"};
-        }
-        return {label, "not supplied", ""};
-    }
-    throw std::logic_error("Unknown INPUT diagnostic context: " + label);
-}
-
 std::string ReadInput::input_conflict(const Parameter& param,
                                      const std::string& label,
                                      const std::string& when,
-                                     const InputCheck& requirement) const
+                                     const std::string& requirement,
+                                     const std::vector<std::string>& related) const
 {
-    const InputCheck condition = InputCheck::predicate(when);
-    return this->input_conflict(param, label, condition, requirement);
-}
-
-std::string ReadInput::input_conflict(const Parameter& param,
-                                     const std::string& label,
-                                     const InputCheck& when,
-                                     const InputCheck& requirement) const
-{
-    InputDiagnostic diagnostic;
-    diagnostic.input = this->describe_input(param, label);
-    const std::vector<std::string> references = input_rule_references(when, requirement);
-    for (const std::string& name : references)
+    const AvailabilityExpr condition = parse_availability(when);
+    std::vector<std::string> references = input_references(condition);
+    references.insert(references.end(), related.begin(), related.end());
+    references.push_back(label);
+    InputValues values;
+    InputRequests requests;
+    for (const std::pair<std::string, Input_Item>& entry : this->input_lists)
     {
-        if (name == label) { continue; }
-        const InputDiagnosticValue value = this->describe_input(param, name);
-        diagnostic.context.push_back(value);
+        if (std::find(references.begin(), references.end(), entry.first) == references.end()) { continue; }
+        if (entry.second.domain.bound()) { values[entry.first] = entry.second.domain.value(param); }
+        if (entry.second.is_explicit()) { requests[entry.first] = longstring(entry.second.str_values); }
     }
-    diagnostic.when = when;
-    diagnostic.requirement = requirement;
-    return input_diagnostic(diagnostic);
+    const std::string formatted_when = format_input_condition(condition);
+    return input_diagnostic(label, formatted_when, requirement, values, requests);
 }
 
 namespace
@@ -808,8 +783,9 @@ void ReadInput::normalize_hs_output_options(Parameter& param)
         {
             const std::string label = this->is_explicit("out_hsk") ? "out_hsk" : "out_mat_hs";
             const InputValue text_format(1);
-            const InputCheck requirement = InputCheck::element_equal(label, 0, text_format);
-            const std::string message = this->input_conflict(param, label, "qo_switch==true", requirement);
+            const std::string element = label + "[0]";
+            const std::string requirement = input_equality(element, text_format);
+            const std::string message = this->input_conflict(param, label, "qo_switch==true", requirement, {});
             throw std::invalid_argument(message);
         }
         param.input.out_hsk[0] = 1;

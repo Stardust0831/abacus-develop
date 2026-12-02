@@ -665,7 +665,8 @@ TEST_F(InputTest, ValidateDeepksOutputFrequency)
 
     expect_invalid_input("deepks_freq_negative_INPUT",
                          "deepks_out_freq_elec -1\n",
-                         "The following is required:\n  deepks_out_freq_elec: Expected one Integer satisfying value>=0.");
+                         "INPUT requirement not satisfied for 'deepks_out_freq_elec'.\n\n"
+                         "The following is required:\n  Expected one Integer satisfying value>=0.");
     expect_invalid_input("deepks_freq_missing_base_INPUT",
                          "deepks_out_freq_elec 2\n",
                          "deepks_out_base != none");

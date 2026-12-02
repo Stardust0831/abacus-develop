@@ -741,10 +741,9 @@ void ReadInput::item_dftu()
             {
                 if (para.input.dft_plus_u != 0)
                 {
-                    const InputValue uncorrelated(-1);
-                    const InputCheck requirement = InputCheck::any_different("orbital_corr", uncorrelated);
+                    const std::string requirement = "any(orbital_corr != -1)";
                     this->reset_or_require(para, "dft_plus_u", para.input.dft_plus_u, 0,
-                        "dft_plus_u!=0", requirement);
+                        "dft_plus_u!=0", requirement, {"orbital_corr"});
                     ModuleBase::WARNING("ReadInput", "No atoms are correlated, DFT+U is closed!!!");
                 }
             }
@@ -987,9 +986,8 @@ SOC, spin constraints, force/stress, restart, EXX, U ramping, Yukawa U, occupati
                 {
                     if (item.is_explicit() && para.input.uramping_eV > 0.0)
                     {
-                        const InputValue uncorrelated(-1);
-                        const InputCheck requirement = InputCheck::any_different("orbital_corr", uncorrelated);
-                        const std::string message = this->input_conflict(para, "uramping", "uramping>0", requirement);
+                        const std::string requirement = "any(orbital_corr != -1)";
+                        const std::string message = this->input_conflict(para, "uramping", "uramping>0", requirement, {"orbital_corr"});
                         throw std::invalid_argument(message);
                     }
                     para.sys.uramping = 0.0;

@@ -974,7 +974,7 @@ In the velocity and hybrid gauges, ABACUS obtains the vector potential actually 
             if (item.is_explicit() && item.str_values.empty())
             {
                 const std::string supplied = longstring(item.str_values);
-                const InputCheck requirement = InputCheck::min_count(item.label, 1);
+                const std::string requirement = "count(" + item.label + ") >= 1";
                 const std::string message = input_diagnostic(item.label, supplied, "explicit", requirement);
                 throw std::invalid_argument(message);
             }
@@ -1007,7 +1007,7 @@ In the velocity and hybrid gauges, ABACUS obtains the vector potential actually 
             if (item.is_explicit() && item.str_values.empty())
             {
                 const std::string supplied = longstring(item.str_values);
-                const InputCheck requirement = InputCheck::min_count(item.label, 1);
+                const std::string requirement = "count(" + item.label + ") >= 1";
                 const std::string message = input_diagnostic(item.label, supplied, "explicit", requirement);
                 throw std::invalid_argument(message);
             }
@@ -1152,7 +1152,7 @@ void ReadInput::item_lr_tddft()
             if (item.is_explicit() && para.input.lr_init_xc_kernel.empty())
             {
                 const std::string supplied = longstring(item.str_values);
-                const InputCheck requirement = InputCheck::min_count(item.label, 1);
+                const std::string requirement = "count(" + item.label + ") >= 1";
                 const std::string message = input_diagnostic(item.label, supplied, "explicit", requirement);
                 throw std::invalid_argument(message);
             }
@@ -1432,7 +1432,7 @@ At `nspin = 2` this selects only the relaxation target; single-point runs still 
             if (count != 2)
             {
                 const std::string supplied = longstring(item.str_values);
-                const InputCheck requirement = InputCheck::count(item.label, 2);
+                const std::string requirement = "count(" + item.label + ") = 2";
                 const std::string message = input_diagnostic(item.label, supplied, "explicit", requirement);
                 throw std::invalid_argument(message);
             }

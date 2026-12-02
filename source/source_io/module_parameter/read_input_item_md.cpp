@@ -73,9 +73,9 @@ void ReadInput::item_md()
                 const double required_dt = para.input.td_dt * para.input.estep_per_md;
                 const double tolerance = 1e-12 * std::max(1.0, std::abs(required_dt));
                 if (item.is_explicit() && std::abs(para.input.mdp.md_dt - required_dt) <= tolerance) { return; }
-                const InputCheck requirement = InputCheck::product("md_dt", {"td_dt", "estep_per_md"}, {}, 1.0, 1.0);
+                const std::string requirement = input_product("md_dt", {"td_dt", "estep_per_md"}, {}, 1.0, 1.0);
                 this->reset_or_require(para, "md_dt", para.input.mdp.md_dt, required_dt,
-                    "td_dt!=-1", requirement);
+                    "td_dt!=-1", requirement, {"td_dt", "estep_per_md"});
             }
         };
         read_sync_double(input.mdp.md_dt);

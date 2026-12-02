@@ -301,12 +301,10 @@ When false (default), both the direction and magnitude of the magnetic moment ar
                 }
                 else
                 {
-                    const InputCheck per_type = InputCheck::count("qo_screening_coeff", "ntype");
-                    const InputCheck single = InputCheck::count("qo_screening_coeff", 1);
-                    const InputCheck pswfc = InputCheck::predicate("qo_basis==pswfc");
-                    const InputCheck expandable = InputCheck::all_of({pswfc, single});
-                    const InputCheck requirement = InputCheck::any_of({per_type, expandable});
-                    const std::string message = this->input_conflict(para, "qo_screening_coeff", "", requirement);
+                    const std::string requirement = "(count(qo_screening_coeff) = ntype) or "
+                        "((qo_basis = pswfc) and (count(qo_screening_coeff) = 1))";
+                    const std::string message = this->input_conflict(
+                        para, "qo_screening_coeff", "", requirement, {"ntype", "qo_basis"});
                     throw std::invalid_argument(message);
                 }
             }

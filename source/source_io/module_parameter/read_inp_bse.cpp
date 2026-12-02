@@ -38,7 +38,7 @@ void ReadInput::item_bse()
             if (item.is_explicit() && para.input.bse_spin_types.empty())
             {
                 const std::string supplied = longstring(item.str_values);
-                const InputCheck requirement = InputCheck::min_count(item.label, 1);
+                const std::string requirement = "count(" + item.label + ") >= 1";
                 const std::string message = input_diagnostic(item.label, supplied, "explicit", requirement);
                 throw std::invalid_argument(message);
             }
@@ -210,7 +210,7 @@ void ReadInput::item_bse()
             if (para.input.exciton_fixed_coordinate.size() != 6)
             {
                 const std::string supplied = longstring(item.str_values);
-                const InputCheck requirement = InputCheck::count(item.label, 6);
+                const std::string requirement = "count(" + item.label + ") = 6";
                 const std::string message = input_diagnostic(item.label, supplied, "explicit", requirement);
                 throw std::invalid_argument(message);
             }

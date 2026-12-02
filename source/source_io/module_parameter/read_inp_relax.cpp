@@ -111,8 +111,8 @@ void ReadInput::item_relax()
                 const double tolerance = 1e-12 * std::max(1.0, std::abs(expected_ev));
                 if (std::abs(para.input.force_thr_ev - expected_ev) > tolerance)
                 {
-                    const InputCheck requirement = InputCheck::product("force_thr_ev", {"force_thr"}, {}, 13.6058, 0.529177);
-                    const std::string message = this->input_conflict(para, "force_thr", "", requirement);
+                    const std::string requirement = input_product("force_thr_ev", {"force_thr"}, {}, 13.6058, 0.529177);
+                    const std::string message = this->input_conflict(para, "force_thr", "", requirement, {"force_thr_ev"});
                     throw std::invalid_argument(message);
                 }
                 return;

@@ -114,9 +114,9 @@ In molecular dynamics simulations, the output frequency is controlled by out_fre
             if (para.input.calculation == "get_wf" || para.input.calculation == "get_pchg")
             {
                 const InputValue expected(1);
-                const InputCheck requirement = InputCheck::element_equal("out_chg", 0, expected);
+                const std::string requirement = input_equality("out_chg[0]", expected);
                 this->reset_or_require(para, "out_chg", para.input.out_chg[0], 1,
-                    "calculation in [get_wf, get_pchg]", requirement);
+                    "calculation in [get_wf, get_pchg]", requirement, {});
             }
         };
         sync_intvec(input.out_chg, 2, 0);
@@ -172,9 +172,9 @@ In molecular dynamics calculations, the output frequency is controlled by out_fr
             if (para.input.calculation == "get_wf" || para.input.calculation == "get_pchg")
             {
                 const InputValue expected(0);
-                const InputCheck requirement = InputCheck::element_equal("out_pot", 0, expected);
+                const std::string requirement = input_equality("out_pot[0]", expected);
                 this->reset_or_require(para, "out_pot", para.input.out_pot[0], 0,
-                    "calculation in [get_wf, get_pchg]", requirement);
+                    "calculation in [get_wf, get_pchg]", requirement, {});
             }
         };
         sync_intvec(input.out_pot, 2, 0);
@@ -279,9 +279,9 @@ The optional second integer controls the output precision. If not provided, the 
             if (para.input.calculation == "get_wf" || para.input.calculation == "get_pchg")
             {
                 const InputValue expected(0);
-                const InputCheck requirement = InputCheck::element_equal("out_dmk", 0, expected);
+                const std::string requirement = input_equality("out_dmk[0]", expected);
                 this->reset_or_require(para, "out_dmk", para.input.out_dmk[0], 0,
-                    "calculation in [get_wf, get_pchg]", requirement);
+                    "calculation in [get_wf, get_pchg]", requirement, {});
             }
         };
         sync_intvec(input.out_dmk, 2, 0);
@@ -313,9 +313,9 @@ The optional second integer controls the output precision. If not provided, the 
             if (para.input.calculation == "get_wf" || para.input.calculation == "get_pchg")
             {
                 const InputValue expected(0);
-                const InputCheck requirement = InputCheck::element_equal("out_dmr", 0, expected);
+                const std::string requirement = input_equality("out_dmr[0]", expected);
                 this->reset_or_require(para, "out_dmr", para.input.out_dmr[0], 0,
-                    "calculation in [get_wf, get_pchg]", requirement);
+                    "calculation in [get_wf, get_pchg]", requirement, {});
             }
         };
         item.check_value = [](const Input_Item& item, const Parameter& para) {
@@ -432,13 +432,9 @@ The optional second integer controls the number of decimal places of the DOS and
         item.reset_value = [this](const Input_Item& item, Parameter& para) {
             if (para.input.out_dos[0] != 2 && (para.input.calculation == "get_wf" || para.input.calculation == "get_pchg"))
             {
-                const InputValue disabled(0);
-                const InputValue orbital_projection(2);
-                const InputCheck off = InputCheck::element_equal("out_dos", 0, disabled);
-                const InputCheck projected = InputCheck::element_equal("out_dos", 0, orbital_projection);
-                const InputCheck requirement = InputCheck::any_of({off, projected});
+                const std::string requirement = "(out_dos[0] = 0) or (out_dos[0] = 2)";
                 this->reset_or_require(para, "out_dos", para.input.out_dos[0], 0,
-                    "calculation in [get_wf, get_pchg]", requirement);
+                    "calculation in [get_wf, get_pchg]", requirement, {});
             }
         };
         item.check_value = [](const Input_Item& item, const Parameter& para) {
@@ -515,9 +511,9 @@ The LDOS is evaluated once after all ionic steps finish; the cube header records
             if (para.input.calculation == "get_wf" || para.input.calculation == "get_pchg")
             {
                 const InputValue expected(0);
-                const InputCheck requirement = InputCheck::element_equal("out_band", 0, expected);
+                const std::string requirement = input_equality("out_band[0]", expected);
                 this->reset_or_require(para, "out_band", para.input.out_band[0], 0,
-                    "calculation in [get_wf, get_pchg]", requirement);
+                    "calculation in [get_wf, get_pchg]", requirement, {});
             }
         };
         sync_intvec(input.out_band, 2, 0);

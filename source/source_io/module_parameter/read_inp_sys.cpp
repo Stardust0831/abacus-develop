@@ -376,15 +376,15 @@ Socket mode always computes energy. Force and stress extraction follows cal_forc
             }
             if (para.input.calculation == "md" && para.input.symmetry != "-1")
             {
-                const InputCheck requirement = InputCheck::predicate("symmetry in [0, -1]");
+                const std::string requirement = "symmetry in [0, -1]";
                 this->reset_or_require(para, "symmetry", para.input.symmetry, "0",
-                    "calculation==md", requirement);
+                    "calculation==md", requirement, {});
             }
             if (para.input.efield_flag && para.input.symmetry != "-1")
             {
-                const InputCheck requirement = InputCheck::predicate("symmetry in [0, -1]");
+                const std::string requirement = "symmetry in [0, -1]";
                 this->reset_or_require(para, "symmetry", para.input.symmetry, "0",
-                    "efield_flag==true", requirement);
+                    "efield_flag==true", requirement, {});
             }
             if (para.input.esolver_type == "tddft")
             {
@@ -406,12 +406,9 @@ Socket mode always computes energy. Force and stress extraction follows cal_forc
             const bool sccs_full = para.input.imp_sol == 2 && para.input.sccs_solvent_mode == "full";
             if (sccs_full && para.input.sccs_corespread.size() > 1 && para.input.symmetry == "1")
             {
-                const InputCheck solvent = InputCheck::predicate("imp_sol==2 and sccs_solvent_mode==full");
-                const InputCheck widths = InputCheck::min_count("sccs_corespread", 2);
-                const InputCheck condition = InputCheck::all_of({solvent, widths});
-                const InputCheck requirement = InputCheck::predicate("symmetry in [0, -1]");
+                const std::string requirement = "count(sccs_corespread) <= 1 or symmetry in [0, -1]";
                 this->reset_or_require(para, "symmetry", para.input.symmetry, "0",
-                    condition, requirement);
+                    "imp_sol==2 and sccs_solvent_mode==full", requirement, {"sccs_corespread"});
             }
         };
         this->add_item(item);
@@ -512,9 +509,9 @@ In socket_driver mode, this flag controls whether the returned frame advertises 
                 {
                     const int total_processes = GlobalV::NPROC;
                     const int required_kpar = total_processes / para.input.bndpar;
-                    const InputCheck requirement = InputCheck::product("kpar", {}, {"bndpar"}, total_processes, 1.0);
+                    const std::string requirement = input_product("kpar", {}, {"bndpar"}, total_processes, 1.0);
                     this->reset_or_require(para, "kpar", para.input.kpar, required_kpar,
-                        "device==gpu and basis_type==pw and bndpar>0", requirement);
+                        "device==gpu and basis_type==pw and bndpar>0", requirement, {});
                     ModuleBase::WARNING("ReadInput",
                         "kpar is not compatible with the number of processors, auto set kpar value.");
                 }
@@ -1605,9 +1602,9 @@ updates structures smoothly enough for second-order extrapolation.)";
             if (para.input.stru_file == "")
             {
                 GlobalV::ofs_warning << "kpoint_file is set to KPT when stru_file is not set" << std::endl;
-                const InputCheck requirement = InputCheck::syntax("stru_file", "Expected one String.");
+                const std::string requirement = "stru_file: Expected one String.";
                 this->reset_or_require(para, "stru_file", para.input.stru_file, "KPT",
-                    "", requirement);
+                    "", requirement, {});
             }
         };
         this->add_item(item);

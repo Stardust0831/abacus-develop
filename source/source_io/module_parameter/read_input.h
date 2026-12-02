@@ -69,15 +69,11 @@ class ReadInput
 
   private:
     bool is_read(const std::string& name) const;
-    InputDiagnosticValue describe_input(const Parameter& param, const std::string& label) const;
-    std::string input_conflict(const Parameter& param,
-                               const std::string& label,
-                               const InputCheck& when,
-                               const InputCheck& requirement) const;
     std::string input_conflict(const Parameter& param,
                                const std::string& label,
                                const std::string& when,
-                               const InputCheck& requirement) const;
+                               const std::string& requirement,
+                               const std::vector<std::string>& related) const;
 
     template <typename T>
     void require_consistent_alias(const Parameter& param,
@@ -88,8 +84,8 @@ class ReadInput
     {
         if (this->is_explicit(name) && this->is_explicit(alias) && value != alias_value)
         {
-            const InputCheck requirement = InputCheck::equivalent(name, alias);
-            const std::string message = this->input_conflict(param, name, "", requirement);
+            const std::string requirement = "equivalent(" + name + ", " + alias + ")";
+            const std::string message = this->input_conflict(param, name, "", requirement, {alias});
             throw std::invalid_argument(message);
         }
     }
@@ -101,15 +97,16 @@ class ReadInput
                           const std::string& label,
                           T& value,
                           const U& required,
-                          const InputCheck& when,
-                          const InputCheck& requirement) const
+                          const std::string& when,
+                          const std::string& requirement,
+                          const std::vector<std::string>& related) const
     {
         const T resolved = required;
         if (this->is_explicit(label))
         {
             if (value != resolved)
             {
-                const std::string message = this->input_conflict(param, label, when, requirement);
+                const std::string message = this->input_conflict(param, label, when, requirement, related);
                 throw std::invalid_argument(message);
             }
             return;
@@ -122,24 +119,12 @@ class ReadInput
                           const std::string& label,
                           T& value,
                           const U& required,
-                          const std::string& when,
-                          const InputCheck& requirement) const
-    {
-        const InputCheck condition = InputCheck::predicate(when);
-        this->reset_or_require(param, label, value, required, condition, requirement);
-    }
-
-    template <typename T, typename U>
-    void reset_or_require(const Parameter& param,
-                          const std::string& label,
-                          T& value,
-                          const U& required,
                           const std::string& when) const
     {
         const T resolved = required;
         const InputValue expected(resolved);
-        const InputCheck requirement = InputCheck::equal(label, expected);
-        this->reset_or_require(param, label, value, required, when, requirement);
+        const std::string requirement = input_equality(label, expected);
+        this->reset_or_require(param, label, value, required, when, requirement, {});
     }
 
     template <typename T>
@@ -153,8 +138,8 @@ class ReadInput
         if (values.size() == static_cast<std::size_t>(size)) { return; }
         if (this->is_explicit(label))
         {
-            const InputCheck requirement = InputCheck::count(label, size_parameter);
-            const std::string message = this->input_conflict(param, label, "", requirement);
+            const std::string requirement = "count(" + label + ") = " + size_parameter;
+            const std::string message = this->input_conflict(param, label, "", requirement, {size_parameter});
             throw std::invalid_argument(message);
         }
         values.resize(size, fill);

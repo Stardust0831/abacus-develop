@@ -82,25 +82,19 @@ text. Keep physical explanations in the parameter description. A requirement
 alone does not establish a valid omitted-value default,
 so it does not imply a recommendation to remove a conflicting parameter.
 
-Inside the reader, pass the condition and an `InputCheck` to `input_conflict`.
-Fixed-value resets derive the equality from their required value; provide a
-separate check when the accepted set is wider than the default. For example,
-MD allows `symmetry in [0, -1]` although its default is `0`.
+Ordinary parameter dependencies belong in `InputDomain`, so the existing
+predicate is used for validation, diagnostics and documentation. Their reset
+callbacks only fill omitted values.
 
-`InputCheck` provides diagnostic builders for predicates, equality, vector
-elements (zero-based `[0]` denotes the first INPUT value), list counts, alias
-equivalence, products/unit conversions and combinations. Examples of generated
-constraints are `count(orbital_corr) = ntype`, `equivalent(out_hsk, out_mat_hs)`
-and `md_dt = td_dt * estep_per_md`. Use these builders rather than writing
-sentences or manually maintaining a list of related keywords. Count checks
-refer to the expanded list where the parameter reader supports repetition.
-The scalar syntax builder uses the existing type/choice/range metadata.
+Keep checks requiring parsed arrays, unit conversion or calculation state at
+the point where that data is available. Use `input_conflict` with the condition,
+a short mathematical constraint and the related parameter names. The same
+`input_diagnostic` function formats these failures and registered requirements.
+Fixed-value guards derive the equality from the required value. Preserve the
+existing numerical tolerances; do not add another expression language for
+these checks. Array indices such as `[0]` denote the first INPUT value.
 
-Registered predicate requirements use the existing common evaluator. Formula,
-array and alias checks retain their existing comparisons and tolerances; their
-`InputCheck` describes the constraint for the shared diagnostic, not a new
-expression evaluator. Keep that description beside the check. This does not
-change reset scheduling or turn requirements into automatic default setters.
+Requirements do not schedule defaults or automatically assign their operands.
 Untouched legacy validation remains incremental migration work.
 
 ## Documentation and defaults

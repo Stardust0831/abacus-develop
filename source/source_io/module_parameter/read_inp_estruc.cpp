@@ -576,9 +576,9 @@ When omitted, the value is `2` for `esolver_type=tddft` and `0` otherwise. Expli
                     const double tolerance = 1e-12 * std::max(1.0, std::abs(sigma));
                     if (std::abs(requested - sigma) > tolerance)
                     {
-                        const InputCheck requirement = InputCheck::product(
+                        const std::string requirement = input_product(
                             "smearing_sigma", {"smearing_sigma_temp"}, {}, 3.166815e-6, 1.0);
-                        const std::string message = this->input_conflict(para, "smearing_sigma_temp", "", requirement);
+                        const std::string message = this->input_conflict(para, "smearing_sigma_temp", "", requirement, {"smearing_sigma"});
                         throw std::invalid_argument(message);
                     }
                 }
@@ -905,14 +905,15 @@ For a PW Gamma calculation, specify a Gamma-only mesh in KPT and use gamma_only=
                 const double tolerance = 8 * std::numeric_limits<double>::epsilon() * std::abs(required_restart);
                 if (item.is_explicit() && std::abs(para.input.mixing_restart - required_restart) <= tolerance) { return; }
                 std::string when = "sc_mag_switch==true and sc_scf_thr!=10";
-                InputCheck requirement = InputCheck::product("mixing_restart", {"sc_scf_thr"}, {}, 1.0, 1.0);
+                std::string requirement = input_product("mixing_restart", {"sc_scf_thr"}, {}, 1.0, 1.0);
                 if (para.input.sc_scf_thr == 10.0)
                 {
                     when = "sc_mag_switch==true and sc_scf_thr==10";
-                    requirement = InputCheck::product("mixing_restart", {"scf_thr"}, {}, 1.0, 10.0);
+                    requirement = input_product("mixing_restart", {"scf_thr"}, {}, 1.0, 10.0);
                 }
+                const std::string threshold = para.input.sc_scf_thr == 10.0 ? "scf_thr" : "sc_scf_thr";
                 this->reset_or_require(para, "mixing_restart", para.input.mixing_restart, required_restart,
-                    when, requirement);
+                    when, requirement, {threshold});
             }
         };
         this->add_item(item);
