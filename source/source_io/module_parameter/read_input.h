@@ -6,6 +6,7 @@
 
 #include <fstream>
 #include <sstream>
+#include <stdexcept>
 #include <string>
 
 namespace ModuleIO
@@ -67,6 +68,64 @@ class ReadInput
     bool check_ntype_flag = true; ///< check ntype from STRU file
 
   private:
+    template <typename T>
+    void require_consistent_alias(const std::string& name,
+                                  const std::string& alias,
+                                  const T& value,
+                                  const T& alias_value) const
+    {
+        if (this->is_explicit(name) && this->is_explicit(alias) && value != alias_value)
+        {
+            throw std::invalid_argument("Conflicting explicit INPUT parameters '" + name + "' and '" + alias
+                                        + "'. Set one spelling or provide consistent values.\nSee "
+                                        + input_manual_link(name) + "\n");
+        }
+    }
+
+    /// Apply a required contextual value without silently changing a user request.
+    /// Throwing here lets read_parameters broadcast the diagnostic before MPI exits.
+    template <typename T, typename U>
+    void reset_or_require(const Input_Item& rule,
+                          const std::string& label,
+                          T& value,
+                          const U& required) const
+    {
+        const T resolved = required;
+        if (this->is_explicit(label))
+        {
+            if (value != resolved)
+            {
+                const InputValue supplied(value);
+                const InputValue expected(resolved);
+                const std::string reason = "Rule '" + rule.label + "' requires " + label + " = "
+                    + expected.format() + ". Change the conflicting INPUT value or omit it.";
+                const std::string message = input_diagnostic(label, supplied.format(), "explicit", reason);
+                throw std::invalid_argument(message);
+            }
+            return;
+        }
+        value = resolved;
+    }
+
+    template <typename T>
+    void resize_default_vector(const Input_Item& rule,
+                               const std::string& label,
+                               std::vector<T>& values,
+                               const int size,
+                               const T& fill) const
+    {
+        if (values.size() == static_cast<std::size_t>(size)) { return; }
+        if (this->is_explicit(label))
+        {
+            const InputValue supplied(values);
+            const std::string reason = "Rule '" + rule.label + "' requires exactly " + std::to_string(size)
+                + " values. Explicit arrays are not truncated or padded.";
+            const std::string message = input_diagnostic(label, supplied.format(), "explicit", reason);
+            throw std::invalid_argument(message);
+        }
+        values.resize(size, fill);
+    }
+
     /**
      * @brief read INPUT file of txt format
      *

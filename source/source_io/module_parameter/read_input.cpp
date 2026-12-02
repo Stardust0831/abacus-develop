@@ -279,7 +279,35 @@ void ReadInput::read_parameters(Parameter& param, const std::string& filename_in
     this->set_global_dir(param.inp, param.sys); 
     if (this->check_ntype_flag && this->rank == 0)
     {
+        const bool infer_ntype = param.inp.ntype == 0;
         check_ntype(param.globalv.global_in_stru, param.input.ntype);
+        if (infer_ntype)
+        {
+            // Resolve and validate per-species lists once their size is known,
+            // before broadcast helpers can pad or truncate the original input.
+            for (std::pair<std::string, Input_Item>& entry : this->input_lists)
+            {
+                if (entry.first != "qo_strategy" && entry.first != "qo_screening_coeff"
+                    && entry.first != "orbital_corr" && entry.first != "hubbard_u") { continue; }
+                try
+                {
+                    entry.second.reset_value(entry.second, param);
+                }
+                catch (const std::invalid_argument& error)
+                {
+                    input_error += error.what();
+                }
+            }
+        }
+    }
+#ifdef __MPI
+    Parallel_Common::bcast_string(input_error);
+#endif
+    if (!input_error.empty())
+    {
+        const std::string message = "Invalid parameters in " + filename_in + ":\n" + input_error;
+        ModuleBase::WARNING_QUIT("ReadInput", message);
+        return;
     }
 
     // 3. broadcast input parameters
@@ -543,7 +571,14 @@ std::string ReadInput::prepare_input(Parameter& param)
     // 1) read the value of the parameters
     for (ModuleIO::Input_Item*& readvalue_item: this->readvalue_items)
     {
-        readvalue_item->read_value(*readvalue_item, param);
+        try
+        {
+            readvalue_item->read_value(*readvalue_item, param);
+        }
+        catch (const std::invalid_argument& error)
+        {
+            return error.what();
+        }
     }
 
 #if !defined(ABACUS_LIBXC_CUDA) || !defined(__CUDA)
@@ -568,14 +603,28 @@ std::string ReadInput::prepare_input(Parameter& param)
         Input_Item* resetvalue_item = &(input_item.second);
         if (resetvalue_item->reset_value != nullptr) 
         {
-            resetvalue_item->reset_value(*resetvalue_item, param);
+            try
+            {
+                resetvalue_item->reset_value(*resetvalue_item, param);
+            }
+            catch (const std::invalid_argument& error)
+            {
+                return error.what();
+            }
         }
     }
 
-    this->normalize_hs_output_options(param);
-    this->normalize_occ_mat_options(param);
-    this->normalize_out_eband_alias(param);
-    this->normalize_td_output_frequency(param);
+    try
+    {
+        this->normalize_hs_output_options(param);
+        this->normalize_occ_mat_options(param);
+        this->normalize_out_eband_alias(param);
+        this->normalize_td_output_frequency(param);
+    }
+    catch (const std::invalid_argument& error)
+    {
+        return error.what();
+    }
 
     // The CSR angular-momentum writer indexes the scalar real-harmonic basis.
     // In nspin = 4 the spinor basis doubles nlocal and uses a different
@@ -645,6 +694,7 @@ std::string ReadInput::prepare_input(Parameter& param)
 
 void ReadInput::normalize_occ_mat_options(Parameter& param)
 {
+    this->require_consistent_alias("init_occ_mat", "omc", param.inp.init_occ_mat, param.inp.omc);
     // init_occ_mat is the current name of the former omc parameter; keep
     // accepting omc so that INPUT files written by older versions still work.
     const auto item_is_read = [this](const std::string& label) {
@@ -661,7 +711,7 @@ void ReadInput::normalize_occ_mat_options(Parameter& param)
     {
         if (omc_is_read)
         {
-            ModuleBase::WARNING("ReadInput", "both init_occ_mat and omc are set; init_occ_mat takes precedence");
+            ModuleBase::WARNING("ReadInput", "both init_occ_mat and omc are set; use init_occ_mat alone");
         }
     }
     else
@@ -672,6 +722,13 @@ void ReadInput::normalize_occ_mat_options(Parameter& param)
 
 void ReadInput::normalize_hs_output_options(Parameter& param)
 {
+    this->require_consistent_alias("out_hsk", "out_mat_hs", param.inp.out_hsk, param.inp.out_mat_hs);
+    this->require_consistent_alias("out_hsr", "out_mat_hs2", param.inp.out_hsr, param.inp.out_mat_hs2);
+    if (this->is_explicit("out_hsr") && this->is_explicit("out_hsr_npz"))
+    {
+        const bool npz_requested = param.inp.out_hsr[0] == 3;
+        this->require_consistent_alias("out_hsr", "out_hsr_npz", npz_requested, param.inp.out_hsr_npz);
+    }
     const auto item_is_read = [this](const std::string& label) {
         const std::vector<std::pair<std::string, ModuleIO::Input_Item>>::iterator item = std::find_if(
             this->input_lists.begin(),
@@ -686,7 +743,7 @@ void ReadInput::normalize_hs_output_options(Parameter& param)
     {
         if (out_mat_hs_is_read)
         {
-            ModuleBase::WARNING("ReadInput", "both out_hsk and out_mat_hs are set; out_hsk takes precedence");
+            ModuleBase::WARNING("ReadInput", "both out_hsk and out_mat_hs are set; use out_hsk alone");
         }
     }
     else
@@ -704,9 +761,8 @@ void ReadInput::normalize_hs_output_options(Parameter& param)
         {
             ModuleBase::WARNING(
                 "ReadInput",
-                "out_hsr is set together with out_mat_hs2 or out_hsr_npz; out_hsr takes precedence");
+                "out_hsr is set together with out_mat_hs2 or out_hsr_npz; use out_hsr alone");
         }
-        param.input.out_hsr_npz = false;
     }
     else if (param.input.out_mat_hs2[0] != 0)
     {
@@ -721,16 +777,21 @@ void ReadInput::normalize_hs_output_options(Parameter& param)
 
     if (param.input.qo_switch)
     {
+        if ((this->is_explicit("out_hsk") || this->is_explicit("out_mat_hs")) && param.input.out_hsk[0] != 1)
+        {
+            throw std::invalid_argument("qo_switch requires out_hsk 1; an explicit out_hsk or out_mat_hs conflicts.\n");
+        }
         param.input.out_hsk[0] = 1;
     }
 
     // Merge the legacy out_mat_h_* aliases into their canonical k-space names.
     // Each alias is accepted for backward compatibility; when both names are
-    // present the canonical new name takes precedence. out_mat_h_t is an alias
+    // present their explicit values must agree. out_mat_h_t is an alias
     // for out_mat_tk because both produce the T(k) NAO text matrices (the
     // former via the redundant write_h_t path, now removed).
     const auto merge_alias = [&](const char* new_label, const char* old_label,
                                  std::vector<int>& new_val, const std::vector<int>& old_val) {
+        this->require_consistent_alias(new_label, old_label, new_val, old_val);
         const bool new_is_read = item_is_read(new_label);
         const bool old_is_read = item_is_read(old_label);
         if (new_is_read)
@@ -739,7 +800,7 @@ void ReadInput::normalize_hs_output_options(Parameter& param)
             {
                 ModuleBase::WARNING("ReadInput",
                                     std::string("both ") + new_label + " and " + old_label
-                                        + " are set; " + new_label + " takes precedence");
+                                        + " are set; use " + new_label + " alone");
             }
         }
         else if (old_is_read)
@@ -758,6 +819,7 @@ void ReadInput::normalize_hs_output_options(Parameter& param)
 
 void ReadInput::normalize_out_eband_alias(Parameter& param)
 {
+    this->require_consistent_alias("out_eband", "out_eband_terms", param.inp.out_eband, param.inp.out_eband_terms_compat);
     const auto item_is_read = [this](const std::string& label) {
         const std::vector<std::pair<std::string, ModuleIO::Input_Item>>::iterator item = std::find_if(
             this->input_lists.begin(),
@@ -768,14 +830,14 @@ void ReadInput::normalize_out_eband_alias(Parameter& param)
 
     // out_eband_terms is the legacy spelling of out_eband. Accepting it keeps
     // existing INPUT files working instead of aborting on an unknown keyword;
-    // the canonical out_eband wins when both are present.
+    // both explicit spellings must agree.
     const bool out_eband_is_read = item_is_read("out_eband");
     const bool out_eband_terms_is_read = item_is_read("out_eband_terms");
     if (out_eband_is_read)
     {
         if (out_eband_terms_is_read)
         {
-            ModuleBase::WARNING("ReadInput", "both out_eband and out_eband_terms are set; out_eband takes precedence");
+            ModuleBase::WARNING("ReadInput", "both out_eband and out_eband_terms are set; use out_eband alone");
         }
     }
     else if (out_eband_terms_is_read)
@@ -786,6 +848,7 @@ void ReadInput::normalize_out_eband_alias(Parameter& param)
 
 void ReadInput::normalize_td_output_frequency(Parameter& param)
 {
+    this->require_consistent_alias("out_freq_ion", "out_freq_td", param.inp.out_freq_ion, param.inp.out_freq_td_compat);
     const auto item_is_read = [this](const std::string& label) {
         const std::vector<std::pair<std::string, ModuleIO::Input_Item>>::iterator item = std::find_if(
             this->input_lists.begin(),
@@ -796,7 +859,7 @@ void ReadInput::normalize_td_output_frequency(Parameter& param)
 
     // out_freq_td is the legacy RT-TDDFT spelling of out_freq_ion. Both counted
     // completed electronic evolution steps, so the value can be forwarded
-    // unchanged. The canonical out_freq_ion wins when both are present.
+    // unchanged. Both explicit spellings must agree.
     if (!item_is_read("out_freq_td"))
     {
         return;
@@ -809,7 +872,7 @@ void ReadInput::normalize_td_output_frequency(Parameter& param)
     ModuleBase::WARNING("ReadInput", "out_freq_td is deprecated; use out_freq_ion instead");
     if (item_is_read("out_freq_ion"))
     {
-        ModuleBase::WARNING("ReadInput", "both out_freq_ion and out_freq_td are set; out_freq_ion takes precedence");
+        ModuleBase::WARNING("ReadInput", "both out_freq_ion and out_freq_td are set; use out_freq_ion alone");
         return;
     }
     if (param.input.out_freq_td_compat > 0)

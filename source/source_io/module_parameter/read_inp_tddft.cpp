@@ -7,6 +7,7 @@
 #include <cctype>
 #include <array>
 #include <cmath>
+#include <iomanip>
 #include <limits>
 
 namespace ModuleIO
@@ -388,13 +389,15 @@ Only effective for `lin_solver=gmres`; ignored otherwise.)";
     {
         Input_Item item("td_dt");
         item.domain.set_rule("value>0");
+        item.domain.set_active_when("esolver_type==tddft");
         item.annotation = "time step for evolving wavefunction";
         item.category = "Real-Time TDDFT (Common)";
         item.type = "Real";
-        item.description = R"(The time step used for electronic propagation. If `td_dt` is not specified, it is set to `md_dt / estep_per_md`. If `td_dt` is specified explicitly, `md_dt` is reset to `td_dt * estep_per_md`.)";
+        item.description = R"(The time step used for electronic propagation. If `td_dt` is omitted, it is set to `md_dt / estep_per_md`. If only `td_dt` is specified, `md_dt` is derived as `td_dt * estep_per_md`. When both time steps are explicit, they must satisfy this relation; conflicting values are rejected.)";
         item.default_value = "md_dt / estep_per_md";
         item.unit = "fs";
         item.reset_value = [](const Input_Item& item, Parameter& para) {
+            if (item.is_explicit()) { return; }
             if (para.input.td_dt == -1.0)
             {
                 GlobalV::ofs_running << "td_dt don't exist, set td_dt with md_dt" << std::endl;
@@ -402,6 +405,10 @@ Only effective for `lin_solver=gmres`; ignored otherwise.)";
             }
         };
         read_sync_double(input.td_dt);
+        item.get_final_value = [](Input_Item& item, const Parameter& para) {
+            item.final_value << std::setprecision(std::numeric_limits<double>::max_digits10)
+                             << para.inp.td_dt;
+        };
         this->add_item(item);
     }
     {
@@ -964,6 +971,10 @@ In the velocity and hybrid gauges, ABACUS obtains the vector potential actually 
         item.unit = "";
         item.set_availability("td_ttype contains 4");
         item.reset_value = [](const Input_Item& item, Parameter& para) {
+            if (item.is_explicit() && item.str_values.empty())
+            {
+                throw std::invalid_argument("td_supsine_tstart requires a step list or default.\n");
+            }
             std::vector<std::string> tokens = item.is_read() ? item.str_values : std::vector<std::string>(1, "default");
             for (std::string& token: tokens)
             {
@@ -990,6 +1001,10 @@ In the velocity and hybrid gauges, ABACUS obtains the vector potential actually 
         item.unit = "";
         item.set_availability("td_ttype contains 4");
         item.reset_value = [](const Input_Item& item, Parameter& para) {
+            if (item.is_explicit() && item.str_values.empty())
+            {
+                throw std::invalid_argument("td_supsine_tend requires a step list or default.\n");
+            }
             std::vector<std::string> tokens = item.is_read() ? item.str_values : std::vector<std::string>(1, "default");
             for (std::string& token: tokens)
             {
@@ -1128,6 +1143,10 @@ void ReadInput::item_lr_tddft()
             for (int i = 0; i < count; i++) { ifxc.push_back(item.str_values[i]); }
             };
         item.reset_value = [](const Input_Item& item, Parameter& para) {
+            if (item.is_explicit() && para.input.lr_init_xc_kernel.empty())
+            {
+                throw std::invalid_argument("lr_init_xc_kernel requires at least one value.\n");
+            }
             if (para.input.lr_init_xc_kernel.empty()) { para.input.lr_init_xc_kernel.push_back("default"); }
             };
         item.check_value = [](const Input_Item& item, const Parameter& para) {
@@ -1396,11 +1415,16 @@ At `nspin = 2` this selects only the relaxation target; single-point runs still 
         item.annotation = "the range of wavelength(nm) to output the absorption spectrum ";
         item.category = "Linear Response TDDFT";
         item.type = "Real Real";
-        item.description = "The range of the wavelength for the absorption spectrum calculation.";
+        item.description = "The range of the wavelength for the absorption spectrum calculation. Exactly two values are required; explicit ranges are not truncated or padded.";
         item.default_value = "0.0 0.0";
         item.unit = "nm";
         item.read_value = [](const Input_Item& item, Parameter& para) {
             size_t count = item.get_size();
+            if (count != 2)
+            {
+                throw std::invalid_argument("abs_wavelen_range requires exactly two values.\n");
+            }
+            para.input.abs_wavelen_range.clear();
             for (int i = 0; i < count; i++)
             {
                 para.input.abs_wavelen_range.push_back(std::stod(item.str_values[i]));

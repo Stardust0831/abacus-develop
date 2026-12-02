@@ -12,6 +12,7 @@ void ReadInput::item_output()
     // Please preserve this ordering when adding new parameters.
     {
         Input_Item item("out_freq_ion");
+        item.domain.set_rule("value>=0");
         item.annotation = "print information every few ionic steps";
         item.category = "Output information";
         item.type = "Integer";
@@ -23,6 +24,7 @@ void ReadInput::item_output()
         item.default_value = "0";
         item.unit = "";
         item.reset_value = [](const Input_Item& item, Parameter& para) {
+            if (item.is_explicit()) { return; }
             if (para.input.out_freq_ion <= 0)
             {
                 para.input.out_freq_ion = 0; // 0 means no output of info
@@ -36,7 +38,7 @@ void ReadInput::item_output()
         item.annotation = "deprecated alias for out_freq_ion in RT-TDDFT";
         item.category = "Real-Time TDDFT (Common)";
         item.type = "Integer";
-        item.description = "Deprecated alias for out_freq_ion in RT-TDDFT calculations. It counted completed electronic evolution steps and is now mapped to out_freq_ion when out_freq_ion is not set explicitly. If both parameters are present, out_freq_ion takes precedence."
+        item.description = "Deprecated alias for out_freq_ion in RT-TDDFT calculations. It counted completed electronic evolution steps and is now mapped to out_freq_ion when out_freq_ion is not set explicitly. If both parameters are present, their explicit values must agree."
                           "\n\n[NOTE] This parameter is ignored outside RT-TDDFT mode (`esolver_type = tddft`).";
         item.default_value = "0";
         item.unit = "";
@@ -48,6 +50,7 @@ void ReadInput::item_output()
     }
     {
         Input_Item item("out_freq_elec");
+        item.domain.set_rule("value>0");
         item.annotation = "print information every few electronic steps";
         item.category = "Output information";
         item.type = "Integer";
@@ -56,6 +59,7 @@ void ReadInput::item_output()
         item.default_value = "scf_nmax";
         item.unit = "";
         item.reset_value = [](const Input_Item& item, Parameter& para) {
+            if (item.is_explicit()) { return; }
             if (para.input.out_freq_elec <= 0)
             {
                 para.input.out_freq_elec = para.input.scf_nmax;
@@ -106,12 +110,14 @@ In molecular dynamics simulations, the output frequency is controlled by out_fre
             catch (const std::out_of_range&) {/* do nothing */}
         };
         // reset value in some special case
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            para.input.out_chg[0] = (para.input.calculation == "get_wf" || para.input.calculation == "get_pchg")
-                                        ? 1
-                                        : para.input.out_chg[0];
+        item.reset_value = [this](const Input_Item& item, Parameter& para) {
+            if (para.input.calculation == "get_wf" || para.input.calculation == "get_pchg")
+            {
+                this->reset_or_require(item, "out_chg", para.input.out_chg[0], 1);
+            }
         };
         sync_intvec(input.out_chg, 2, 0);
+        item.description += "\n\nget_wf and get_pchg require format 1; conflicting explicit formats are rejected.";
         this->add_item(item);
     }
     {
@@ -160,13 +166,14 @@ In molecular dynamics calculations, the output frequency is controlled by out_fr
                     catch (const std::out_of_range&) {/* do nothing */}
             };
 
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
+        item.reset_value = [this](const Input_Item& item, Parameter& para) {
             if (para.input.calculation == "get_wf" || para.input.calculation == "get_pchg")
             {
-                para.input.out_pot[0] = 0;
+                this->reset_or_require(item, "out_pot", para.input.out_pot[0], 0);
             }
         };
         sync_intvec(input.out_pot, 2, 0);
+        item.description += "\n\nget_wf and get_pchg require output to be disabled; conflicting explicit requests are rejected.";
         this->add_item(item);
     }
     {
@@ -264,13 +271,14 @@ The optional second integer controls the output precision. If not provided, the 
             catch (const std::invalid_argument&) { /* do nothing */ }
             catch (const std::out_of_range&) {/* do nothing */}
             };
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
+        item.reset_value = [this](const Input_Item& item, Parameter& para) {
             if (para.input.calculation == "get_wf" || para.input.calculation == "get_pchg")
             {
-                para.input.out_dmk[0] = 0;
+                this->reset_or_require(item, "out_dmk", para.input.out_dmk[0], 0);
             }
         };
         sync_intvec(input.out_dmk, 2, 0);
+        item.description += "\n\nget_wf and get_pchg require output to be disabled; conflicting explicit requests are rejected.";
         this->add_item(item);
     }
     {
@@ -295,10 +303,10 @@ The optional second integer controls the output precision. If not provided, the 
             catch (const std::invalid_argument&) { /* do nothing */ }
             catch (const std::out_of_range&) {/* do nothing */}
         };
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
+        item.reset_value = [this](const Input_Item& item, Parameter& para) {
             if (para.input.calculation == "get_wf" || para.input.calculation == "get_pchg")
             {
-                para.input.out_dmr[0] = 0;
+                this->reset_or_require(item, "out_dmr", para.input.out_dmr[0], 0);
             }
         };
         item.check_value = [](const Input_Item& item, const Parameter& para) {
@@ -309,6 +317,7 @@ The optional second integer controls the output precision. If not provided, the 
         };
 
         sync_intvec(input.out_dmr, 2, 0);
+        item.description += "\n\nget_wf and get_pchg require output to be disabled; conflicting explicit requests are rejected.";
         this->add_item(item);
     }
     {
@@ -363,12 +372,13 @@ Also controled by out_freq_ion and out_app_flag.
         item.unit = "";
         item.set_availability("basis_type==lcao");
         read_sync_int(input.out_wfc_lcao);
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
+        item.reset_value = [this](const Input_Item& item, Parameter& para) {
             if (para.input.qo_switch)
             {
-                para.input.out_wfc_lcao = 1;
+                this->reset_or_require(item, "out_wfc_lcao", para.input.out_wfc_lcao, 1);
             }
         };
+        item.description += "\n\nQO analysis requires 1; conflicting explicit values are rejected.";
         this->add_item(item);
     }
     {
@@ -411,10 +421,10 @@ The optional second integer controls the number of decimal places of the DOS and
             }
         };
         sync_intvec(input.out_dos, 2, 6);
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
+        item.reset_value = [this](const Input_Item& item, Parameter& para) {
             if (para.input.out_dos[0] != 2 && (para.input.calculation == "get_wf" || para.input.calculation == "get_pchg"))
             {
-                para.input.out_dos[0] = 0;
+                this->reset_or_require(item, "out_dos", para.input.out_dos[0], 0);
             }
         };
         item.check_value = [](const Input_Item& item, const Parameter& para) {
@@ -432,6 +442,7 @@ The optional second integer controls the number of decimal places of the DOS and
                                          "Please use out_dos = 1 for DOS output.");
             }
         };
+        item.description += "\n\nget_wf and get_pchg accept 0 or 2; other explicit formats are rejected.";
         this->add_item(item);
     }
     {
@@ -487,13 +498,14 @@ The LDOS is evaluated once after all ionic steps finish; the cube header records
             para.input.out_band[0] = assume_as_boolean(item.str_values[0]);
             para.input.out_band[1] = (count == 2) ? std::stoi(item.str_values[1]) : 8;
         };
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
+        item.reset_value = [this](const Input_Item& item, Parameter& para) {
             if (para.input.calculation == "get_wf" || para.input.calculation == "get_pchg")
             {
-                para.input.out_band[0] = 0;
+                this->reset_or_require(item, "out_band", para.input.out_band[0], 0);
             }
         };
         sync_intvec(input.out_band, 2, 0);
+        item.description += "\n\nget_wf and get_pchg require output to be disabled; conflicting explicit requests are rejected.";
         this->add_item(item);
     }
     {
@@ -505,10 +517,10 @@ The LDOS is evaluated once after all ionic steps finish; the cube header records
         item.default_value = "False";
         item.unit = "";
         read_sync_bool(input.out_proj_band);
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
+        item.reset_value = [this](const Input_Item& item, Parameter& para) {
             if (para.input.calculation == "get_wf" || para.input.calculation == "get_pchg")
             {
-                para.input.out_proj_band = false;
+                this->reset_or_require(item, "out_proj_band", para.input.out_proj_band, false);
             }
         };
         item.check_value = [](const Input_Item& item, const Parameter& para) {
@@ -517,6 +529,7 @@ The LDOS is evaluated once after all ionic steps finish; the cube header records
                 ModuleBase::WARNING_QUIT("ReadInput", "out_proj_band is only for lcao");
             }
         };
+        item.description += "\n\nget_wf and get_pchg require false; an explicit true is rejected.";
         this->add_item(item);
     }
     {
@@ -589,6 +602,7 @@ The LDOS is evaluated once after all ionic steps finish; the cube header records
     }
     {
         Input_Item item("out_level");
+        item.domain.set_choices({"ie", "i", "m"});
         item.annotation = "ie(for electrons); i(for ions);";
         item.category = "Output information";
         item.type = "String";
@@ -603,7 +617,7 @@ The LDOS is evaluated once after all ionic steps finish; the cube header records
             para.sys.out_md_control = true;
         };
         item.reset_value = [](const Input_Item& item, Parameter& para) {
-            if (!para.sys.out_md_control && para.input.calculation == "md")
+            if (!item.is_explicit() && !para.sys.out_md_control && para.input.calculation == "md")
             {
                 para.input.out_level = "m"; // zhengdy add 2019-04-07
             }
@@ -672,6 +686,7 @@ When out_app_flag is 2, g followed by the one-based ionic-step index is inserted
             }
         };
         sync_intvec(input.out_hsk, 2, 0);
+        item.description += "\n\nQO analysis requires format 1; conflicting explicit out_hsk or out_mat_hs values are rejected.";
         this->add_item(item);
     }
     {
@@ -679,7 +694,7 @@ When out_app_flag is 2, g followed by the one-based ionic-step index is inserted
         item.annotation = "legacy alias for text H(k) and S(k) output in reciprocal space";
         item.category = "Output information";
         item.type = R"(Boolean \[Integer\](optional))";
-        item.description = "Legacy alias for out_hsk 1, which outputs Hamiltonian and overlap matrices in reciprocal space for each k-point. The optional second integer controls text precision. If both out_hsk and out_mat_hs are present, out_hsk takes precedence.";
+        item.description = "Legacy alias for out_hsk 1, which outputs Hamiltonian and overlap matrices in reciprocal space for each k-point. The optional second integer controls text precision. If both out_hsk and out_mat_hs are present, their explicit values must agree.";
         item.default_value = "False 8";
         item.unit = "Ry";
         item.set_availability("basis_type==lcao");
@@ -757,7 +772,7 @@ For binary output, each file uses the same basename as text output with a .dat s
         item.annotation = "legacy alias for text H(R) and S(R) output in real space";
         item.category = "Output information";
         item.type = R"(Boolean \[Integer\](optional))";
-        item.description = "Legacy alias for out_hsr 1, which outputs Hamiltonian and overlap matrices in real space indexed by the Bravais lattice vector R. The optional second integer controls text precision. If both out_hsr and out_mat_hs2 are present, out_hsr takes precedence.";
+        item.description = "Legacy alias for out_hsr 1, which outputs Hamiltonian and overlap matrices in real space indexed by the Bravais lattice vector R. The optional second integer controls text precision. If both out_hsr and out_mat_hs2 are present, their explicit values must agree.";
         item.default_value = "False 8";
         item.unit = "Ry";
         item.set_availability("basis_type==lcao");
@@ -1081,7 +1096,7 @@ For binary output, each file uses the same basename as text output with a .dat s
         item.annotation = "legacy alias for out_mat_tk";
         item.category = "Output information";
         item.type = "Integer";
-        item.description = "Legacy alias for out_mat_tk, which outputs the kinetic energy matrix T(k) for each k-point in the NAO basis. The optional second integer controls text precision. If both out_mat_tk and out_mat_h_t are present, out_mat_tk takes precedence.";
+        item.description = "Legacy alias for out_mat_tk, which outputs the kinetic energy matrix T(k) for each k-point in the NAO basis. The optional second integer controls text precision. If both out_mat_tk and out_mat_h_t are present, their explicit values must agree.";
         item.default_value = "0 8";
         item.unit = "Ry";
         item.read_value = [](const Input_Item& item, Parameter& para) {
@@ -1132,7 +1147,7 @@ For binary output, each file uses the same basename as text output with a .dat s
         item.annotation = "legacy alias for out_mat_vnlk";
         item.category = "Output information";
         item.type = "Integer";
-        item.description = "Legacy alias for out_mat_vnlk, which outputs the nonlocal pseudopotential matrix Vnl(k) for each k-point in the NAO basis. The optional second integer controls text precision. If both out_mat_vnlk and out_mat_h_vnl are present, out_mat_vnlk takes precedence.";
+        item.description = "Legacy alias for out_mat_vnlk, which outputs the nonlocal pseudopotential matrix Vnl(k) for each k-point in the NAO basis. The optional second integer controls text precision. If both out_mat_vnlk and out_mat_h_vnl are present, their explicit values must agree.";
         item.default_value = "0 8";
         item.unit = "Ry";
         item.read_value = [](const Input_Item& item, Parameter& para) {
@@ -1183,7 +1198,7 @@ For binary output, each file uses the same basename as text output with a .dat s
         item.annotation = "legacy alias for out_mat_vlk";
         item.category = "Output information";
         item.type = "Integer";
-        item.description = "Legacy alias for out_mat_vlk, which outputs the local pseudopotential matrix Vl(k) for each k-point in the NAO basis. The optional second integer controls text precision. If both out_mat_vlk and out_mat_h_vl are present, out_mat_vlk takes precedence.";
+        item.description = "Legacy alias for out_mat_vlk, which outputs the local pseudopotential matrix Vl(k) for each k-point in the NAO basis. The optional second integer controls text precision. If both out_mat_vlk and out_mat_h_vl are present, their explicit values must agree.";
         item.default_value = "0 8";
         item.unit = "Ry";
         item.read_value = [](const Input_Item& item, Parameter& para) {
@@ -1234,7 +1249,7 @@ For binary output, each file uses the same basename as text output with a .dat s
         item.annotation = "legacy alias for out_mat_vhk";
         item.category = "Output information";
         item.type = "Integer";
-        item.description = "Legacy alias for out_mat_vhk, which outputs the Hartree matrix Vh(k) for each k-point in the NAO basis. The optional second integer controls text precision. If both out_mat_vhk and out_mat_h_vh are present, out_mat_vhk takes precedence.";
+        item.description = "Legacy alias for out_mat_vhk, which outputs the Hartree matrix Vh(k) for each k-point in the NAO basis. The optional second integer controls text precision. If both out_mat_vhk and out_mat_h_vh are present, their explicit values must agree.";
         item.default_value = "0 8";
         item.unit = "Ry";
         item.read_value = [](const Input_Item& item, Parameter& para) {
@@ -1285,7 +1300,7 @@ For binary output, each file uses the same basename as text output with a .dat s
         item.annotation = "legacy alias for out_mat_vxck";
         item.category = "Output information";
         item.type = "Integer";
-        item.description = "Legacy alias for out_mat_vxck, which outputs the exchange-correlation matrix Vxc(k) for each k-point in the NAO basis. The optional second integer controls text precision. If both out_mat_vxck and out_mat_h_vxc are present, out_mat_vxck takes precedence.";
+        item.description = "Legacy alias for out_mat_vxck, which outputs the exchange-correlation matrix Vxc(k) for each k-point in the NAO basis. The optional second integer controls text precision. If both out_mat_vxck and out_mat_h_vxc are present, their explicit values must agree.";
         item.default_value = "0 8";
         item.unit = "Ry";
         item.read_value = [](const Input_Item& item, Parameter& para) {
@@ -1336,7 +1351,7 @@ For binary output, each file uses the same basename as text output with a .dat s
         item.annotation = "legacy alias for out_mat_exxk";
         item.category = "Output information";
         item.type = "Integer";
-        item.description = "Legacy alias for out_mat_exxk, which outputs the exact-exchange matrix Vexx(k) for each k-point in the NAO basis. The optional second integer controls text precision. If both out_mat_exxk and out_mat_h_exx are present, out_mat_exxk takes precedence.";
+        item.description = "Legacy alias for out_mat_exxk, which outputs the exact-exchange matrix Vexx(k) for each k-point in the NAO basis. The optional second integer controls text precision. If both out_mat_exxk and out_mat_h_exx are present, their explicit values must agree.";
         item.default_value = "0 8";
         item.unit = "Ry";
         item.read_value = [](const Input_Item& item, Parameter& para) {
@@ -1553,7 +1568,7 @@ The circle order of the charge density on real space grids is: x is the outer lo
         item.annotation = "legacy alias for out_eband";
         item.category = "Output information";
         item.type = "Boolean";
-        item.description = "Legacy alias for out_eband, which outputs the band-decomposed energy of each Hamiltonian term. If both out_eband and out_eband_terms are present, out_eband takes precedence.";
+        item.description = "Legacy alias for out_eband, which outputs the band-decomposed energy of each Hamiltonian term. If both out_eband and out_eband_terms are present, their explicit values must agree.";
         item.default_value = "False";
         item.unit = "";
         item.set_availability("basis_type==lcao");
@@ -1590,7 +1605,7 @@ The circle order of the charge density on real space grids is: x is the outer lo
         item.annotation = "legacy alias for H(R) and S(R) NPZ output";
         item.category = "Output information";
         item.type = "Boolean";
-        item.description = "Legacy alias for out_hsr 3, writing hrs1_nao.npz, hrs2_nao.npz when needed, and sr_nao.npz. If both out_hsr and out_hsr_npz are present, out_hsr takes precedence. Gamma-only calculations write the folded R = (0, 0, 0) representation.";
+        item.description = "Legacy alias for out_hsr 3, writing hrs1_nao.npz, hrs2_nao.npz when needed, and sr_nao.npz. If both out_hsr and out_hsr_npz are present, their explicit values must agree. Gamma-only calculations write the folded R = (0, 0, 0) representation.";
         item.default_value = "False";
         item.unit = "Ry";
         item.set_availability("basis_type==lcao");

@@ -95,8 +95,9 @@ class Input_Item
     std::function<void(const Input_Item&, Parameter&)> read_value = [](const Input_Item& item, Parameter& param) {};
     /// check value function
     std::function<void(const Input_Item&, const Parameter&)> check_value = nullptr;
-    /// reset this value when some conditions are met
-    /// e.g. should only reset the value of this item
+    /// Resolve contextual defaults. Check is_explicit() for every affected
+    /// keyword: preserve valid requests and reject conflicts. Public auto/default
+    /// choices and equivalent representations may still be resolved.
     std::function<void(const Input_Item&, Parameter&)> reset_value = nullptr;
     /// get final_value function for output INPUT file
     std::function<void(Input_Item&, const Parameter&)> get_final_value = nullptr;

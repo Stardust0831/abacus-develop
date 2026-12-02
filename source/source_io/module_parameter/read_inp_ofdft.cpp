@@ -45,71 +45,104 @@ void ReadInput::item_ofdft()
                 ModuleBase::WARNING_QUIT("ReadInput", "of_kinetic must be tf, vw, tf+, wt, ext-wt, xwm, lkt, ml, mpn, or cpn5");
             }
         };
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
+        item.reset_value = [this](const Input_Item& item, Parameter& para) {
             // Set the default parameters for MPN or CPN5 KEDF
             if (para.input.of_kinetic == "mpn")
             {
                 para.input.of_kinetic = "ml";
 
-                para.input.of_ml_feg = 3;
-                para.input.of_ml_nkernel = 1;
-                para.input.of_ml_kernel = {1};
-                para.input.of_ml_kernel_scaling = {1.0};
-                para.input.of_ml_yukawa_alpha = {1.0};
-                para.input.of_ml_gamma = false;
-                para.input.of_ml_p = false;
-                para.input.of_ml_q = false;
-                para.input.of_ml_tanhp = true;
-                para.input.of_ml_tanhq = false;
-                para.input.of_ml_chi_p = 0.2;
-                para.input.of_ml_chi_q = 0.1;
-                para.input.of_ml_gammanl = {0};
-                para.input.of_ml_pnl = {0};
-                para.input.of_ml_qnl = {0};
-                para.input.of_ml_xi = {0};
-                para.input.of_ml_tanhxi = {1};
-                para.input.of_ml_tanhxi_nl = {1};
-                para.input.of_ml_tanh_pnl = {0};
-                para.input.of_ml_tanh_qnl = {0};
-                para.input.of_ml_tanhp_nl = {1};
-                para.input.of_ml_tanhq_nl = {0};
-                para.input.of_ml_chi_xi = {1.0};
-                para.input.of_ml_chi_pnl = {0.2};
-                para.input.of_ml_chi_qnl = {0.1};
+                this->reset_or_require(item, "of_ml_feg", para.input.of_ml_feg, 3);
+                this->reset_or_require(item, "of_ml_nkernel", para.input.of_ml_nkernel, 1);
+                const std::vector<int> required_of_ml_kernel = {1};
+                this->reset_or_require(item, "of_ml_kernel", para.input.of_ml_kernel, required_of_ml_kernel);
+                const std::vector<double> required_of_ml_kernel_scaling = {1.0};
+                this->reset_or_require(item, "of_ml_kernel_scaling", para.input.of_ml_kernel_scaling, required_of_ml_kernel_scaling);
+                const std::vector<double> required_of_ml_yukawa_alpha = {1.0};
+                this->reset_or_require(item, "of_ml_yukawa_alpha", para.input.of_ml_yukawa_alpha, required_of_ml_yukawa_alpha);
+                this->reset_or_require(item, "of_ml_gamma", para.input.of_ml_gamma, false);
+                this->reset_or_require(item, "of_ml_p", para.input.of_ml_p, false);
+                this->reset_or_require(item, "of_ml_q", para.input.of_ml_q, false);
+                this->reset_or_require(item, "of_ml_tanhp", para.input.of_ml_tanhp, true);
+                this->reset_or_require(item, "of_ml_tanhq", para.input.of_ml_tanhq, false);
+                this->reset_or_require(item, "of_ml_chi_p", para.input.of_ml_chi_p, 0.2);
+                this->reset_or_require(item, "of_ml_chi_q", para.input.of_ml_chi_q, 0.1);
+                const std::vector<int> required_of_ml_gammanl = {0};
+                this->reset_or_require(item, "of_ml_gammanl", para.input.of_ml_gammanl, required_of_ml_gammanl);
+                const std::vector<int> required_of_ml_pnl = {0};
+                this->reset_or_require(item, "of_ml_pnl", para.input.of_ml_pnl, required_of_ml_pnl);
+                const std::vector<int> required_of_ml_qnl = {0};
+                this->reset_or_require(item, "of_ml_qnl", para.input.of_ml_qnl, required_of_ml_qnl);
+                const std::vector<int> required_of_ml_xi = {0};
+                this->reset_or_require(item, "of_ml_xi", para.input.of_ml_xi, required_of_ml_xi);
+                const std::vector<int> required_of_ml_tanhxi = {1};
+                this->reset_or_require(item, "of_ml_tanhxi", para.input.of_ml_tanhxi, required_of_ml_tanhxi);
+                const std::vector<int> required_of_ml_tanhxi_nl = {1};
+                this->reset_or_require(item, "of_ml_tanhxi_nl", para.input.of_ml_tanhxi_nl, required_of_ml_tanhxi_nl);
+                const std::vector<int> required_of_ml_tanh_pnl = {0};
+                this->reset_or_require(item, "of_ml_tanh_pnl", para.input.of_ml_tanh_pnl, required_of_ml_tanh_pnl);
+                const std::vector<int> required_of_ml_tanh_qnl = {0};
+                this->reset_or_require(item, "of_ml_tanh_qnl", para.input.of_ml_tanh_qnl, required_of_ml_tanh_qnl);
+                const std::vector<int> required_of_ml_tanhp_nl = {1};
+                this->reset_or_require(item, "of_ml_tanhp_nl", para.input.of_ml_tanhp_nl, required_of_ml_tanhp_nl);
+                const std::vector<int> required_of_ml_tanhq_nl = {0};
+                this->reset_or_require(item, "of_ml_tanhq_nl", para.input.of_ml_tanhq_nl, required_of_ml_tanhq_nl);
+                const std::vector<double> required_of_ml_chi_xi = {1.0};
+                this->reset_or_require(item, "of_ml_chi_xi", para.input.of_ml_chi_xi, required_of_ml_chi_xi);
+                const std::vector<double> required_of_ml_chi_pnl = {0.2};
+                this->reset_or_require(item, "of_ml_chi_pnl", para.input.of_ml_chi_pnl, required_of_ml_chi_pnl);
+                const std::vector<double> required_of_ml_chi_qnl = {0.1};
+                this->reset_or_require(item, "of_ml_chi_qnl", para.input.of_ml_chi_qnl, required_of_ml_chi_qnl);
             }
 
             if (para.input.of_kinetic == "cpn5")
             {
                 para.input.of_kinetic = "ml";
 
-                para.input.of_ml_feg = 3;
-                para.input.of_ml_nkernel = 5;
-                para.input.of_ml_kernel = {1, 1, 1, 1, 1};
-                para.input.of_ml_kernel_scaling = {2.0, 1.5, 1.0, 0.75, 0.5};
-                para.input.of_ml_yukawa_alpha = {1.0, 1.0, 1.0, 1.0, 1.0};
-                para.input.of_ml_gamma = false;
-                para.input.of_ml_p = false;
-                para.input.of_ml_q = false;
-                para.input.of_ml_tanhp = true;
-                para.input.of_ml_tanhq = false;
-                para.input.of_ml_chi_p = 0.2;
-                para.input.of_ml_chi_q = 0.1;
-                para.input.of_ml_gammanl = {0, 0, 0, 0, 0};
-                para.input.of_ml_pnl = {0, 0, 0, 0, 0};
-                para.input.of_ml_qnl = {0, 0, 0, 0, 0};
-                para.input.of_ml_xi = {0, 0, 0, 0, 0};
-                para.input.of_ml_tanhxi = {1, 1, 1, 1, 1};
-                para.input.of_ml_tanhxi_nl = {1, 1, 1, 1, 1};
-                para.input.of_ml_tanh_pnl = {0, 0, 0, 0, 0};
-                para.input.of_ml_tanh_qnl = {0, 0, 0, 0, 0};
-                para.input.of_ml_tanhp_nl = {1, 1, 1, 1, 1};
-                para.input.of_ml_tanhq_nl = {0, 0, 0, 0, 0};
-                para.input.of_ml_chi_xi = {0.6, 0.8, 1.0, 1.5, 3.0};
-                para.input.of_ml_chi_pnl = {0.2, 0.2, 0.2, 0.2, 0.2};
-                para.input.of_ml_chi_qnl = {0.1, 0.1, 0.1, 0.1, 0.1};
+                this->reset_or_require(item, "of_ml_feg", para.input.of_ml_feg, 3);
+                this->reset_or_require(item, "of_ml_nkernel", para.input.of_ml_nkernel, 5);
+                const std::vector<int> required_of_ml_kernel = {1, 1, 1, 1, 1};
+                this->reset_or_require(item, "of_ml_kernel", para.input.of_ml_kernel, required_of_ml_kernel);
+                const std::vector<double> required_of_ml_kernel_scaling = {2.0, 1.5, 1.0, 0.75, 0.5};
+                this->reset_or_require(item, "of_ml_kernel_scaling", para.input.of_ml_kernel_scaling, required_of_ml_kernel_scaling);
+                const std::vector<double> required_of_ml_yukawa_alpha = {1.0, 1.0, 1.0, 1.0, 1.0};
+                this->reset_or_require(item, "of_ml_yukawa_alpha", para.input.of_ml_yukawa_alpha, required_of_ml_yukawa_alpha);
+                this->reset_or_require(item, "of_ml_gamma", para.input.of_ml_gamma, false);
+                this->reset_or_require(item, "of_ml_p", para.input.of_ml_p, false);
+                this->reset_or_require(item, "of_ml_q", para.input.of_ml_q, false);
+                this->reset_or_require(item, "of_ml_tanhp", para.input.of_ml_tanhp, true);
+                this->reset_or_require(item, "of_ml_tanhq", para.input.of_ml_tanhq, false);
+                this->reset_or_require(item, "of_ml_chi_p", para.input.of_ml_chi_p, 0.2);
+                this->reset_or_require(item, "of_ml_chi_q", para.input.of_ml_chi_q, 0.1);
+                const std::vector<int> required_of_ml_gammanl = {0, 0, 0, 0, 0};
+                this->reset_or_require(item, "of_ml_gammanl", para.input.of_ml_gammanl, required_of_ml_gammanl);
+                const std::vector<int> required_of_ml_pnl = {0, 0, 0, 0, 0};
+                this->reset_or_require(item, "of_ml_pnl", para.input.of_ml_pnl, required_of_ml_pnl);
+                const std::vector<int> required_of_ml_qnl = {0, 0, 0, 0, 0};
+                this->reset_or_require(item, "of_ml_qnl", para.input.of_ml_qnl, required_of_ml_qnl);
+                const std::vector<int> required_of_ml_xi = {0, 0, 0, 0, 0};
+                this->reset_or_require(item, "of_ml_xi", para.input.of_ml_xi, required_of_ml_xi);
+                const std::vector<int> required_of_ml_tanhxi = {1, 1, 1, 1, 1};
+                this->reset_or_require(item, "of_ml_tanhxi", para.input.of_ml_tanhxi, required_of_ml_tanhxi);
+                const std::vector<int> required_of_ml_tanhxi_nl = {1, 1, 1, 1, 1};
+                this->reset_or_require(item, "of_ml_tanhxi_nl", para.input.of_ml_tanhxi_nl, required_of_ml_tanhxi_nl);
+                const std::vector<int> required_of_ml_tanh_pnl = {0, 0, 0, 0, 0};
+                this->reset_or_require(item, "of_ml_tanh_pnl", para.input.of_ml_tanh_pnl, required_of_ml_tanh_pnl);
+                const std::vector<int> required_of_ml_tanh_qnl = {0, 0, 0, 0, 0};
+                this->reset_or_require(item, "of_ml_tanh_qnl", para.input.of_ml_tanh_qnl, required_of_ml_tanh_qnl);
+                const std::vector<int> required_of_ml_tanhp_nl = {1, 1, 1, 1, 1};
+                this->reset_or_require(item, "of_ml_tanhp_nl", para.input.of_ml_tanhp_nl, required_of_ml_tanhp_nl);
+                const std::vector<int> required_of_ml_tanhq_nl = {0, 0, 0, 0, 0};
+                this->reset_or_require(item, "of_ml_tanhq_nl", para.input.of_ml_tanhq_nl, required_of_ml_tanhq_nl);
+                const std::vector<double> required_of_ml_chi_xi = {0.6, 0.8, 1.0, 1.5, 3.0};
+                this->reset_or_require(item, "of_ml_chi_xi", para.input.of_ml_chi_xi, required_of_ml_chi_xi);
+                const std::vector<double> required_of_ml_chi_pnl = {0.2, 0.2, 0.2, 0.2, 0.2};
+                this->reset_or_require(item, "of_ml_chi_pnl", para.input.of_ml_chi_pnl, required_of_ml_chi_pnl);
+                const std::vector<double> required_of_ml_chi_qnl = {0.1, 0.1, 0.1, 0.1, 0.1};
+                this->reset_or_require(item, "of_ml_chi_qnl", para.input.of_ml_chi_qnl, required_of_ml_chi_qnl);
             }
         };
         read_sync_string(input.of_kinetic);
+        item.description += "\n\nMPN and CPN5 presets reject conflicting explicit of_ml_* settings. Explicit kernel arrays must contain of_ml_nkernel entries; they are not silently truncated or padded.";
         this->add_item(item);
     }
     {
@@ -255,12 +288,13 @@ void ReadInput::item_ofdft()
         item.unit = "";
         item.set_availability("esolver_type==ofdft and of_kinetic==wt");
         read_sync_bool(input.of_hold_rho0);
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
+        item.reset_value = [this](const Input_Item& item, Parameter& para) {
             if (para.input.of_wt_rho0 != 0)
             {
-                para.input.of_hold_rho0 = true; // sunliang add 2022-06-17
+                this->reset_or_require(item, "of_hold_rho0", para.input.of_hold_rho0, true); // sunliang add 2022-06-17
             }
         };
+        item.description += "\n\nA nonzero of_wt_rho0 requires true; an explicit false is rejected.";
         this->add_item(item);
     }
     {
@@ -313,12 +347,13 @@ void ReadInput::item_ofdft()
         item.unit = "";
         item.set_availability("esolver_type==ofdft and of_kinetic==wt");
         read_sync_bool(input.of_read_kernel);
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
+        item.reset_value = [this](const Input_Item& item, Parameter& para) {
             if (para.input.of_kinetic != "wt")
             {
-                para.input.of_read_kernel = false; // sunliang add 2022-09-12
+                this->reset_or_require(item, "of_read_kernel", para.input.of_read_kernel, false); // sunliang add 2022-09-12
             }
         };
+        item.description += "\n\nOnly wt accepts true. Incompatible explicit requests are rejected.";
         this->add_item(item);
     }
     {
@@ -365,12 +400,13 @@ Note: Even dimensions may cause slight errors in FFT. It should be ignorable in 
         item.unit = "";
         item.set_availability("esolver_type==ofdft and of_full_pw==true");
         read_sync_int(input.of_full_pw_dim);
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
+        item.reset_value = [this](const Input_Item& item, Parameter& para) {
             if (!para.input.of_full_pw)
             {
-                para.input.of_full_pw_dim = 0; // sunliang add 2022-08-31
+                this->reset_or_require(item, "of_full_pw_dim", para.input.of_full_pw_dim, 0); // sunliang add 2022-08-31
             }
         };
+        item.description += "\n\nWhen of_full_pw is false, this must be 0. A conflicting explicit value is rejected.";
         this->add_item(item);
     }
     {
@@ -432,27 +468,27 @@ Note: Even dimensions may cause slight errors in FFT. It should be ignorable in 
         item.default_value = "1";
         item.unit = "";
         item.set_availability("esolver_type==ofdft");
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
+        item.reset_value = [this](const Input_Item& item, Parameter& para) {
             if (para.input.of_ml_nkernel > 0)
             {
-                reset_vector(para.input.of_ml_gammanl, para.input.of_ml_nkernel, 0);
-                reset_vector(para.input.of_ml_pnl, para.input.of_ml_nkernel, 0);
-                reset_vector(para.input.of_ml_qnl, para.input.of_ml_nkernel, 0);
-                reset_vector(para.input.of_ml_xi, para.input.of_ml_nkernel, 0);
-                reset_vector(para.input.of_ml_tanhxi, para.input.of_ml_nkernel, 0);
-                reset_vector(para.input.of_ml_tanhxi_nl, para.input.of_ml_nkernel, 0);
-                reset_vector(para.input.of_ml_tanh_pnl, para.input.of_ml_nkernel, 0);
-                reset_vector(para.input.of_ml_tanh_qnl, para.input.of_ml_nkernel, 0);
-                reset_vector(para.input.of_ml_tanhp_nl, para.input.of_ml_nkernel, 0);
-                reset_vector(para.input.of_ml_tanhq_nl, para.input.of_ml_nkernel, 0);
-                reset_vector(para.input.of_ml_chi_xi, para.input.of_ml_nkernel, 1.0);
-                reset_vector(para.input.of_ml_chi_pnl, para.input.of_ml_nkernel, 1.0);
-                reset_vector(para.input.of_ml_chi_qnl, para.input.of_ml_nkernel, 1.0);
-                reset_vector(para.input.of_ml_kernel, para.input.of_ml_nkernel, 1);
-                reset_vector(para.input.of_ml_kernel_scaling, para.input.of_ml_nkernel, 1.0);
-                reset_vector(para.input.of_ml_yukawa_alpha, para.input.of_ml_nkernel, 1.0);
+                this->resize_default_vector(item, "of_ml_gammanl", para.input.of_ml_gammanl, para.input.of_ml_nkernel, 0);
+                this->resize_default_vector(item, "of_ml_pnl", para.input.of_ml_pnl, para.input.of_ml_nkernel, 0);
+                this->resize_default_vector(item, "of_ml_qnl", para.input.of_ml_qnl, para.input.of_ml_nkernel, 0);
+                this->resize_default_vector(item, "of_ml_xi", para.input.of_ml_xi, para.input.of_ml_nkernel, 0);
+                this->resize_default_vector(item, "of_ml_tanhxi", para.input.of_ml_tanhxi, para.input.of_ml_nkernel, 0);
+                this->resize_default_vector(item, "of_ml_tanhxi_nl", para.input.of_ml_tanhxi_nl, para.input.of_ml_nkernel, 0);
+                this->resize_default_vector(item, "of_ml_tanh_pnl", para.input.of_ml_tanh_pnl, para.input.of_ml_nkernel, 0);
+                this->resize_default_vector(item, "of_ml_tanh_qnl", para.input.of_ml_tanh_qnl, para.input.of_ml_nkernel, 0);
+                this->resize_default_vector(item, "of_ml_tanhp_nl", para.input.of_ml_tanhp_nl, para.input.of_ml_nkernel, 0);
+                this->resize_default_vector(item, "of_ml_tanhq_nl", para.input.of_ml_tanhq_nl, para.input.of_ml_nkernel, 0);
+                this->resize_default_vector(item, "of_ml_chi_xi", para.input.of_ml_chi_xi, para.input.of_ml_nkernel, 1.0);
+                this->resize_default_vector(item, "of_ml_chi_pnl", para.input.of_ml_chi_pnl, para.input.of_ml_nkernel, 1.0);
+                this->resize_default_vector(item, "of_ml_chi_qnl", para.input.of_ml_chi_qnl, para.input.of_ml_nkernel, 1.0);
+                this->resize_default_vector(item, "of_ml_kernel", para.input.of_ml_kernel, para.input.of_ml_nkernel, 1);
+                this->resize_default_vector(item, "of_ml_kernel_scaling", para.input.of_ml_kernel_scaling, para.input.of_ml_nkernel, 1.0);
+                this->resize_default_vector(item, "of_ml_yukawa_alpha", para.input.of_ml_yukawa_alpha, para.input.of_ml_nkernel, 1.0);
                 std::string none = "none";
-                reset_vector(para.input.of_ml_kernel_file, para.input.of_ml_nkernel, none);
+                this->resize_default_vector(item, "of_ml_kernel_file", para.input.of_ml_kernel_file, para.input.of_ml_nkernel, none);
             }
         };
         read_sync_int(input.of_ml_nkernel);
@@ -516,11 +552,7 @@ Note: Even dimensions may cause slight errors in FFT. It should be ignorable in 
         item.unit = "";
         item.set_availability("esolver_type==ofdft");
         item.read_value = [](const Input_Item& item, Parameter& para) {
-            size_t count = item.get_size();
-            for (int i = 0; i < count; i++)
-            { 
-                para.input.of_ml_kernel_file.push_back(item.str_values[i]);
-            }
+            para.input.of_ml_kernel_file = item.str_values;
         };
         sync_stringvec(input.of_ml_kernel_file, para.input.of_ml_kernel_file.size(), "");
         this->add_item(item);

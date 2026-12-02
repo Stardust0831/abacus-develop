@@ -141,6 +141,49 @@ TEST_F(InputDomainReaderTest, PreservesLegacyEmptyValues)
     EXPECT_TRUE(input.inp.out_pchg.empty());
 }
 
+TEST_F(InputDomainReaderTest, PreservesPerSpeciesRequestsWhenNtypeComesFromStru)
+{
+    const std::string structure = filename + ".STRU";
+    {
+        std::ofstream out(structure);
+        out << "ATOMIC_SPECIES\nSi 28.085 Si.upf\nO 16 O.upf\nLATTICE_CONSTANT\n1.0\n";
+        ASSERT_TRUE(out.good());
+    }
+    {
+        std::ofstream out(filename);
+        out << "INPUT_PARAMETERS\nstru_file " << structure
+            << "\nqo_basis pswfc\nqo_strategy all\nqo_screening_coeff 0.2\n";
+        ASSERT_TRUE(out.good());
+    }
+    ModuleIO::ReadInput reader(0);
+    Parameter input;
+    reader.read_parameters(input, filename);
+    EXPECT_FALSE(reader.is_explicit("ntype"));
+    EXPECT_TRUE(reader.is_explicit("qo_strategy"));
+    EXPECT_TRUE(reader.is_explicit("qo_screening_coeff"));
+    EXPECT_EQ(input.inp.ntype, 2);
+    const std::vector<std::string> expected_strategy = {"all", "all"};
+    const std::vector<double> expected_coeff = {0.2, 0.2};
+    EXPECT_EQ(input.inp.qo_strategy, expected_strategy);
+    EXPECT_EQ(input.inp.qo_screening_coeff, expected_coeff);
+    for (const std::string label : {"orbital_corr", "hubbard_u"})
+    {
+        SCOPED_TRACE(label);
+        {
+            std::ofstream out(filename);
+            out << "INPUT_PARAMETERS\nstru_file " << structure << "\n" << label << " 2\n";
+        }
+        ModuleIO::ReadInput invalid_reader(0);
+        Parameter invalid;
+        testing::internal::CaptureStdout();
+        EXPECT_EXIT(invalid_reader.read_parameters(invalid, filename), testing::ExitedWithCode(1), "");
+        const std::string diagnostic = testing::internal::GetCapturedStdout();
+        EXPECT_NE(diagnostic.find(label), std::string::npos);
+        EXPECT_NE(diagnostic.find("requires exactly 2 values"), std::string::npos);
+    }
+    EXPECT_EQ(std::remove(structure.c_str()), 0);
+}
+
 TEST_F(InputDomainReaderTest, RejectsMalformedRpaCutoffTokens)
 {
     for (const std::string cut_name : {"rpa_cut_coulomb", "rpa_cut_radius", "rpa_cut_width"})

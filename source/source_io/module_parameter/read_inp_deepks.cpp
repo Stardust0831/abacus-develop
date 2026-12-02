@@ -285,11 +285,11 @@ void ReadInput::item_deepks()
         item.default_value = "False";
         item.unit = "";
         read_sync_bool(input.deepks_out_unittest);
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
+        item.reset_value = [this](const Input_Item& item, Parameter& para) {
             if (para.input.deepks_out_unittest)
             {
-                para.input.deepks_out_labels = 1;
-                para.input.deepks_scf = true;
+                this->reset_or_require(item, "deepks_out_labels", para.input.deepks_out_labels, 1);
+                this->reset_or_require(item, "deepks_scf", para.input.deepks_scf, true);
             }
         };
         item.check_value = [](const Input_Item& item, const Parameter& para) {
@@ -302,6 +302,7 @@ void ReadInput::item_deepks()
                 }
             }
         };
+        item.description += "\n\nThis mode requires deepks_out_labels=1 and deepks_scf=true. Conflicting explicit values are rejected.";
         this->add_item(item);
     }
 }

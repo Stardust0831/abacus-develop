@@ -35,6 +35,10 @@ void ReadInput::item_bse()
             for (int i = 0; i < count; i++) { ist.push_back(item.str_values[i]); }
             };
         item.reset_value = [](const Input_Item& item, Parameter& para) {
+            if (item.is_explicit() && para.input.bse_spin_types.empty())
+            {
+                throw std::invalid_argument("bse_spin_types requires at least one value.\n");
+            }
             if (para.input.bse_spin_types.empty()) { para.input.bse_spin_types={"singlet","triplet"}; }
             };
         sync_stringvec(input.bse_spin_types, para.input.bse_spin_types.size(), "singlet");
@@ -49,10 +53,15 @@ void ReadInput::item_bse()
             = "Whether to save memory by adding V and W directly to the BSE matrix. When enabled, "
               "bse_ri_hartree is enabled and bse_continue is reset to 0.";
         item.default_value = "false";
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            if (para.input.bse_mem_save == true) { para.input.bse_continue=0; para.input.bse_ri_hartree=true; }
-            };
+        item.reset_value = [this](const Input_Item& item, Parameter& para) {
+            if (para.input.bse_mem_save)
+            {
+                this->reset_or_require(item, "bse_continue", para.input.bse_continue, 0);
+                this->reset_or_require(item, "bse_ri_hartree", para.input.bse_ri_hartree, true);
+            }
+        };
         read_sync_bool(input.bse_mem_save);
+        item.description += "\n\nExplicit bse_continue or bse_ri_hartree values conflicting with this mode are rejected.";
         this->add_item(item);
     }
     {
@@ -195,6 +204,10 @@ void ReadInput::item_bse()
         item.default_value = "0.0 0.0 0.0 0.0 0.0 0.0";
         item.read_value = [](const Input_Item& item, Parameter& para) {
             parse_expression(item.str_values, para.input.exciton_fixed_coordinate);
+            if (para.input.exciton_fixed_coordinate.size() != 6)
+            {
+                throw std::invalid_argument("exciton_fixed_coordinate requires exactly 6 values; the list is not resized.\n");
+            }
         };
         item.check_value = [](const Input_Item&, const Parameter& para) {
             if (para.input.exciton_fixed_coordinate.size() != 6)
@@ -203,6 +216,7 @@ void ReadInput::item_bse()
             }
         };
         sync_doublevec(input.exciton_fixed_coordinate, 6, 0.0);
+        item.description += "\n\nExplicit lists must contain exactly six values after repetition expansion; they are not truncated or padded.";
         this->add_item(item);
     }
     {

@@ -377,7 +377,7 @@ void ReadInput::item_postprocess()
 * 2: The overlap between atomic orbitals is calculated using grid integration. The radial grid points are generated using the Gauss-Legendre method, while the spherical grid points are generated using the Lebedev-Laikov method.)";
         item.default_value = "1";
         item.unit = "";
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
+        item.reset_value = [this](const Input_Item& item, Parameter& para) {
             /*
                        Developer's notes: on the repair of lcao_in_pw
 
@@ -394,7 +394,7 @@ void ReadInput::item_postprocess()
                    */
             if (para.input.towannier90 && para.input.basis_type == "lcao_in_pw")
             {
-                para.input.wannier_method = 1;
+                this->reset_or_require(item, "wannier_method", para.input.wannier_method, 1);
             }
         };
         read_sync_int(input.wannier_method);

@@ -173,14 +173,15 @@ void ReadInput::item_exx()
 * True: A two-step method is employed, i.e. in the inner iterations, density matrix is updated, while in the outer iterations, is calculated based on density matrix that converges in the inner iteration.)";
         item.default_value = "True";
         item.unit = "";
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
+        item.reset_value = [this](const Input_Item& item, Parameter& para) {
             if (para.input.esolver_type == "tddft" && para.input.exx_separate_loop)
             {
                 GlobalV::ofs_running << "For RT-TDDFT with hybrid functionals, only exx_separate_loop = 0 is supported" << std::endl;
-                para.input.exx_separate_loop = false;
+                this->reset_or_require(item, "exx_separate_loop", para.input.exx_separate_loop, false);
             }
         };
         read_sync_bool(input.exx_separate_loop);
+        item.description += "\n\nRT-TDDFT requires false. A conflicting explicit true is rejected.";
         this->add_item(item);
     }
     {
@@ -653,9 +654,10 @@ For multi-k calculations, D(k) is averaged over the unitary little group of each
         item.unit = "";
         item.set_availability("symmetry==1 and (dft_functional in [hse, hf, pbe0, scan0] or (basis_type==lcao and rpa==true))");
         read_sync_bool(input.exx_symmetry_realspace);
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            if (para.input.symmetry != "1") { para.input.exx_symmetry_realspace = false; }
+        item.reset_value = [this](const Input_Item& item, Parameter& para) {
+            if (para.input.symmetry != "1") { this->reset_or_require(item, "exx_symmetry_realspace", para.input.exx_symmetry_realspace, false); }
             };
+        item.description += "\n\nRequires symmetry=1 when explicitly enabled. It defaults to false when symmetry is disabled.";
         this->add_item(item);
     }
     {
@@ -724,7 +726,7 @@ void ReadInput::item_dftu()
         item.default_value = "0";
         item.unit = "";
         read_sync_int(input.dft_plus_u);
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
+        item.reset_value = [this](const Input_Item& item, Parameter& para) {
             bool all_minus1 = true;
             for (int& val: para.input.l_channel)
             {
@@ -738,7 +740,7 @@ void ReadInput::item_dftu()
             {
                 if (para.input.dft_plus_u != 0)
                 {
-                    para.input.dft_plus_u = 0;
+                    this->reset_or_require(item, "dft_plus_u", para.input.dft_plus_u, 0);
                     ModuleBase::WARNING("ReadInput", "No atoms are correlated, DFT+U is closed!!!");
                 }
             }
@@ -753,6 +755,7 @@ void ReadInput::item_dftu()
                 }
             }
         };
+        item.description += "\n\nAn explicit nonzero value requires at least one correlated atom in orbital_corr; it is not silently disabled.";
         this->add_item(item);
     }
     {
@@ -837,10 +840,15 @@ SOC, spin constraints, force/stress, restart, EXX, U ramping, Yukawa U, occupati
         item.unit = "";
         item.read_value = [](const Input_Item& item, Parameter& para) {
             size_t count = item.get_size();
+            para.input.l_channel.clear();
             for (int i = 0; i < count; i++)
             {
                 para.input.l_channel.push_back(std::stoi(item.str_values[i]));
             }
+        };
+        item.reset_value = [this](const Input_Item& item, Parameter& para) {
+            if (para.input.ntype == 0) { return; }
+            this->resize_default_vector(item, "orbital_corr", para.input.l_channel, para.input.ntype, -1);
         };
 
         item.check_value = [](const Input_Item& item, const Parameter& para) {
@@ -863,6 +871,7 @@ SOC, spin constraints, force/stress, restart, EXX, U ramping, Yukawa U, occupati
             }
         };
         sync_intvec(input.l_channel, para.input.ntype, -1);
+        item.description += "\n\nAn explicit list must have exactly ntype entries, including when ntype is inferred from STRU. Invalid lengths are rejected before broadcast.";
         this->add_item(item);
     }
     {
@@ -877,11 +886,17 @@ SOC, spin constraints, force/stress, restart, EXX, U ramping, Yukawa U, occupati
         item.unit = "";
         item.read_value = [](const Input_Item& item, Parameter& para) {
             size_t count = item.get_size();
+            para.input.hubbard_u_eV.clear();
+            para.sys.hubbard_u.clear();
             for (int i = 0; i < count; i++)
             {
                 para.input.hubbard_u_eV.push_back(std::stod(item.str_values[i]));
                 para.sys.hubbard_u.push_back(para.input.hubbard_u_eV[i] / ModuleBase::Ry_to_eV);
             }
+        };
+        item.reset_value = [this](const Input_Item& item, Parameter& para) {
+            if (para.input.ntype == 0) { return; }
+            this->resize_default_vector(item, "hubbard_u", para.input.hubbard_u_eV, para.input.ntype, 0.0);
         };
         item.check_value = [](const Input_Item& item, const Parameter& para) {
             if (!item.is_read())
@@ -904,6 +919,7 @@ SOC, spin constraints, force/stress, restart, EXX, U ramping, Yukawa U, occupati
         };
         sync_doublevec(input.hubbard_u_eV, para.input.ntype, 0.0);
         add_doublevec_bcast(sys.hubbard_u, para.input.ntype, 0.0);
+        item.description += "\n\nAn explicit list must have exactly ntype entries, including when ntype is inferred from STRU. Invalid lengths are rejected before broadcast.";
         this->add_item(item);
     }
     {
@@ -968,6 +984,10 @@ SOC, spin constraints, force/stress, restart, EXX, U ramping, Yukawa U, occupati
             {
                 if (para.sys.uramping != 0.0)
                 {
+                    if (item.is_explicit() && para.input.uramping_eV > 0.0)
+                    {
+                        throw std::invalid_argument("Positive uramping requires correlated atoms in orbital_corr.\n");
+                    }
                     para.sys.uramping = 0.0;
                     ModuleBase::WARNING("ReadInput", "No atoms are correlated, U-ramping is closed!!!");
                 }
@@ -975,6 +995,7 @@ SOC, spin constraints, force/stress, restart, EXX, U ramping, Yukawa U, occupati
         };
         sync_double(input.uramping_eV);
         add_double_bcast(sys.uramping);
+        item.description += "\n\nA positive explicit value requires correlated atoms in orbital_corr; the request is not silently disabled.";
         this->add_item(item);
     }
     {
@@ -1001,7 +1022,7 @@ SOC, spin constraints, force/stress, restart, EXX, U ramping, Yukawa U, occupati
         item.category = "DFT+U correction";
         item.type = "Integer";
         item.description = "Legacy alias for init_occ_mat with the same meaning. If both omc and "
-                           "init_occ_mat are present, init_occ_mat takes precedence.";
+                           "init_occ_mat are present, their explicit values must agree.";
         item.default_value = "0";
         item.unit = "";
         read_sync_int(input.omc);

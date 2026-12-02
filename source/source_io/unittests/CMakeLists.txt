@@ -32,9 +32,9 @@ addtest(TARGET MODULE_IO_parse_command_line_test
 
 addtest(TARGET MODULE_IO_spin_tag SOURCES test_spin_tag.cpp)
 
-addtest(
-  TARGET MODULE_IO_dftu_dc_check
-  SOURCES test_dftu_dc_check.cpp ../../source_lcao/module_dftu/dftu_dc_check.cpp)
+addtest(TARGET MODULE_IO_dftu_dc_check
+        SOURCES test_dftu_dc_check.cpp
+                ../../source_lcao/module_dftu/dftu_dc_check.cpp)
 
 addtest(TARGET MODULE_IO_libxc_r_suffix
         SOURCES test_libxc_r_suffix.cpp ../module_chgpot/libxc_r_suffix.cpp)
@@ -67,6 +67,10 @@ foreach(
         duplicate_string_eof
         invalid_value
         invalid_dependency
+        explicit_force_conflict
+        explicit_cross_parameter_conflict
+        explicit_unit_conflict
+        explicit_inferred_ntype_conflict
         unsupported_libxc_cuda
         dftu_default
         dftu_fll

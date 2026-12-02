@@ -2,6 +2,10 @@
 #include "read_input.h"
 #include "read_input_tool.h"
 
+#include <cmath>
+#include <iomanip>
+#include <limits>
+
 namespace ModuleIO
 {
 void ReadInput::item_md()
@@ -31,6 +35,7 @@ void ReadInput::item_md()
     }
     {
         Input_Item item("md_nstep");
+        item.domain.set_rule("value>=0");
         item.annotation = "md steps";
         item.category = "Molecular dynamics";
         item.type = "Integer";
@@ -38,6 +43,7 @@ void ReadInput::item_md()
         item.default_value = "10";
         item.unit = "";
         item.reset_value = [](const Input_Item& item, Parameter& para) {
+            if (item.is_explicit()) { return; }
             if (para.input.mdp.md_nstep == 0 && para.input.esolver_type != "tddft")
             {
                 GlobalV::ofs_running << "md_nstep should be set. Autoset md_nstep to 50!" << std::endl;
@@ -45,10 +51,12 @@ void ReadInput::item_md()
             }
         };
         read_sync_int(input.mdp.md_nstep);
+        item.description += "\n\nExplicit zero is preserved; negative step counts are rejected.";
         this->add_item(item);
     }
     {
         Input_Item item("md_dt");
+        item.domain.set_rule("value>0");
         item.annotation = "time step";
         item.category = "Molecular dynamics";
         item.type = "Real";
@@ -60,14 +68,21 @@ void ReadInput::item_md()
                 ModuleBase::WARNING_QUIT("ReadInput", "time interval of MD calculation should be positive");
 }
         };
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
+        item.reset_value = [this](const Input_Item& item, Parameter& para) {
             if (para.input.td_dt != -1.0)
             {
-                GlobalV::ofs_running << "td_dt exist, set md_dt with td_dt" << std::endl;
-                para.input.mdp.md_dt = para.input.td_dt * para.input.estep_per_md;
+                const double required_dt = para.input.td_dt * para.input.estep_per_md;
+                const double tolerance = 1e-12 * std::max(1.0, std::abs(required_dt));
+                if (item.is_explicit() && std::abs(para.input.mdp.md_dt - required_dt) <= tolerance) { return; }
+                this->reset_or_require(item, "md_dt", para.input.mdp.md_dt, required_dt);
             }
         };
         read_sync_double(input.mdp.md_dt);
+        item.get_final_value = [](Input_Item& item, const Parameter& para) {
+            item.final_value << std::setprecision(std::numeric_limits<double>::max_digits10)
+                             << para.mdp.md_dt;
+        };
+        item.description += "\n\nWhen td_dt is specified, md_dt=td_dt*estep_per_md is required. An omitted md_dt is derived; inconsistent explicit time steps are rejected.";
         this->add_item(item);
     }
     {
@@ -100,7 +115,7 @@ If md_tfirst is unset or less than zero, init_vel is autoset to be true. If init
 
 If md_tfirst is set to a positive value and init_vel is true simultaneously, please make sure they are consistent, otherwise abacus will exit immediately.
 
-Note that md_tlast is only used in NVT/NPT simulations. If md_tlast is unset or less than zero, md_tlast is set to md_tfirst. If md_tlast is set to be different from md_tfirst, ABACUS will automatically change the temperature from md_tfirst to md_tlast.)";
+Note that md_tlast is only used in NVT/NPT simulations. If md_tlast is unset, it is set to md_tfirst; an explicitly negative md_tlast is rejected. If md_tlast is set to be different from md_tfirst, ABACUS will automatically change the temperature from md_tfirst to md_tlast.)";
         item.default_value = "No default";
         item.unit = "K";
         read_sync_double(input.mdp.md_tfirst);
@@ -108,6 +123,8 @@ Note that md_tlast is only used in NVT/NPT simulations. If md_tlast is unset or 
     }
     {
         Input_Item item("md_tlast");
+        item.domain.set_rule("value>=0");
+        item.domain.set_active_when("calculation==md and md_tfirst>=0");
         item.annotation = "temperature last";
         item.category = "Molecular dynamics";
         item.type = "Real";
@@ -117,10 +134,11 @@ If md_tfirst is unset or less than zero, init_vel is autoset to be true. If init
 
 If md_tfirst is set to a positive value and init_vel is true simultaneously, please make sure they are consistent, otherwise abacus will exit immediately.
 
-Note that md_tlast is only used in NVT/NPT simulations. If md_tlast is unset or less than zero, md_tlast is set to md_tfirst. If md_tlast is set to be different from md_tfirst, ABACUS will automatically change the temperature from md_tfirst to md_tlast.)";
+Note that md_tlast is only used in NVT/NPT simulations. If md_tlast is unset, it is set to md_tfirst; an explicitly negative md_tlast is rejected. If md_tlast is set to be different from md_tfirst, ABACUS will automatically change the temperature from md_tfirst to md_tlast.)";
         item.default_value = "No default";
         item.unit = "K";
         item.reset_value = [](const Input_Item& item, Parameter& para) {
+            if (item.is_explicit()) { return; }
             if (para.mdp.md_tlast < 0)
             {
                 para.input.mdp.md_tlast = para.mdp.md_tfirst;
@@ -139,18 +157,19 @@ Note that md_tlast is only used in NVT/NPT simulations. If md_tlast is unset or 
 * 2: FFT grids change per step. This level is suitable for cases where the variation of the volume and shape is large, such as the MSST method. However, accuracy comes at the cost of efficiency.)";
         item.default_value = "0";
         item.unit = "";
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
+        item.reset_value = [this](const Input_Item& item, Parameter& para) {
             if (para.input.calculation != "md")
             {
-                para.input.mdp.md_prec_level = 0;
+                this->reset_or_require(item, "md_prec_level", para.input.mdp.md_prec_level, 0);
             }
             // md_prec_level only used in vc-md  liuyu 2023-03-27
             else if (para.input.mdp.md_type != "msst" && para.input.mdp.md_type != "npt")
             {
-                para.input.mdp.md_prec_level = 0;
+                this->reset_or_require(item, "md_prec_level", para.input.mdp.md_prec_level, 0);
             }
         };
         read_sync_int(input.mdp.md_prec_level);
+        item.description += "\n\nNonzero values require calculation=md with md_type=npt or msst. Incompatible explicit values are rejected.";
         this->add_item(item);
     }
     {
@@ -222,6 +241,8 @@ A structure frame with velocities is required for {istep}. New runs write it to 
     }
     {
         Input_Item item("md_tfreq");
+        item.domain.set_rule("value>0");
+        item.domain.set_active_when("calculation==md and md_tfirst>=0");
         item.annotation = "oscillation frequency, used to determine qmass of NHC";
         item.category = "Molecular dynamics";
         item.type = "Real";
@@ -231,6 +252,7 @@ Note: It is a system-dependent empirical parameter, ranging from 1/(40*md_dt) to
         item.default_value = "1/40/md_dt";
         item.unit = "";
         item.reset_value = [](const Input_Item& item, Parameter& para) {
+            if (item.is_explicit()) { return; }
             if (para.input.mdp.md_tfreq == 0 && para.input.calculation == "md")
             {
                 para.input.mdp.md_tfreq = 1.0 / 40 / para.input.mdp.md_dt;
@@ -312,13 +334,14 @@ Note: It is a system-dependent empirical parameter, ranging from 1/(40*md_dt) to
 * yz: Lattice vectors y and z scale proportionally.)";
         item.default_value = "none";
         item.unit = "";
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
+        item.reset_value = [this](const Input_Item& item, Parameter& para) {
             if (para.mdp.md_pmode == "iso")
             {
-                para.input.mdp.md_pcouple = "xyz";
+                this->reset_or_require(item, "md_pcouple", para.input.mdp.md_pcouple, "xyz");
             }
         };
         read_sync_string(input.mdp.md_pcouple);
+        item.description += "\n\nmd_pmode=iso requires xyz. An omitted value is selected automatically; a conflicting explicit value is rejected.";
         this->add_item(item);
     }
     {
@@ -350,6 +373,8 @@ Note: It is a system-dependent empirical parameter, ranging from 1/(40*md_dt) to
     }
     {
         Input_Item item("md_pfreq");
+        item.domain.set_rule("value>0");
+        item.domain.set_active_when("calculation==md and md_tfirst>=0");
         item.annotation = "oscillation frequency, used to determine qmass of "
                           "thermostats coupled with barostat";
         item.category = "Molecular dynamics";
@@ -362,6 +387,7 @@ Note: It is a system-dependent empirical parameter. An improper choice might lea
         item.default_value = "1/400/md_dt";
         item.unit = "";
         item.reset_value = [](const Input_Item& item, Parameter& para) {
+            if (item.is_explicit()) { return; }
             if (para.input.mdp.md_pfreq == 0 && para.input.calculation == "md")
             {
                 para.input.mdp.md_pfreq = para.input.mdp.default_pfreq();

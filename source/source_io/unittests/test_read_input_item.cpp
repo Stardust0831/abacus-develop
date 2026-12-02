@@ -1595,7 +1595,7 @@ TEST_F(InputTest, OutEbandLegacyAlias)
         std::vector<std::pair<std::string, ModuleIO::Input_Item>>::iterator primary = find_label("out_eband", readinput.input_lists);
         std::vector<std::pair<std::string, ModuleIO::Input_Item>>::iterator legacy = find_label("out_eband_terms", readinput.input_lists);
         primary->second.str_values = {"0"};
-        legacy->second.str_values = {"1"};
+        legacy->second.str_values = {"0"};
         primary->second.read_value(primary->second, param);
         legacy->second.read_value(legacy->second, param);
 
@@ -1619,14 +1619,14 @@ TEST_F(InputTest, TdOutputFrequencyLegacyAlias)
         EXPECT_EQ(TestParameters::input(param).out_freq_ion, 5);
     }
     {
-        // The canonical key wins when both are present.
+        // Both spellings can supply the same value.
         ModuleIO::ReadInput readinput(0);
         Parameter param;
         TestParameters::input(param).esolver_type = "tddft";
         std::vector<std::pair<std::string, ModuleIO::Input_Item>>::iterator primary = find_label("out_freq_ion", readinput.input_lists);
         std::vector<std::pair<std::string, ModuleIO::Input_Item>>::iterator legacy = find_label("out_freq_td", readinput.input_lists);
         primary->second.str_values = {"2"};
-        legacy->second.str_values = {"5"};
+        legacy->second.str_values = {"2"};
         primary->second.read_value(primary->second, param);
         legacy->second.read_value(legacy->second, param);
 
@@ -1655,13 +1655,13 @@ TEST_F(InputTest, HsOutputAliases)
         std::vector<std::pair<std::string, ModuleIO::Input_Item>>::iterator legacy = find_label("out_mat_hs", readinput.input_lists);
         std::vector<std::pair<std::string, ModuleIO::Input_Item>>::iterator primary = find_label("out_hsk", readinput.input_lists);
         legacy->second.str_values = {"1", "5"};
-        primary->second.str_values = {"0"};
+        primary->second.str_values = {"1", "5"};
         legacy->second.read_value(legacy->second, param);
         primary->second.read_value(primary->second, param);
 
         readinput.normalize_hs_output_options(param);
-        EXPECT_EQ(TestParameters::input(param).out_hsk[0], 0);
-        EXPECT_EQ(TestParameters::input(param).out_hsk[1], 8);
+        EXPECT_EQ(TestParameters::input(param).out_hsk[0], 1);
+        EXPECT_EQ(TestParameters::input(param).out_hsk[1], 5);
     }
     {
         ModuleIO::ReadInput readinput(0);
@@ -1669,13 +1669,13 @@ TEST_F(InputTest, HsOutputAliases)
         std::vector<std::pair<std::string, ModuleIO::Input_Item>>::iterator legacy = find_label("out_mat_hs", readinput.input_lists);
         std::vector<std::pair<std::string, ModuleIO::Input_Item>>::iterator primary = find_label("out_hsk", readinput.input_lists);
         legacy->second.str_values = {"1", "5"};
-        primary->second.str_values = {"0"};
+        primary->second.str_values = {"1", "5"};
         primary->second.read_value(primary->second, param);
         legacy->second.read_value(legacy->second, param);
 
         readinput.normalize_hs_output_options(param);
-        EXPECT_EQ(TestParameters::input(param).out_hsk[0], 0);
-        EXPECT_EQ(TestParameters::input(param).out_hsk[1], 8);
+        EXPECT_EQ(TestParameters::input(param).out_hsk[0], 1);
+        EXPECT_EQ(TestParameters::input(param).out_hsk[1], 5);
     }
     {
         ModuleIO::ReadInput readinput(0);
@@ -1696,20 +1696,18 @@ TEST_F(InputTest, HsOutputAliases)
     {
         ModuleIO::ReadInput readinput(0);
         Parameter param;
-        std::vector<std::pair<std::string, ModuleIO::Input_Item>>::iterator legacy_text = find_label("out_mat_hs2", readinput.input_lists);
         std::vector<std::pair<std::string, ModuleIO::Input_Item>>::iterator legacy_npz = find_label("out_hsr_npz", readinput.input_lists);
         std::vector<std::pair<std::string, ModuleIO::Input_Item>>::iterator primary = find_label("out_hsr", readinput.input_lists);
-        legacy_text->second.str_values = {"1", "5"};
         legacy_npz->second.str_values = {"1"};
-        primary->second.str_values = {"1", "12"};
-        legacy_text->second.read_value(legacy_text->second, param);
+        primary->second.str_values = {"3"};
         legacy_npz->second.read_value(legacy_npz->second, param);
         primary->second.read_value(primary->second, param);
 
         readinput.normalize_hs_output_options(param);
-        EXPECT_EQ(TestParameters::input(param).out_hsr[0], 1);
-        EXPECT_EQ(TestParameters::input(param).out_hsr[1], 12);
-        EXPECT_FALSE(TestParameters::input(param).out_hsr_npz);
+        EXPECT_EQ(TestParameters::input(param).out_hsr[0], 3);
+        EXPECT_EQ(TestParameters::input(param).out_hsr[1], 8);
+        // Keep the original alias value; only the internal compatibility mode is disabled.
+        EXPECT_TRUE(TestParameters::input(param).out_hsr_npz);
         EXPECT_FALSE(TestParameters::input(param).out_hsr_npz_compat);
     }
     {
@@ -1726,7 +1724,7 @@ TEST_F(InputTest, HsOutputAliases)
         ModuleIO::ReadInput readinput(0);
         Parameter param;
         std::vector<std::pair<std::string, ModuleIO::Input_Item>>::iterator primary = find_label("out_hsk", readinput.input_lists);
-        primary->second.str_values = {"0"};
+        primary->second.str_values = {"1", "5"};
         primary->second.read_value(primary->second, param);
         TestParameters::input(param).qo_switch = true;
         readinput.normalize_hs_output_options(param);
@@ -1736,7 +1734,7 @@ TEST_F(InputTest, HsOutputAliases)
 
 // The out_mat_h_* keywords are legacy aliases for the canonical k-space names
 // (out_mat_tk and out_mat_{vnl,vl,vh,vxc,exx}k). Verify that each alias feeds
-// the canonical value and that the canonical name wins when both are present.
+// the canonical value and that agreeing spellings preserve the requested value.
 TEST_F(InputTest, HkComponentAliases)
 {
     // alias alone populates the canonical name
@@ -1750,13 +1748,13 @@ TEST_F(InputTest, HkComponentAliases)
         EXPECT_EQ(TestParameters::input(param).out_mat_tk[0], 1);
         EXPECT_EQ(TestParameters::input(param).out_mat_tk[1], 5);
     }
-    // canonical name takes precedence over the alias
+    // canonical and legacy names agree
     {
         ModuleIO::ReadInput readinput(0);
         Parameter param;
         std::vector<std::pair<std::string, ModuleIO::Input_Item>>::iterator legacy = find_label("out_mat_h_t", readinput.input_lists);
         std::vector<std::pair<std::string, ModuleIO::Input_Item>>::iterator primary = find_label("out_mat_tk", readinput.input_lists);
-        legacy->second.str_values = {"1", "5"};
+        legacy->second.str_values = {"1", "3"};
         primary->second.str_values = {"1", "3"};
         legacy->second.read_value(legacy->second, param);
         primary->second.read_value(primary->second, param);
@@ -2726,17 +2724,12 @@ TEST_F(InputTest, Item_test2)
 
         TestParameters::input(param).qo_screening_coeff = {};
         TestParameters::input(param).qo_basis = "pswfc";
-        it->second.reset_value(it->second, param);
-        EXPECT_EQ(TestParameters::input(param).qo_screening_coeff.size(), 2);
-        EXPECT_EQ(TestParameters::input(param).qo_screening_coeff[0], 0.1);
-        EXPECT_EQ(TestParameters::input(param).qo_screening_coeff[1], 0.1);
+        EXPECT_THROW(it->second.reset_value(it->second, param), std::invalid_argument);
+        EXPECT_TRUE(TestParameters::input(param).qo_screening_coeff.empty());
 
         TestParameters::input(param).qo_screening_coeff = {};
         TestParameters::input(param).qo_basis = "test";
-        testing::internal::CaptureStdout();
-        EXPECT_EXIT(it->second.reset_value(it->second, param), ::testing::ExitedWithCode(1), "");
-        output = testing::internal::GetCapturedStdout();
-        EXPECT_THAT(output, testing::HasSubstr("NOTICE"));
+        EXPECT_THROW(it->second.reset_value(it->second, param), std::invalid_argument);
 
         TestParameters::input(param).qo_screening_coeff = {0.2, -0.1};
         testing::internal::CaptureStdout();
