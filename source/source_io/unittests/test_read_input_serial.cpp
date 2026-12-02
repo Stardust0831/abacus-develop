@@ -154,6 +154,52 @@ class InputTest : public testing::Test
     }
 };
 
+TEST_F(InputTest, ExplicitPresenceSurvivesDefaultsAndEmptyValues)
+{
+    const std::string filename = testing::TempDir() + "abacus_explicit_INPUT";
+    write_input(filename, "ntype 1\nCAL_FORCE false\nmixing_beta 0\nscf_thr 1e-9\npseudo_dir\n");
+    ModuleIO::ReadInput reader(0);
+    reader.check_ntype_flag = false;
+    Parameter param;
+    reader.read_parameters(param, filename);
+    EXPECT_TRUE(reader.is_explicit("cal_force"));
+    EXPECT_TRUE(reader.is_explicit("CAL_FORCE"));
+    EXPECT_TRUE(reader.is_explicit("mixing_beta"));
+    EXPECT_TRUE(reader.is_explicit("scf_thr"));
+    EXPECT_TRUE(reader.is_explicit("pseudo_dir"));
+    EXPECT_FALSE(reader.is_explicit("ecutwfc"));
+    EXPECT_FALSE(reader.is_explicit("unknown_keyword"));
+    EXPECT_FALSE(param.inp.cal_force);
+    EXPECT_DOUBLE_EQ(param.inp.mixing_beta, 0.0);
+    EXPECT_DOUBLE_EQ(param.inp.scf_thr, 1e-9);
+    for (const std::pair<std::string, ModuleIO::Input_Item>& entry : reader.get_input_lists())
+    {
+        const ModuleIO::Input_Item copy(entry.second);
+        EXPECT_EQ(copy.is_explicit(), entry.second.is_explicit());
+    }
+    reader.clear();
+    EXPECT_FALSE(reader.is_explicit("cal_force"));
+    EXPECT_FALSE(reader.is_explicit("pseudo_dir"));
+    EXPECT_EQ(std::remove(filename.c_str()), 0);
+}
+
+TEST_F(InputTest, ExplicitPresenceIsResetForEachInputFile)
+{
+    const std::string filename = testing::TempDir() + "abacus_explicit_reuse_INPUT";
+    ModuleIO::ReadInput reader(0);
+    reader.check_ntype_flag = false;
+    write_input(filename, "ntype 1\ncal_force 0\n");
+    Parameter first;
+    reader.read_parameters(first, filename);
+    EXPECT_TRUE(reader.is_explicit("cal_force"));
+    write_input(filename, "ntype 1\npseudo_dir");
+    Parameter second;
+    reader.read_parameters(second, filename);
+    EXPECT_FALSE(reader.is_explicit("cal_force"));
+    EXPECT_TRUE(reader.is_explicit("pseudo_dir"));
+    EXPECT_EQ(std::remove(filename.c_str()), 0);
+}
+
 TEST_F(InputTest, Selfconsistent_Read)
 {
     ModuleIO::ReadInput readinput(0);

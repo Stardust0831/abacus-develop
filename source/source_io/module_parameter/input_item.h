@@ -25,6 +25,7 @@ class Input_Item
     {
         label = item.label;
         str_values = item.str_values;
+        explicit_in_input_ = item.explicit_in_input_;
         final_value.str(item.final_value.str());
         // Documentation fields
         category = item.category;
@@ -74,6 +75,13 @@ class Input_Item
         return !str_values.empty();
     }
 
+    /// Whether the keyword occurred in INPUT, including an explicitly empty value.
+    /// Defaults and normalization never change the origin of a request.
+    bool is_explicit() const
+    {
+        return explicit_in_input_;
+    }
+
     size_t get_size() const ///< get size of the input item
     {
         return str_values.size();
@@ -95,6 +103,8 @@ class Input_Item
     // ====== !!! Do not add any more functions here.  ======
 
   private:
+    friend class ReadInput;
+    bool explicit_in_input_ = false;
     AvailabilityExpr availability_expr_;   ///< parsed condition tree
 };
 

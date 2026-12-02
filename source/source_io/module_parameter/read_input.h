@@ -24,6 +24,7 @@ class ReadInput
         {
             item.second.final_value.str("");
             item.second.str_values.clear();
+            item.second.explicit_in_input_ = false;
         }
         readvalue_items.clear();
     }
@@ -36,6 +37,10 @@ class ReadInput
     {
         return input_lists;
     }
+
+    /// Query original INPUT keyword presence on the parsing rank.
+    /// Keyword names are case insensitive, as in the INPUT reader.
+    bool is_explicit(const std::string& name) const;
     /**
      * @brief read in parameters from input file
      *

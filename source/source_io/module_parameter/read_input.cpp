@@ -194,6 +194,16 @@ bool filter_nonascii_and_comment(std::ifstream& ifs,
 }
 
 
+bool ReadInput::is_explicit(const std::string& name) const
+{
+    const std::string label = FmtCore::lower(name);
+    for (const std::pair<std::string, Input_Item>& entry : this->input_lists)
+    {
+        if (entry.first == label) { return entry.second.is_explicit(); }
+    }
+    return false;
+}
+
 ReadInput::ReadInput(const int& rank)
 {
     this->rank = rank;
@@ -390,6 +400,8 @@ std::string ReadInput::read_txt_input(Parameter& param, const std::string& filen
 {
     ModuleBase::TITLE("ReadInput", "read_txt_input");
 
+    this->clear();
+
     std::stringstream ascii_stream;
 
     std::ifstream ifs(filename.c_str(), std::ios::in);
@@ -438,16 +450,17 @@ std::string ReadInput::read_txt_input(Parameter& param, const std::string& filen
         if (it != this->input_lists.end()) // find the keyword
         {
             Input_Item* p_item = &(it->second);
+            if (p_item->is_explicit())
+            {
+                return "The parameter " + p_item->label + " has been read twice. Specify it only once.\nSee "
+                       + input_manual_link(p_item->label) + "\n";
+            }
+            p_item->explicit_in_input_ = true;
             // Preserve the legacy EOF handling until a domain declares the
             // required token count. Some legacy readers accept empty values.
             if (ascii_stream.eof() && p_item->domain.empty())
             {
                 break;
-            }
-            if (std::find(readvalue_items.begin(), readvalue_items.end(), p_item) != readvalue_items.end())
-            {
-                return "The parameter " + p_item->label + " has been read twice. Specify it only once.\nSee "
-                       + input_manual_link(p_item->label) + "\n";
             }
             this->readvalue_items.push_back(p_item);
             // qianrui delete '/' 2024-07-10, because path has '/' head.
