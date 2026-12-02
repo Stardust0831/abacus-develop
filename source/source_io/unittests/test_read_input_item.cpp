@@ -1791,6 +1791,45 @@ TEST_F(InputTest, HkComponentAliases)
         EXPECT_EQ((*value)[1], 6);
     }
 }
+TEST_F(InputTest, OfdftPresetsPreserveCoefficientsAndExplicitArrays)
+{
+    const std::string filename = testing::TempDir() + "abacus_ofdft_preset_INPUT";
+    for (const std::string preset : {"mpn", "cpn5"})
+    {
+        SCOPED_TRACE(preset);
+        std::vector<double> scaling = {1.0};
+        std::vector<double> chi_xi = {1.0};
+        if (preset == "cpn5")
+        {
+            scaling = {2.0, 1.5, 1.0, 0.75, 0.5};
+            chi_xi = {0.6, 0.8, 1.0, 1.5, 3.0};
+        }
+        const int kernel_count = static_cast<int>(scaling.size());
+        {
+            std::ofstream out(filename);
+            out << "INPUT_PARAMETERS\nbasis_type pw\nntype 1\nof_kinetic " << preset;
+            out << "\nof_ml_kernel_scaling";
+            for (const double value : scaling) { out << ' ' << value; }
+            out << '\n';
+            ASSERT_TRUE(out.good());
+        }
+        ModuleIO::ReadInput reader(0);
+        Parameter param;
+        const std::string error = reader.read_txt_input(param, filename);
+        std::remove(filename.c_str());
+        ASSERT_TRUE(error.empty()) << error;
+        EXPECT_TRUE(reader.is_explicit("of_ml_kernel_scaling"));
+        EXPECT_EQ(param.inp.of_kinetic, "ml");
+        EXPECT_EQ(param.inp.of_ml_nkernel, kernel_count);
+        EXPECT_EQ(param.inp.of_ml_kernel_scaling, scaling);
+        EXPECT_EQ(param.inp.of_ml_chi_xi, chi_xi);
+        const std::vector<double> chi_pnl(kernel_count, 0.2);
+        EXPECT_EQ(param.inp.of_ml_chi_pnl, chi_pnl);
+        EXPECT_FALSE(param.inp.of_ml_gamma);
+        EXPECT_TRUE(param.inp.of_ml_tanhp);
+    }
+}
+
 TEST_F(InputTest, PreserveExplicitMagneticMixing)
 {
     const std::string filename = testing::TempDir() + "abacus_magnetic_mixing_INPUT";

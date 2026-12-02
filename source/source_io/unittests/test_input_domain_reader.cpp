@@ -152,6 +152,10 @@ TEST_F(InputDomainReaderTest, CrossParameterAndUnitErrorsUseTheSameFormat)
     EXPECT_NE(alias.find("The following is required:\n  equivalent(out_hsk, out_mat_hs)"), std::string::npos);
     EXPECT_NE(alias.find("input-main.html#out-hsk"), std::string::npos);
 
+    const std::string frequency = reject_input("esolver_type tddft\nmd_dt 1\nout_freq_ion 2\nout_freq_td 3\n");
+    EXPECT_NE(frequency.find("out_freq_td = 3 (explicitly set in INPUT)"), std::string::npos);
+    EXPECT_EQ(frequency.find("ecutwfc ="), std::string::npos);
+
     for (const std::string input : {"smearing_sigma 0.1\nsmearing_sigma_temp 1000\n",
                                     "smearing_sigma_temp 1000\nsmearing_sigma 0.1\n"})
     {
