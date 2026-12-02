@@ -8,6 +8,7 @@
 
 #include "lri_cv_tools.h"
 #include "exx_lri.h"
+#include "exx_stress.h"
 #include "hybrid_image_domain.h"
 #include "source_base/parallel_reduce.h"
 #include "source_base/sph_bessel_recursive.h"
@@ -347,8 +348,7 @@ void Exx_LRI<Tdata>::cal_exx_ions(const UnitCell& ucell,
         this->exx_lri.set_dVs(std::move(dVs_order), this->info.V_grad_threshold);
         if(calculate_stress)
         {
-            std::array<std::array<std::map<TA,std::map<TAC,RI::Tensor<Tdata>>>,3>,3> dVRs = LRI_CV_Tools::cal_dMRs(ucell,dVs_order);
-            this->exx_lri.set_dVRs(std::move(dVRs), this->info.V_grad_R_threshold);
+            Exx_Stress::set_dVRs(this->exx_lri, dVs_order, atoms_pos, latvec, this->info.V_grad_R_threshold);
         }
     }
 
@@ -413,8 +413,7 @@ void Exx_LRI<Tdata>::cal_exx_ions(const UnitCell& ucell,
         this->exx_lri.set_dCs(std::move(dCs_order), this->info.C_grad_threshold);
         if(calculate_stress)
         {
-            std::array<std::array<std::map<TA,std::map<TAC,RI::Tensor<Tdata>>>,3>,3> dCRs = LRI_CV_Tools::cal_dMRs(ucell,dCs_order);
-            this->exx_lri.set_dCRs(std::move(dCRs), this->info.C_grad_R_threshold);
+            Exx_Stress::set_dCRs(this->exx_lri, dCs_order, atoms_pos, latvec, this->info.C_grad_R_threshold);
         }
     }
     // Electronic, force and stress contractions use LibRI's distributed tensors.
@@ -549,9 +548,7 @@ void Exx_LRI<Tdata>::cal_exx_ions(const UnitCell& ucell,
         this->exx_lri.set_dVs(std::move(dVs_order), this->info.V_grad_threshold);
         if(PARAM.inp.cal_stress)
         {
-            std::array<std::array<std::map<TA,std::map<TAC,RI::Tensor<Tdata>>>,3>,3> dVRs
-                = LRI_CV_Tools::cal_dMRs(ucell,dVs_order);
-            this->exx_lri.set_dVRs(std::move(dVRs), this->info.V_grad_R_threshold);
+            Exx_Stress::set_dVRs(this->exx_lri, dVs_order, atoms_pos, latvec, this->info.V_grad_R_threshold);
         }
     }
 
@@ -584,9 +581,7 @@ void Exx_LRI<Tdata>::cal_exx_ions(const UnitCell& ucell,
         this->exx_lri.set_dCs(std::move(dCs_order), this->info.C_grad_threshold);
         if(PARAM.inp.cal_stress)
         {
-            std::array<std::array<std::map<TA,std::map<TAC,RI::Tensor<Tdata>>>,3>,3> dCRs
-                = LRI_CV_Tools::cal_dMRs(ucell,dCs_order);
-            this->exx_lri.set_dCRs(std::move(dCRs), this->info.C_grad_R_threshold);
+            Exx_Stress::set_dCRs(this->exx_lri, dCs_order, atoms_pos, latvec, this->info.C_grad_R_threshold);
         }
     }
     ModuleBase::timer::end("Exx_LRI", "cal_cut_coulomb_cs");

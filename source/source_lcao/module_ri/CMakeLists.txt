@@ -33,6 +33,7 @@ if(ENABLE_LIBRI)
       exx_lri_interface.cpp
       exx_lri_detail.cpp
       exx_workspace.cpp
+      exx_stress.cpp
       ri_util.cpp)
   endif()
   add_library(ri OBJECT ${objects})

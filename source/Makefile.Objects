@@ -961,6 +961,7 @@ OBJS_MODULE_RI=conv_coulomb_pot_k.o\
       gaussian_abfs.o\
       exx_lri_detail.o\
       exx_workspace.o\
+      exx_stress.o\
       ri_util.o\
       singular_value.o\
 
