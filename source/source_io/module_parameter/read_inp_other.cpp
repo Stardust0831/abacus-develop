@@ -235,7 +235,7 @@ When false (default), both the direction and magnitude of the magnetic moment ar
         item.read_value = [](const Input_Item& item, Parameter& para) {
             para.input.qo_strategy = item.str_values;
         };
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
+        item.reset_value = [this](const Input_Item& item, Parameter& para) {
             // ntype may still need to be inferred from STRU. Do not truncate
             // an explicit list before that count is known.
             if (para.input.ntype == 0) { return; }
@@ -247,10 +247,6 @@ When false (default), both the direction and magnitude of the magnetic moment ar
                 }
                 else
                 {
-                    if (item.is_explicit())
-                    {
-                        throw std::invalid_argument("qo_strategy requires one value or ntype values.\n");
-                    }
                     std::string default_strategy;
                     if (para.input.qo_basis == "hydrogen")
                     {
@@ -267,7 +263,7 @@ When false (default), both the direction and magnitude of the magnetic moment ar
                                                  "unexpected/unknown "
                                                  "qo_basis is found. Please check it.");
                     }
-                    para.input.qo_strategy.resize(para.input.ntype, default_strategy);
+                    this->resize_default_vector(item, "qo_strategy", para.input.qo_strategy, para.input.ntype, default_strategy);
                 }
             }
         };
