@@ -45,10 +45,9 @@ void ReadInput::item_ofdft()
                 ModuleBase::WARNING_QUIT("ReadInput", "of_kinetic must be tf, vw, tf+, wt, ext-wt, xwm, lkt, ml, mpn, or cpn5");
             }
         };
-        item.reset_value = [this](const Input_Item& item, Parameter& para) {
-            if (para.input.of_kinetic != "mpn" && para.input.of_kinetic != "cpn5") { return; }
-            const std::string preset_when = "of_kinetic==" + para.input.of_kinetic;
-            const bool mpn = para.input.of_kinetic == "mpn";
+        for (const std::string preset : {"mpn", "cpn5"})
+        {
+            const bool mpn = preset == "mpn";
             const int kernel_count = mpn ? 1 : 5;
             const std::vector<int> integer_zeros(kernel_count, 0);
             const std::vector<int> integer_ones(kernel_count, 1);
@@ -62,58 +61,37 @@ void ReadInput::item_ofdft()
                 kernel_scaling = {2.0, 1.5, 1.0, 0.75, 0.5};
                 chi_xi = {0.6, 0.8, 1.0, 1.5, 3.0};
             }
-            para.input.of_kinetic = "ml";
-
-            this->reset_or_require(para, "of_ml_feg", para.input.of_ml_feg, 3,
-                preset_when);
-            this->reset_or_require(para, "of_ml_nkernel", para.input.of_ml_nkernel, kernel_count,
-                preset_when);
-            this->reset_or_require(para, "of_ml_kernel", para.input.of_ml_kernel, integer_ones,
-                preset_when);
-            this->reset_or_require(para, "of_ml_kernel_scaling", para.input.of_ml_kernel_scaling, kernel_scaling,
-                preset_when);
-            this->reset_or_require(para, "of_ml_yukawa_alpha", para.input.of_ml_yukawa_alpha, real_ones,
-                preset_when);
-            this->reset_or_require(para, "of_ml_gamma", para.input.of_ml_gamma, false,
-                preset_when);
-            this->reset_or_require(para, "of_ml_p", para.input.of_ml_p, false,
-                preset_when);
-            this->reset_or_require(para, "of_ml_q", para.input.of_ml_q, false,
-                preset_when);
-            this->reset_or_require(para, "of_ml_tanhp", para.input.of_ml_tanhp, true,
-                preset_when);
-            this->reset_or_require(para, "of_ml_tanhq", para.input.of_ml_tanhq, false,
-                preset_when);
-            this->reset_or_require(para, "of_ml_chi_p", para.input.of_ml_chi_p, 0.2,
-                preset_when);
-            this->reset_or_require(para, "of_ml_chi_q", para.input.of_ml_chi_q, 0.1,
-                preset_when);
-            this->reset_or_require(para, "of_ml_gammanl", para.input.of_ml_gammanl, integer_zeros,
-                preset_when);
-            this->reset_or_require(para, "of_ml_pnl", para.input.of_ml_pnl, integer_zeros,
-                preset_when);
-            this->reset_or_require(para, "of_ml_qnl", para.input.of_ml_qnl, integer_zeros,
-                preset_when);
-            this->reset_or_require(para, "of_ml_xi", para.input.of_ml_xi, integer_zeros,
-                preset_when);
-            this->reset_or_require(para, "of_ml_tanhxi", para.input.of_ml_tanhxi, integer_ones,
-                preset_when);
-            this->reset_or_require(para, "of_ml_tanhxi_nl", para.input.of_ml_tanhxi_nl, integer_ones,
-                preset_when);
-            this->reset_or_require(para, "of_ml_tanh_pnl", para.input.of_ml_tanh_pnl, integer_zeros,
-                preset_when);
-            this->reset_or_require(para, "of_ml_tanh_qnl", para.input.of_ml_tanh_qnl, integer_zeros,
-                preset_when);
-            this->reset_or_require(para, "of_ml_tanhp_nl", para.input.of_ml_tanhp_nl, integer_ones,
-                preset_when);
-            this->reset_or_require(para, "of_ml_tanhq_nl", para.input.of_ml_tanhq_nl, integer_zeros,
-                preset_when);
-            this->reset_or_require(para, "of_ml_chi_xi", para.input.of_ml_chi_xi, chi_xi,
-                preset_when);
-            this->reset_or_require(para, "of_ml_chi_pnl", para.input.of_ml_chi_pnl, chi_pnl,
-                preset_when);
-            this->reset_or_require(para, "of_ml_chi_qnl", para.input.of_ml_chi_qnl, chi_qnl,
-                preset_when);
+            const std::string when = "of_kinetic==" + preset;
+            item.domain.require_when(when, {
+                {"of_ml_feg", InputValue(3)},
+                {"of_ml_nkernel", InputValue(kernel_count)},
+                {"of_ml_kernel", InputValue(integer_ones)},
+                {"of_ml_kernel_scaling", InputValue(kernel_scaling)},
+                {"of_ml_yukawa_alpha", InputValue(real_ones)},
+                {"of_ml_gamma", InputValue(false)},
+                {"of_ml_p", InputValue(false)},
+                {"of_ml_q", InputValue(false)},
+                {"of_ml_tanhp", InputValue(true)},
+                {"of_ml_tanhq", InputValue(false)},
+                {"of_ml_chi_p", InputValue(0.2)},
+                {"of_ml_chi_q", InputValue(0.1)},
+                {"of_ml_gammanl", InputValue(integer_zeros)},
+                {"of_ml_pnl", InputValue(integer_zeros)},
+                {"of_ml_qnl", InputValue(integer_zeros)},
+                {"of_ml_xi", InputValue(integer_zeros)},
+                {"of_ml_tanhxi", InputValue(integer_ones)},
+                {"of_ml_tanhxi_nl", InputValue(integer_ones)},
+                {"of_ml_tanh_pnl", InputValue(integer_zeros)},
+                {"of_ml_tanh_qnl", InputValue(integer_zeros)},
+                {"of_ml_tanhp_nl", InputValue(integer_ones)},
+                {"of_ml_tanhq_nl", InputValue(integer_zeros)},
+                {"of_ml_chi_xi", InputValue(chi_xi)},
+                {"of_ml_chi_pnl", InputValue(chi_pnl)},
+                {"of_ml_chi_qnl", InputValue(chi_qnl)} });
+        }
+        item.reset_value = [](const Input_Item&, Parameter& para) {
+            // These public presets share the ML implementation.
+            if (para.input.of_kinetic == "mpn" || para.input.of_kinetic == "cpn5") { para.input.of_kinetic = "ml"; }
         };
         read_sync_string(input.of_kinetic);
         this->add_item(item);

@@ -190,12 +190,31 @@ void InputValue::assign_to(std::vector<int>& value) const { value.assign(numbers
 void InputValue::assign_to(std::vector<double>& value) const { value = numbers; }
 void InputValue::assign_to(std::vector<std::string>& value) const { value = strings; }
 
-bool InputRequirement::default_for(const std::string& target, const InputValues& values, InputValue& result) const
+bool InputRequirement::satisfied(const InputValues& values) const
+{
+    if (target.empty()) { return evaluate_input_condition(require, values); }
+    const InputValue& actual = values.at(target);
+    return actual.kind == required.kind && actual.numbers == required.numbers && actual.strings == required.strings;
+}
+std::string InputRequirement::format() const
+{
+    if (target.empty()) { return format_input_condition(require); }
+    return input_equality(target, required);
+}
+std::vector<std::string> InputRequirement::references() const
+{
+    std::vector<std::string> result = input_references(require);
+    if (!target.empty()) { result.push_back(target); }
+    return result;
+}
+
+bool InputRequirement::default_for(const std::string& name, const InputValues& values, InputValue& result) const
 {
     if (!evaluate_input_condition(when, values)) { return false; }
-    if (equality_default(require, target, values, result)) { return true; }
-    const InputValues::const_iterator fallback = fallbacks.find(target);
-    if (fallback == fallbacks.end() || evaluate_input_condition(require, values)) { return false; }
+    if (name == target) { result = required; return true; }
+    if (equality_default(require, name, values, result)) { return true; }
+    const InputValues::const_iterator fallback = fallbacks.find(name);
+    if (fallback == fallbacks.end() || satisfied(values)) { return false; }
     result = fallback->second;
     return true;
 }
@@ -377,6 +396,29 @@ void InputDomain::require_when(const std::string& when, const std::string& requi
     requirements_.back().resolve_defaults = true;
     requirements_.back().fallbacks = fallbacks;
 }
+void InputDomain::require_when(const std::string& when, const InputValues& required)
+{
+    for (const InputValues::value_type& value : required)
+    {
+        InputRequirement rule;
+        rule.when = parse_availability(when);
+        rule.target = value.first;
+        rule.required = value.second;
+        rule.resolve_defaults = true;
+        requirements_.push_back(rule);
+    }
+}
+void InputDomain::set_size(const int size) { size_ = size; }
+std::string InputDomain::validate_size(const std::string& label, const InputValue& value,
+                                       const InputRequests& requests) const
+{
+    if (size_ < 0) { return ""; }
+    const size_t count = value.numbers.size() + value.strings.size();
+    if (count == static_cast<size_t>(size_)) { return ""; }
+    const std::string requirement = "count(" + label + ") = " + std::to_string(size_);
+    const InputValues values = {{label, value}};
+    return input_diagnostic(label, "", requirement, values, requests);
+}
 void InputDomain::scalar() { scalar_ = true; }
 void InputDomain::set_choices(const std::vector<std::string>& choices)
 {
@@ -431,7 +473,11 @@ bool InputDomain::can_write(const Parameter& input) const
 Kind InputDomain::kind() const { return kind_; }
 InputValue InputDomain::value(const Parameter& input) const { return getter_(input); }
 std::string InputDomain::format_choices() const { return join(choices_, ", "); }
-std::string InputDomain::format_rule() const { return rule_.to_string(); }
+std::string InputDomain::format_rule() const
+{
+    if (size_ >= 0) { return "count(value) = " + std::to_string(size_); }
+    return rule_.to_string();
+}
 const std::vector<std::string>& InputDomain::choices() const { return choices_; }
 
 std::string InputDomain::format_requirements() const
@@ -440,7 +486,7 @@ std::string InputDomain::format_requirements() const
     for (const InputRequirement& rule : requirements_)
     {
         const std::string when = rule.when.to_string();
-        const std::string condition = rule.require.to_string();
+        const std::string condition = rule.target.empty() ? rule.require.to_string() : rule.format();
         std::string text = when.empty() ? condition : "When " + when + ": require " + condition;
         for (const InputValues::value_type& fallback : rule.fallbacks)
         {
@@ -518,8 +564,11 @@ std::string InputDomain::validate_explicit(const std::string& label, const std::
 
 std::string InputDomain::validate_resolved(const std::string& label, const InputValues& values) const
 {
-    if (empty() || !evaluate_input_condition(active_when_, values)) { return ""; }
+    if (!evaluate_input_condition(active_when_, values)) { return ""; }
+    if (empty() && size_ < 0) { return ""; }
     const InputValue& actual = values.at(label);
+    const std::string size_error = validate_size(label, actual, {});
+    if (!size_error.empty() || empty()) { return size_error; }
     if (accepts(actual)) { return ""; }
     const std::string rendered = actual.format();
     const std::string requirement = expected();
@@ -538,11 +587,12 @@ std::string InputDomain::validate_requirements(const std::string& label, const I
     std::string errors;
     for (const InputRequirement& rule : requirements_)
     {
-        if (evaluate_input_condition(rule.when, values) && !evaluate_input_condition(rule.require, values))
+        if (evaluate_input_condition(rule.when, values) && !rule.satisfied(values))
         {
             std::set<std::string> references = {label};
             collect_references(rule.when, references);
-            collect_references(rule.require, references);
+            const std::vector<std::string> targets = rule.references();
+            references.insert(targets.begin(), targets.end());
             InputValues context;
             InputRequests supplied;
             for (const std::string& name : references)
@@ -553,7 +603,7 @@ std::string InputDomain::validate_requirements(const std::string& label, const I
                 if (request != requests.end()) { supplied.insert(*request); }
             }
             const std::string when = format_input_condition(rule.when);
-            const std::string requirement = format_input_condition(rule.require);
+            const std::string requirement = rule.format();
             errors += input_diagnostic(label, when, requirement, context, supplied);
         }
     }

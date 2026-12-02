@@ -1397,6 +1397,9 @@ At `nspin = 2` this selects only the relaxation target; single-point runs still 
     }
     {
         Input_Item item("abs_wavelen_range");
+        item.domain.set_size(2);
+        const std::vector<double> default_range(2, 0.0);
+        item.default_when("", default_range);
         item.annotation = "the range of wavelength(nm) to output the absorption spectrum ";
         item.category = "Linear Response TDDFT";
         item.type = "Real Real";
@@ -1405,13 +1408,6 @@ At `nspin = 2` this selects only the relaxation target; single-point runs still 
         item.unit = "nm";
         item.read_value = [](const Input_Item& item, Parameter& para) {
             size_t count = item.get_size();
-            if (count != 2)
-            {
-                const std::string supplied = longstring(item.str_values);
-                const std::string requirement = "count(" + item.label + ") = 2";
-                const std::string message = input_diagnostic(item.label, supplied, "explicit", requirement);
-                throw std::invalid_argument(message);
-            }
             para.input.abs_wavelen_range.clear();
             for (int i = 0; i < count; i++)
             {

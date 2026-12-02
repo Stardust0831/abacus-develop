@@ -184,6 +184,7 @@ void ReadInput::item_bse()
     }
     {
         Input_Item item("exciton_fixed_coordinate");
+        item.domain.set_size(6);
         item.annotation = "fixed hole and electron Cartesian coordinates (Bohr): hx hy hz ex ey ez";
         item.category = "Linear Response TDDFT";
         item.type = "Vector of Real (6 values)";
@@ -193,19 +194,6 @@ void ReadInput::item_bse()
         item.default_value = "0.0 0.0 0.0 0.0 0.0 0.0";
         item.read_value = [](const Input_Item& item, Parameter& para) {
             parse_expression(item.str_values, para.input.exciton_fixed_coordinate);
-            if (para.input.exciton_fixed_coordinate.size() != 6)
-            {
-                const std::string supplied = longstring(item.str_values);
-                const std::string requirement = "count(" + item.label + ") = 6";
-                const std::string message = input_diagnostic(item.label, supplied, "explicit", requirement);
-                throw std::invalid_argument(message);
-            }
-        };
-        item.check_value = [](const Input_Item&, const Parameter& para) {
-            if (para.input.exciton_fixed_coordinate.size() != 6)
-            {
-                ModuleBase::WARNING_QUIT("ReadInput", "exciton_fixed_coordinate should have exactly 6 values");
-            }
         };
         sync_doublevec(input.exciton_fixed_coordinate, 6, 0.0);
         this->add_item(item);

@@ -57,6 +57,11 @@ struct InputRequirement
     AvailabilityExpr require;
     bool resolve_defaults = false;
     InputValues fallbacks;
+    std::string target;
+    InputValue required;
+    bool satisfied(const InputValues& values) const;
+    std::string format() const;
+    std::vector<std::string> references() const;
     bool default_for(const std::string& target, const InputValues& values, InputValue& result) const;
 };
 
@@ -84,6 +89,10 @@ class InputDomain
     const std::vector<InputRequirement>& requirements() const;
     void require_when(const std::string& when, const std::string& require);
     void require_when(const std::string& when, const std::string& require, const InputValues& fallbacks);
+    void set_size(int size);
+    std::string validate_size(const std::string& label, const InputValue& value,
+                              const InputRequests& requests) const;
+    void require_when(const std::string& when, const InputValues& required);
     void scalar();
     void set_choices(const std::vector<std::string>& choices);
     // Predicates use "value", e.g. "value>0 and value<=1".
@@ -116,6 +125,7 @@ class InputDomain
     std::function<InputValue(const Parameter&)> getter_;
     std::function<void(Parameter&, const InputValue&)> setter_;
     std::vector<InputDefault> defaults_;
+    int size_ = -1;
     bool scalar_ = false;
     std::vector<std::string> choices_;
     AvailabilityExpr rule_;

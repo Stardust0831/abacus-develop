@@ -44,6 +44,16 @@ The resolver preserves an already accepted alternative. It never chooses a
 branch of an `or` expression on its own. `domain.add_requirement` remains the
 validation-only interface for dependencies without automatic defaults.
 
+Preset values, including arrays, use `domain.require_when(condition,
+InputValues)`. The stored values drive assignment, equality checks, and generated
+requirements. Conditions retain the original explicit selection when a public
+preset is normalized to an internal implementation name.
+
+Declare a fixed array length with `domain.set_size(count)`. The common reader
+checks the parsed array before defaults or broadcasts can change its size, and
+the final validator checks resolved values. Do not write per-parameter length
+errors in read or reset callbacks.
+
 Declare ordinary conditional defaults with `item.default_when(condition,
 value)`. For a computed default, `item.domain.default_from` takes a condition,
 formula description and a function returning `InputValue` from a const

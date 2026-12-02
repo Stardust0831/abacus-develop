@@ -53,7 +53,7 @@ class InputTest : public testing::Test
 
     void reset_item(ModuleIO::ReadInput& reader, ModuleIO::Input_Item& item, Parameter& param)
     {
-        reader.resolve_defaults(item, param);
+        reader.resolve_defaults(item, param, {});
         if (item.reset_value) { item.reset_value(item, param); }
     }
 

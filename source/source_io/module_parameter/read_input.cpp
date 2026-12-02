@@ -276,7 +276,7 @@ ReadInput::ReadInput(const int& rank)
             for (const InputRequirement& rule : entry.second.domain.requirements())
             {
                 if (!rule.resolve_defaults) { continue; }
-                for (const std::string& target : input_references(rule.require))
+                for (const std::string& target : rule.references())
                 {
                     default_rules_[target].push_back(&rule);
                 }
@@ -563,7 +563,7 @@ std::string ReadInput::read_txt_input(Parameter& param, const std::string& filen
     return this->prepare_input(param);
 }
 
-void ReadInput::resolve_defaults(Input_Item& item, Parameter& param)
+void ReadInput::resolve_defaults(Input_Item& item, Parameter& param, const InputValues& requested)
 {
     if (item.is_explicit()) { return; }
     const std::map<std::string, std::vector<const InputRequirement*>>::const_iterator rules
@@ -577,6 +577,7 @@ void ReadInput::resolve_defaults(Input_Item& item, Parameter& param)
     item.domain.apply_default(param, values);
     values[item.label] = item.domain.value(param);
     if (rules == default_rules_.end()) { return; }
+    for (const InputValues::value_type& request : requested) { values[request.first] = request.second; }
     for (const InputRequirement* rule : rules->second)
     {
         InputValue required;
@@ -633,7 +634,16 @@ try
     for (ModuleIO::Input_Item*& readvalue_item: this->readvalue_items)
     {
         readvalue_item->read_value(*readvalue_item, param);
+        if (readvalue_item->domain.bound())
+        {
+            const InputValue value = readvalue_item->domain.value(param);
+            const std::string supplied = longstring(readvalue_item->str_values);
+            const InputRequests requests = {{readvalue_item->label, supplied}};
+            errors += readvalue_item->domain.validate_size(readvalue_item->label, value, requests);
+        }
     }
+
+    if (!errors.empty()) { return errors; }
 
 #if !defined(ABACUS_LIBXC_CUDA) || !defined(__CUDA)
     // Return a shared input error before the device reset hook probes rank 0 for a GPU.
@@ -657,7 +667,7 @@ try
     for (std::pair<std::string, ModuleIO::Input_Item>& input_item: this->input_lists)
     {
         Input_Item* resetvalue_item = &(input_item.second);
-        this->resolve_defaults(*resetvalue_item, param);
+        this->resolve_defaults(*resetvalue_item, param, supplied_values);
         if (resetvalue_item->reset_value != nullptr) 
         {
             resetvalue_item->reset_value(*resetvalue_item, param);
