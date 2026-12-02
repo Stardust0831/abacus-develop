@@ -15,6 +15,7 @@ void ReadInput::item_elec_stru()
     // Please preserve this ordering when adding new parameters.
     {
         Input_Item item("basis_type");
+        item.add_choice_requirement("lcao_in_pw", "init_wfc==nao");
         item.add_choice_requirement("pw", "gamma_only==false");
         item.domain.require_when("basis_type in [pw, lcao_in_pw] or calculation==get_wf", "bx==1 and by==1 and bz==1");
         item.domain.set_choices({"pw", "lcao", "lcao_in_pw"});

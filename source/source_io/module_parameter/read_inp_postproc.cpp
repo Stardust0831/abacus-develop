@@ -276,6 +276,7 @@ void ReadInput::item_postprocess()
     // berry_wannier
     {
         Input_Item item("berry_phase");
+        item.add_choice_requirement("true", "symmetry==-1");
         item.annotation = "calculate berry phase or not";
         item.category = "Berry phase and wannier90 interface";
         item.type = "Boolean";
@@ -378,27 +379,7 @@ void ReadInput::item_postprocess()
 * 2: The overlap between atomic orbitals is calculated using grid integration. The radial grid points are generated using the Gauss-Legendre method, while the spherical grid points are generated using the Lebedev-Laikov method.)";
         item.default_value = "1";
         item.unit = "";
-        item.reset_value = [this](const Input_Item& item, Parameter& para) {
-            /*
-                       Developer's notes: on the repair of lcao_in_pw
-
-                       lcao_in_pw is a special basis_type, for scf calculation,
-                      it follows workflow of pw, but for nscf the toW90
-                      calculation, the interface is in ESolver_KS_LCAO_elec,
-                       therefore lcao_in_pw for towannier90 calculation follows
-                      lcao.
-
-                       In the future lcao_in_pw will have its own ESolver.
-
-                       2023/12/22 use new psi_base to expand numerical
-                      atomic orbitals, ykhuang
-                   */
-            if (para.input.towannier90 && para.input.basis_type == "lcao_in_pw")
-            {
-                this->reset_or_require(para, "wannier_method", para.input.wannier_method, 1,
-                    "towannier90==true and basis_type==lcao_in_pw");
-            }
-        };
+        item.domain.require_when("towannier90==true and basis_type==lcao_in_pw", "wannier_method==1");
         read_sync_int(input.wannier_method);
         this->add_item(item);
     }

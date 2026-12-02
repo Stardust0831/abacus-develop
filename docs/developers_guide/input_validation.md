@@ -49,6 +49,13 @@ InputValues)`. The stored values drive assignment, equality checks, and generate
 requirements. Conditions retain the original explicit selection when a public
 preset is normalized to an internal implementation name.
 
+For a constraint on one integer-array component, use
+`item.require_element(condition, index, value)`. An overload accepts the allowed
+values and an explicit fallback, for example
+`item.require_element(condition, 0, {0, 2}, 0)`. Resolution preserves the other
+components, such as output precision. The same stored choices generate the
+requirement text and perform the check.
+
 Declare a fixed array length with `domain.set_size(count)`. The common reader
 checks the parsed array before defaults or broadcasts can change its size, and
 the final validator checks resolved values. Do not write per-parameter length

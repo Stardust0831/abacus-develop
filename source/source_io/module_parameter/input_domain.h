@@ -59,6 +59,8 @@ struct InputRequirement
     InputValues fallbacks;
     std::string target;
     InputValue required;
+    int element = -1;
+    std::vector<int> choices;
     bool satisfied(const InputValues& values) const;
     std::string format() const;
     std::vector<std::string> references() const;
@@ -89,6 +91,8 @@ class InputDomain
     const std::vector<InputRequirement>& requirements() const;
     void require_when(const std::string& when, const std::string& require);
     void require_when(const std::string& when, const std::string& require, const InputValues& fallbacks);
+    void require_element(const std::string& when, const std::string& target, int index,
+                         const std::vector<int>& choices, int fallback);
     void set_size(int size);
     std::string validate_size(const std::string& label, const InputValue& value,
                               const InputRequests& requests) const;

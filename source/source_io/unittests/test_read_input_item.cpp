@@ -601,7 +601,7 @@ TEST_F(InputTest, Item_test)
         std::vector<std::pair<std::string, ModuleIO::Input_Item>>::iterator it = find_label("diago_proc", readinput.input_lists);
         TestParameters::input(param).diago_proc = 0;
         GlobalV::NPROC = 1;
-        reset_item(readinput, it->second, param);
+        it->second.reset_value(it->second, param);
         EXPECT_EQ(TestParameters::input(param).diago_proc, 1);
     }
     { // cal_force
@@ -628,12 +628,12 @@ TEST_F(InputTest, Item_test)
         std::vector<std::pair<std::string, ModuleIO::Input_Item>>::iterator it = find_label("ecutrho", readinput.input_lists);
         TestParameters::input(param).ecutwfc = 1;
         TestParameters::input(param).ecutrho = 0;
-        reset_item(readinput, it->second, param);
+        it->second.reset_value(it->second, param);
         EXPECT_EQ(TestParameters::input(param).ecutrho, 4);
         TestParameters::input(param).nx = 0;
         TestParameters::input(param).ecutrho = 5;
         TestParameters::input(param).ecutwfc = 1;
-        reset_item(readinput, it->second, param);
+        it->second.reset_value(it->second, param);
         EXPECT_EQ(TestParameters::sys(param).double_grid, true);
 
         TestParameters::input(param).ecutwfc = 1;
@@ -648,7 +648,7 @@ TEST_F(InputTest, Item_test)
         TestParameters::input(param).pw_diag_thr = 1.0e-2;
         TestParameters::input(param).calculation = "get_s";
         TestParameters::input(param).basis_type = "pw";
-        reset_item(readinput, it->second, param);
+        it->second.reset_value(it->second, param);
         EXPECT_EQ(TestParameters::input(param).pw_diag_thr, 1.0e-5);
     }
     { // nb2d
@@ -682,12 +682,12 @@ TEST_F(InputTest, Item_test)
         std::vector<std::pair<std::string, ModuleIO::Input_Item>>::iterator it = find_label("scf_thr_type", readinput.input_lists);
         TestParameters::input(param).scf_thr_type = -1;
         TestParameters::input(param).basis_type = "lcao";
-        reset_item(readinput, it->second, param);
+        it->second.reset_value(it->second, param);
         EXPECT_EQ(TestParameters::input(param).scf_thr_type, 2);
 
         TestParameters::input(param).scf_thr_type = -1;
         TestParameters::input(param).basis_type = "pw";
-        reset_item(readinput, it->second, param);
+        it->second.reset_value(it->second, param);
         EXPECT_EQ(TestParameters::input(param).scf_thr_type, 1);
     }
     { // init_wfc
@@ -814,29 +814,29 @@ TEST_F(InputTest, Item_test)
         std::vector<std::pair<std::string, ModuleIO::Input_Item>>::iterator it = find_label("chg_extrap", readinput.input_lists);
         TestParameters::input(param).chg_extrap = "default";
         TestParameters::input(param).calculation = "md";
-        reset_item(readinput, it->second, param);
+        it->second.reset_value(it->second, param);
         EXPECT_EQ(TestParameters::input(param).chg_extrap, "second-order");
 
         TestParameters::input(param).chg_extrap = "default";
         TestParameters::input(param).calculation = "relax";
-        reset_item(readinput, it->second, param);
+        it->second.reset_value(it->second, param);
         EXPECT_EQ(TestParameters::input(param).chg_extrap, "first-order");
 
         TestParameters::input(param).chg_extrap = "default";
         TestParameters::input(param).calculation = "scf";
         TestParameters::input(param).socket_driver = true;
-        reset_item(readinput, it->second, param);
+        it->second.reset_value(it->second, param);
         EXPECT_EQ(TestParameters::input(param).chg_extrap, "first-order");
 
         TestParameters::input(param).chg_extrap = "default";
         TestParameters::input(param).calculation = "none";
         TestParameters::input(param).socket_driver = false;
-        reset_item(readinput, it->second, param);
+        it->second.reset_value(it->second, param);
         EXPECT_EQ(TestParameters::input(param).chg_extrap, "atomic");
 
         TestParameters::input(param).chg_extrap = "none";
         TestParameters::input(param).calculation = "get_wf";
-        reset_item(readinput, it->second, param);
+        it->second.reset_value(it->second, param);
         EXPECT_EQ(TestParameters::input(param).chg_extrap, "atomic");
     }
     { // out_chg
@@ -1069,11 +1069,11 @@ TEST_F(InputTest, Item_test)
         std::vector<std::pair<std::string, ModuleIO::Input_Item>>::iterator it = find_label("read_file_dir", readinput.input_lists);
         TestParameters::input(param).read_file_dir = "auto";
         TestParameters::input(param).suffix = "test";
-        reset_item(readinput, it->second, param);
+        it->second.reset_value(it->second, param);
         EXPECT_EQ(TestParameters::input(param).read_file_dir, "OUT.test/");
 
         TestParameters::input(param).read_file_dir = "test";
-        reset_item(readinput, it->second, param);
+        it->second.reset_value(it->second, param);
         EXPECT_EQ(TestParameters::input(param).read_file_dir, "test/");
     }
     { // nx
@@ -1108,7 +1108,7 @@ TEST_F(InputTest, Item_test)
         TestParameters::sys(param).double_grid = false;
         TestParameters::input(param).ndx = 2;
         TestParameters::input(param).nx = 1;
-        reset_item(readinput, it->second, param);
+        it->second.reset_value(it->second, param);
         EXPECT_EQ(TestParameters::sys(param).double_grid, true);
 
         TestParameters::input(param).ndx = 1;
@@ -1131,7 +1131,7 @@ TEST_F(InputTest, Item_test)
         TestParameters::sys(param).double_grid = false;
         TestParameters::input(param).ndy = 2;
         TestParameters::input(param).ny = 1;
-        reset_item(readinput, it->second, param);
+        it->second.reset_value(it->second, param);
         EXPECT_EQ(TestParameters::sys(param).double_grid, true);
 
         TestParameters::input(param).ndy = 1;
@@ -1154,7 +1154,7 @@ TEST_F(InputTest, Item_test)
         TestParameters::sys(param).double_grid = false;
         TestParameters::input(param).ndz = 2;
         TestParameters::input(param).nz = 1;
-        reset_item(readinput, it->second, param);
+        it->second.reset_value(it->second, param);
         EXPECT_EQ(TestParameters::sys(param).double_grid, true);
 
         TestParameters::input(param).ndz = 1;
@@ -1183,13 +1183,13 @@ TEST_F(InputTest, Item_test)
         std::vector<std::pair<std::string, ModuleIO::Input_Item>>::iterator it = find_label("ks_solver", readinput.input_lists);
         TestParameters::input(param).ks_solver = "default";
         TestParameters::input(param).basis_type = "pw";
-        reset_item(readinput, it->second, param);
+        it->second.reset_value(it->second, param);
         EXPECT_EQ(TestParameters::input(param).ks_solver, "cg");
 
         TestParameters::input(param).ks_solver = "default";
         TestParameters::input(param).basis_type = "lcao";
         TestParameters::input(param).device = "gpu";
-        reset_item(readinput, it->second, param);
+        it->second.reset_value(it->second, param);
         EXPECT_EQ(TestParameters::input(param).ks_solver, "cusolver");
 
         TestParameters::input(param).ks_solver = "genelpa";
@@ -1202,18 +1202,18 @@ TEST_F(InputTest, Item_test)
 #ifdef __ELPA
         TestParameters::input(param).towannier90 = true;
         TestParameters::input(param).basis_type = "lcao_in_pw";
-        reset_item(readinput, it->second, param);
+        it->second.reset_value(it->second, param);
         EXPECT_EQ(TestParameters::input(param).ks_solver, "genelpa");
 #else
 #ifdef __MPI
         TestParameters::input(param).towannier90 = true;
         TestParameters::input(param).basis_type = "lcao_in_pw";
-        reset_item(readinput, it->second, param);
+        it->second.reset_value(it->second, param);
         EXPECT_EQ(TestParameters::input(param).ks_solver, "scalapack_gvx");
 #else
         TestParameters::input(param).towannier90 = true;
         TestParameters::input(param).basis_type = "lcao_in_pw";
-        reset_item(readinput, it->second, param);
+        it->second.reset_value(it->second, param);
         EXPECT_EQ(TestParameters::input(param).ks_solver, "lapack");
 #endif
 #endif
@@ -1276,7 +1276,7 @@ TEST_F(InputTest, Item_test)
         TestParameters::input(param).out_stru = 1;
         // The item is not user-read in this test; the reset rule applies.
         it->second.str_values.clear();
-        reset_item(readinput, it->second, param);
+        it->second.reset_value(it->second, param);
         EXPECT_EQ(TestParameters::input(param).out_stru, 0);
     }
     { // cal_stress
@@ -1332,18 +1332,18 @@ TEST_F(InputTest, Item_test)
         std::vector<std::pair<std::string, ModuleIO::Input_Item>>::iterator it = find_label("force_thr", readinput.input_lists);
         TestParameters::input(param).force_thr = -1;
         TestParameters::input(param).force_thr_ev = -1;
-        reset_item(readinput, it->second, param);
+        it->second.reset_value(it->second, param);
         EXPECT_EQ(TestParameters::input(param).force_thr, 1.0e-3);
         EXPECT_EQ(TestParameters::input(param).force_thr_ev, 1.0e-3 * 13.6058 / 0.529177);
 
         TestParameters::input(param).force_thr = -1;
         TestParameters::input(param).force_thr_ev = 1.0e-3 * 13.6058 / 0.529177;
-        reset_item(readinput, it->second, param);
+        it->second.reset_value(it->second, param);
         EXPECT_EQ(TestParameters::input(param).force_thr, 1.0e-3);
 
         TestParameters::input(param).force_thr = 1.0e-3;
         TestParameters::input(param).force_thr_ev = 1.0e-3 * 13.6058 / 0.529177;
-        reset_item(readinput, it->second, param);
+        it->second.reset_value(it->second, param);
         EXPECT_EQ(TestParameters::input(param).force_thr, 1.0e-3);
         EXPECT_EQ(TestParameters::input(param).force_thr_ev, 1.0e-3 * 13.6058 / 0.529177);
     }
@@ -1352,7 +1352,7 @@ TEST_F(InputTest, Item_test)
         TestParameters::input(param).out_level = "0";
         TestParameters::input(param).calculation = "md";
         TestParameters::sys(param).out_md_control = false;
-        reset_item(readinput, it->second, param);
+        it->second.reset_value(it->second, param);
         EXPECT_EQ(TestParameters::input(param).out_level, "m");
     }
     { // out_dmk
@@ -1444,7 +1444,7 @@ TEST_F(InputTest, Item_test)
         std::vector<std::pair<std::string, ModuleIO::Input_Item>>::iterator it = find_label("basis_type", readinput.input_lists);
         TestParameters::input(param).basis_type = "lcao_in_pw";
         TestParameters::input(param).towannier90 = true;
-        reset_item(readinput, it->second, param);
+        it->second.reset_value(it->second, param);
         EXPECT_EQ(TestParameters::input(param).basis_type, "lcao");
 
         TestParameters::input(param).basis_type = "gauss";
@@ -1492,7 +1492,7 @@ TEST_F(InputTest, Item_test)
         TestParameters::input(param).lcao_ecut = 0;
         TestParameters::input(param).ecutwfc = 1;
         TestParameters::input(param).basis_type = "lcao";
-        reset_item(readinput, it->second, param);
+        it->second.reset_value(it->second, param);
         EXPECT_EQ(TestParameters::input(param).lcao_ecut, 1);
     }
     { // out_mat_hs
@@ -2045,13 +2045,13 @@ TEST_F(InputTest, Item_test2)
         std::vector<std::pair<std::string, ModuleIO::Input_Item>>::iterator it = find_label("vdw_s6", readinput.input_lists);
         TestParameters::input(param).vdw_s6 = "default";
         TestParameters::input(param).vdw_method = "d2";
-        reset_item(readinput, it->second, param);
+        it->second.reset_value(it->second, param);
         EXPECT_EQ(TestParameters::input(param).vdw_s6, "0.75");
 
         // dftd3 parameter will not get its value here
         TestParameters::input(param).vdw_s6 = "default";
         TestParameters::input(param).vdw_method = "d3_0";
-        reset_item(readinput, it->second, param);
+        it->second.reset_value(it->second, param);
         // EXPECT_EQ(TestParameters::input(param).vdw_s6, "1.0");
         EXPECT_EQ(TestParameters::input(param).vdw_s6, "default");
     }
@@ -2059,13 +2059,13 @@ TEST_F(InputTest, Item_test2)
         std::vector<std::pair<std::string, ModuleIO::Input_Item>>::iterator it = find_label("vdw_s8", readinput.input_lists);
         TestParameters::input(param).vdw_s8 = "default";
         TestParameters::input(param).vdw_method = "d3_0";
-        reset_item(readinput, it->second, param);
+        it->second.reset_value(it->second, param);
         // EXPECT_EQ(TestParameters::input(param).vdw_s8, "0.722");
         EXPECT_EQ(TestParameters::input(param).vdw_s8, "default");
 
         TestParameters::input(param).vdw_s8 = "default";
         TestParameters::input(param).vdw_method = "d3_bj";
-        reset_item(readinput, it->second, param);
+        it->second.reset_value(it->second, param);
         // EXPECT_EQ(TestParameters::input(param).vdw_s8, "0.7875");
         EXPECT_EQ(TestParameters::input(param).vdw_s8, "default");
     }
@@ -2073,13 +2073,13 @@ TEST_F(InputTest, Item_test2)
         std::vector<std::pair<std::string, ModuleIO::Input_Item>>::iterator it = find_label("vdw_a1", readinput.input_lists);
         TestParameters::input(param).vdw_a1 = "default";
         TestParameters::input(param).vdw_method = "d3_0";
-        reset_item(readinput, it->second, param);
+        it->second.reset_value(it->second, param);
         // EXPECT_EQ(TestParameters::input(param).vdw_a1, "1.217");
         EXPECT_EQ(TestParameters::input(param).vdw_a1, "default");
 
         TestParameters::input(param).vdw_a1 = "default";
         TestParameters::input(param).vdw_method = "d3_bj";
-        reset_item(readinput, it->second, param);
+        it->second.reset_value(it->second, param);
         // EXPECT_EQ(TestParameters::input(param).vdw_a1, "0.4289");
         EXPECT_EQ(TestParameters::input(param).vdw_a1, "default");
     }
@@ -2087,13 +2087,13 @@ TEST_F(InputTest, Item_test2)
         std::vector<std::pair<std::string, ModuleIO::Input_Item>>::iterator it = find_label("vdw_a2", readinput.input_lists);
         TestParameters::input(param).vdw_a2 = "default";
         TestParameters::input(param).vdw_method = "d3_0";
-        reset_item(readinput, it->second, param);
+        it->second.reset_value(it->second, param);
         // EXPECT_EQ(TestParameters::input(param).vdw_a2, "1.0");
         EXPECT_EQ(TestParameters::input(param).vdw_a2, "default");
 
         TestParameters::input(param).vdw_a2 = "default";
         TestParameters::input(param).vdw_method = "d3_bj";
-        reset_item(readinput, it->second, param);
+        it->second.reset_value(it->second, param);
         // EXPECT_EQ(TestParameters::input(param).vdw_a2, "4.4407");
         EXPECT_EQ(TestParameters::input(param).vdw_a2, "default");
     }
@@ -2125,22 +2125,22 @@ TEST_F(InputTest, Item_test2)
         std::vector<std::pair<std::string, ModuleIO::Input_Item>>::iterator it = find_label("vdw_cutoff_radius", readinput.input_lists);
         TestParameters::input(param).vdw_cutoff_radius = "default";
         TestParameters::input(param).vdw_method = "d2";
-        reset_item(readinput, it->second, param);
+        it->second.reset_value(it->second, param);
         EXPECT_EQ(TestParameters::input(param).vdw_cutoff_radius, "56.6918");
 
         TestParameters::input(param).vdw_cutoff_radius = "default";
         TestParameters::input(param).vdw_method = "d3_0";
-        reset_item(readinput, it->second, param);
+        it->second.reset_value(it->second, param);
         EXPECT_EQ(TestParameters::input(param).vdw_cutoff_radius, "60");
 
         TestParameters::input(param).vdw_cutoff_radius = "default";
         TestParameters::input(param).vdw_method = "d3_bj";
-        reset_item(readinput, it->second, param);
+        it->second.reset_value(it->second, param);
         EXPECT_EQ(TestParameters::input(param).vdw_cutoff_radius, "60");
 
         TestParameters::input(param).vdw_cutoff_radius = "default";
         TestParameters::input(param).vdw_method = "none";
-        reset_item(readinput, it->second, param);
+        it->second.reset_value(it->second, param);
         EXPECT_EQ(TestParameters::input(param).vdw_cutoff_radius, "0");
 
         TestParameters::input(param).vdw_cutoff_radius = "-1";
@@ -2214,81 +2214,81 @@ TEST_F(InputTest, Item_test2)
         std::vector<std::pair<std::string, ModuleIO::Input_Item>>::iterator it = find_label("exx_fock_alpha", readinput.input_lists);
         TestParameters::input(param).exx_fock_alpha[0] = "default";
         TestParameters::input(param).dft_functional = "HF";
-        reset_item(readinput, it->second, param);
+        it->second.reset_value(it->second, param);
         EXPECT_EQ(TestParameters::input(param).exx_fock_alpha[0], "1");
 
         TestParameters::input(param).exx_fock_alpha[0] = "default";
         TestParameters::input(param).dft_functional = "PBE0";
-        reset_item(readinput, it->second, param);
+        it->second.reset_value(it->second, param);
         EXPECT_EQ(TestParameters::input(param).exx_fock_alpha[0], "0.25");
 
         TestParameters::input(param).exx_fock_alpha[0] = "default";
         TestParameters::input(param).dft_functional = "SCAN0";
-        reset_item(readinput, it->second, param);
+        it->second.reset_value(it->second, param);
         EXPECT_EQ(TestParameters::input(param).exx_fock_alpha[0], "0.25");
 
         TestParameters::input(param).exx_fock_alpha[0] = "default";
         TestParameters::input(param).dft_functional = "cam_pbeh";
-        reset_item(readinput, it->second, param);
+        it->second.reset_value(it->second, param);
         EXPECT_EQ(TestParameters::input(param).exx_fock_alpha[0], "0.2");
     }
     { // exx_erfc_alpha
         std::vector<std::pair<std::string, ModuleIO::Input_Item>>::iterator it = find_label("exx_erfc_alpha", readinput.input_lists);
         TestParameters::input(param).exx_erfc_alpha[0] = "default";
         TestParameters::input(param).dft_functional = "HSE";
-        reset_item(readinput, it->second, param);
+        it->second.reset_value(it->second, param);
         EXPECT_EQ(TestParameters::input(param).exx_erfc_alpha[0], "0.25");
 
         TestParameters::input(param).exx_erfc_alpha[0] = "default";
         TestParameters::input(param).dft_functional = "lc_wpbe";
-        reset_item(readinput, it->second, param);
+        it->second.reset_value(it->second, param);
         EXPECT_EQ(TestParameters::input(param).exx_erfc_alpha[0], "-1");
 
         TestParameters::input(param).exx_erfc_alpha[0] = "default";
         TestParameters::input(param).dft_functional = "lrc_wpbe";
-        reset_item(readinput, it->second, param);
+        it->second.reset_value(it->second, param);
         EXPECT_EQ(TestParameters::input(param).exx_erfc_alpha[0], "-1");
 
         TestParameters::input(param).exx_erfc_alpha[0] = "default";
         TestParameters::input(param).dft_functional = "lrc_wpbeh";
-        reset_item(readinput, it->second, param);
+        it->second.reset_value(it->second, param);
         EXPECT_EQ(TestParameters::input(param).exx_erfc_alpha[0], "-0.8");
 
         TestParameters::input(param).exx_erfc_alpha[0] = "default";
         TestParameters::input(param).dft_functional = "cam_pbeh";
-        reset_item(readinput, it->second, param);
+        it->second.reset_value(it->second, param);
         EXPECT_EQ(TestParameters::input(param).exx_erfc_alpha[0], "0.8");
     }
     { // exx_erfc_omega
         std::vector<std::pair<std::string, ModuleIO::Input_Item>>::iterator it = find_label("exx_erfc_omega", readinput.input_lists);
         TestParameters::input(param).exx_erfc_omega[0] = "default";
         TestParameters::input(param).dft_functional = "lc_pbe";
-        reset_item(readinput, it->second, param);
+        it->second.reset_value(it->second, param);
         EXPECT_EQ(TestParameters::input(param).exx_erfc_omega[0], "0.33");
 
         TestParameters::input(param).exx_erfc_omega[0] = "default";
         TestParameters::input(param).dft_functional = "lc_wpbe";
-        reset_item(readinput, it->second, param);
+        it->second.reset_value(it->second, param);
         EXPECT_EQ(TestParameters::input(param).exx_erfc_omega[0], "0.4");
 
         TestParameters::input(param).exx_erfc_omega[0] = "default";
         TestParameters::input(param).dft_functional = "lrc_wpbe";
-        reset_item(readinput, it->second, param);
+        it->second.reset_value(it->second, param);
         EXPECT_EQ(TestParameters::input(param).exx_erfc_omega[0], "0.3");
 
         TestParameters::input(param).exx_erfc_omega[0] = "default";
         TestParameters::input(param).dft_functional = "lrc_wpbeh";
-        reset_item(readinput, it->second, param);
+        it->second.reset_value(it->second, param);
         EXPECT_EQ(TestParameters::input(param).exx_erfc_omega[0], "0.2");
 
         TestParameters::input(param).exx_erfc_omega[0] = "default";
         TestParameters::input(param).dft_functional = "cam_pbeh";
-        reset_item(readinput, it->second, param);
+        it->second.reset_value(it->second, param);
         EXPECT_EQ(TestParameters::input(param).exx_erfc_omega[0], "0.7");
 
         TestParameters::input(param).exx_erfc_omega[0] = "default";
         TestParameters::input(param).dft_functional = "hse";
-        reset_item(readinput, it->second, param);
+        it->second.reset_value(it->second, param);
         EXPECT_EQ(TestParameters::input(param).exx_erfc_omega[0], "0.11");
     }
     { // exx_hybrid_step
@@ -2303,12 +2303,12 @@ TEST_F(InputTest, Item_test2)
         std::vector<std::pair<std::string, ModuleIO::Input_Item>>::iterator it = find_label("exx_real_number", readinput.input_lists);
         TestParameters::input(param).exx_real_number = "default";
         TestParameters::input(param).gamma_only = true;
-        reset_item(readinput, it->second, param);
+        it->second.reset_value(it->second, param);
         EXPECT_EQ(TestParameters::input(param).exx_real_number, "1");
 
         TestParameters::input(param).exx_real_number = "default";
         TestParameters::input(param).gamma_only = false;
-        reset_item(readinput, it->second, param);
+        it->second.reset_value(it->second, param);
         EXPECT_EQ(TestParameters::input(param).exx_real_number, "0");
     }
     { // exx_singluarity_correction
@@ -2316,36 +2316,36 @@ TEST_F(InputTest, Item_test2)
         TestParameters::input(param).basis_type = "lcao";
         TestParameters::input(param).exx_singularity_correction = "default";
         TestParameters::input(param).dft_functional = "HF";
-        reset_item(readinput, it->second, param);
+        it->second.reset_value(it->second, param);
         EXPECT_EQ(TestParameters::input(param).exx_singularity_correction, "spencer");
 
         TestParameters::input(param).exx_singularity_correction = "default";
         TestParameters::input(param).dft_functional = "PBE0";
-        reset_item(readinput, it->second, param);
+        it->second.reset_value(it->second, param);
         EXPECT_EQ(TestParameters::input(param).exx_singularity_correction, "spencer");
 
         TestParameters::input(param).exx_singularity_correction = "default";
         TestParameters::input(param).dft_functional = "HSE";
-        reset_item(readinput, it->second, param);
+        it->second.reset_value(it->second, param);
         EXPECT_EQ(TestParameters::input(param).exx_singularity_correction, "limits");
 
         TestParameters::input(param).basis_type = "pw";
         TestParameters::input(param).dft_functional = "PBE0";
         TestParameters::input(param).exx_singularity_correction = "default";
-        reset_item(readinput, it->second, param);
+        it->second.reset_value(it->second, param);
         EXPECT_EQ(TestParameters::input(param).exx_singularity_correction, "gygi");
 
         TestParameters::input(param).dft_functional = "HSE";
         TestParameters::input(param).exx_singularity_correction = "default";
         TestParameters::input(param).exx_gamma_extra = true;
-        reset_item(readinput, it->second, param);
+        it->second.reset_value(it->second, param);
         EXPECT_EQ(TestParameters::input(param).exx_singularity_correction, "limits");
         EXPECT_FALSE(TestParameters::input(param).exx_gamma_extra);
 
         std::vector<std::pair<std::string, ModuleIO::Input_Item>>::iterator gamma = find_label("exx_gamma_extra", readinput.input_lists);
         gamma->second.str_values = {"true"};
         TestParameters::input(param).exx_gamma_extra = true;
-        reset_item(readinput, it->second, param);
+        it->second.reset_value(it->second, param);
         EXPECT_TRUE(TestParameters::input(param).exx_gamma_extra);
         gamma->second.str_values.clear();
         TestParameters::input(param).exx_gamma_extra = false;
@@ -2354,27 +2354,27 @@ TEST_F(InputTest, Item_test2)
         std::vector<std::pair<std::string, ModuleIO::Input_Item>>::iterator it = find_label("exx_ccp_rmesh_times", readinput.input_lists);
         TestParameters::input(param).exx_ccp_rmesh_times = "default";
         TestParameters::input(param).dft_functional = "HF";
-        reset_item(readinput, it->second, param);
+        it->second.reset_value(it->second, param);
         EXPECT_EQ(TestParameters::input(param).exx_ccp_rmesh_times, "5");
 
         TestParameters::input(param).exx_ccp_rmesh_times = "default";
         TestParameters::input(param).dft_functional = "PBE0";
-        reset_item(readinput, it->second, param);
+        it->second.reset_value(it->second, param);
         EXPECT_EQ(TestParameters::input(param).exx_ccp_rmesh_times, "5");
 
         TestParameters::input(param).exx_ccp_rmesh_times = "default";
         TestParameters::input(param).dft_functional = "SCAN0";
-        reset_item(readinput, it->second, param);
+        it->second.reset_value(it->second, param);
         EXPECT_EQ(TestParameters::input(param).exx_ccp_rmesh_times, "5");
 
         TestParameters::input(param).exx_ccp_rmesh_times = "default";
         TestParameters::input(param).dft_functional = "HSE";
-        reset_item(readinput, it->second, param);
+        it->second.reset_value(it->second, param);
         EXPECT_EQ(TestParameters::input(param).exx_ccp_rmesh_times, "1.5");
 
         TestParameters::input(param).exx_ccp_rmesh_times = "default";
         TestParameters::input(param).dft_functional = "none";
-        reset_item(readinput, it->second, param);
+        it->second.reset_value(it->second, param);
         EXPECT_EQ(TestParameters::input(param).exx_ccp_rmesh_times, "1");
 
         TestParameters::input(param).exx_ccp_rmesh_times = "-1";
@@ -2567,21 +2567,21 @@ TEST_F(InputTest, Item_test2)
         std::vector<std::pair<std::string, ModuleIO::Input_Item>>::iterator it = find_label("dft_plus_u", readinput.input_lists);
         TestParameters::input(param).dft_plus_u = 1;
         TestParameters::input(param).l_channel = {-1, -1};
-        reset_item(readinput, it->second, param);
+        it->second.reset_value(it->second, param);
         EXPECT_EQ(TestParameters::input(param).dft_plus_u, 0);
     }
     { // uramping
         std::vector<std::pair<std::string, ModuleIO::Input_Item>>::iterator it = find_label("uramping", readinput.input_lists);
         TestParameters::sys(param).uramping = 1;
         TestParameters::input(param).l_channel = {-1, -1};
-        reset_item(readinput, it->second, param);
+        it->second.reset_value(it->second, param);
         EXPECT_EQ(TestParameters::sys(param).uramping, 0);
     }
     { // onsite_radius
         std::vector<std::pair<std::string, ModuleIO::Input_Item>>::iterator it = find_label("onsite_radius", readinput.input_lists);
         TestParameters::input(param).onsite_radius = 0.0;
         TestParameters::input(param).dft_plus_u = 1;
-        reset_item(readinput, it->second, param);
+        it->second.reset_value(it->second, param);
         EXPECT_EQ(TestParameters::input(param).onsite_radius, 3.0);
     }
     { // hubbard_u
@@ -2626,7 +2626,7 @@ TEST_F(InputTest, Item_test2)
         std::vector<std::pair<std::string, ModuleIO::Input_Item>>::iterator it = find_label("bessel_nao_ecut", readinput.input_lists);
         TestParameters::input(param).bessel_nao_ecut = "default";
         TestParameters::input(param).ecutwfc = 1.0;
-        reset_item(readinput, it->second, param);
+        it->second.reset_value(it->second, param);
         EXPECT_EQ(std::stod(TestParameters::input(param).bessel_nao_ecut), 1.0);
 
         TestParameters::input(param).bessel_nao_ecut = "-1";
@@ -2647,7 +2647,7 @@ TEST_F(InputTest, Item_test2)
         std::vector<std::pair<std::string, ModuleIO::Input_Item>>::iterator it = find_label("bessel_descriptor_ecut", readinput.input_lists);
         TestParameters::input(param).bessel_descriptor_ecut = "default";
         TestParameters::input(param).ecutwfc = 1.0;
-        reset_item(readinput, it->second, param);
+        it->second.reset_value(it->second, param);
         EXPECT_EQ(std::stod(TestParameters::input(param).bessel_descriptor_ecut), 1.0);
 
         TestParameters::input(param).bessel_descriptor_ecut = "-1";
@@ -2729,21 +2729,21 @@ TEST_F(InputTest, Item_test2)
 
         TestParameters::input(param).qo_basis = "hydrogen";
         TestParameters::input(param).qo_strategy = {"all"};
-        reset_item(readinput, it->second, param);
+        it->second.reset_value(it->second, param);
         EXPECT_EQ(TestParameters::input(param).qo_strategy.size(), 2);
         EXPECT_EQ(TestParameters::input(param).qo_strategy[0], "all");
         EXPECT_EQ(TestParameters::input(param).qo_strategy[1], "all");
 
         TestParameters::input(param).qo_strategy = {};
         TestParameters::input(param).qo_basis = "hydrogen";
-        reset_item(readinput, it->second, param);
+        it->second.reset_value(it->second, param);
         EXPECT_EQ(TestParameters::input(param).qo_strategy.size(), 2);
         EXPECT_EQ(TestParameters::input(param).qo_strategy[0], "energy-valence");
         EXPECT_EQ(TestParameters::input(param).qo_strategy[1], "energy-valence");
 
         TestParameters::input(param).qo_strategy = {};
         TestParameters::input(param).qo_basis = "pswfc";
-        reset_item(readinput, it->second, param);
+        it->second.reset_value(it->second, param);
         EXPECT_EQ(TestParameters::input(param).qo_strategy.size(), 2);
         EXPECT_EQ(TestParameters::input(param).qo_strategy[0], "all");
         EXPECT_EQ(TestParameters::input(param).qo_strategy[1], "all");
@@ -2751,7 +2751,7 @@ TEST_F(InputTest, Item_test2)
         TestParameters::input(param).qo_basis = "test";
         TestParameters::input(param).qo_strategy = {};
         testing::internal::CaptureStdout();
-        EXPECT_EXIT(reset_item(readinput, it->second, param), ::testing::ExitedWithCode(1), "");
+        EXPECT_EXIT(it->second.reset_value(it->second, param), ::testing::ExitedWithCode(1), "");
         output = testing::internal::GetCapturedStdout();
         EXPECT_THAT(output, testing::HasSubstr("NOTICE"));
     }
@@ -2762,19 +2762,19 @@ TEST_F(InputTest, Item_test2)
         it->second.str_values = {"0.2"};
         TestParameters::input(param).qo_screening_coeff = {0.2};
         TestParameters::input(param).qo_basis = "pswfc";
-        reset_item(readinput, it->second, param);
+        it->second.reset_value(it->second, param);
         EXPECT_EQ(TestParameters::input(param).qo_screening_coeff.size(), 2);
         EXPECT_EQ(TestParameters::input(param).qo_screening_coeff[0], 0.2);
         EXPECT_EQ(TestParameters::input(param).qo_screening_coeff[1], 0.2);
 
         TestParameters::input(param).qo_screening_coeff = {};
         TestParameters::input(param).qo_basis = "pswfc";
-        EXPECT_THROW(reset_item(readinput, it->second, param), std::invalid_argument);
+        EXPECT_THROW(it->second.reset_value(it->second, param), std::invalid_argument);
         EXPECT_TRUE(TestParameters::input(param).qo_screening_coeff.empty());
 
         TestParameters::input(param).qo_screening_coeff = {};
         TestParameters::input(param).qo_basis = "test";
-        EXPECT_THROW(reset_item(readinput, it->second, param), std::invalid_argument);
+        EXPECT_THROW(it->second.reset_value(it->second, param), std::invalid_argument);
 
         TestParameters::input(param).qo_screening_coeff = {0.2, -0.1};
         testing::internal::CaptureStdout();
@@ -3110,18 +3110,18 @@ TEST_F(InputTest, OutStru)
         // item.is_read() is true here.  Clear it to simulate the default path
         // where the user did not specify out_stru in INPUT.
         it->second.str_values.clear();
-        reset_item(readinput, it->second, param);
+        it->second.reset_value(it->second, param);
         EXPECT_EQ(TestParameters::input(param).out_stru, 0);
 
         TestParameters::input(param).calculation = "nscf";
         TestParameters::input(param).out_stru = 2;
-        reset_item(readinput, it->second, param);
+        it->second.reset_value(it->second, param);
         EXPECT_EQ(TestParameters::input(param).out_stru, 0);
 
         // Non-offlist calculation preserves value
         TestParameters::input(param).calculation = "cell-relax";
         TestParameters::input(param).out_stru = 1;
-        reset_item(readinput, it->second, param);
+        it->second.reset_value(it->second, param);
         EXPECT_EQ(TestParameters::input(param).out_stru, 1);
     }
 
@@ -3130,13 +3130,13 @@ TEST_F(InputTest, OutStru)
         it->second.str_values = {"1"}; // simulate user-specified out_stru
         TestParameters::input(param).calculation = "nscf";
         TestParameters::input(param).out_stru = 1;
-        reset_item(readinput, it->second, param);
+        it->second.reset_value(it->second, param);
         EXPECT_EQ(TestParameters::input(param).out_stru, 1);
 
         it->second.str_values = {"2"};
         TestParameters::input(param).calculation = "get_wf";
         TestParameters::input(param).out_stru = 2;
-        reset_item(readinput, it->second, param);
+        it->second.reset_value(it->second, param);
         EXPECT_EQ(TestParameters::input(param).out_stru, 2);
 
         // Clean up so later tests are not affected.
@@ -3203,6 +3203,7 @@ TEST_F(InputTest, LRFixedFieldRejectsForcesAndRelaxation)
         Input_para& input = TestParameters::input(param);
         input.esolver_type = solver;
         input.efield_flag = true;
+        input.symmetry = "0";
         input.calculation = "scf";
         input.cal_force = false;
         check_item(it->second, param);

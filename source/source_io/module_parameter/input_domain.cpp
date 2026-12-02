@@ -194,12 +194,26 @@ bool InputRequirement::satisfied(const InputValues& values) const
 {
     if (target.empty()) { return evaluate_input_condition(require, values); }
     const InputValue& actual = values.at(target);
+    if (element >= 0)
+    {
+        const int value = static_cast<int>(actual.numbers.at(element));
+        return std::find(choices.begin(), choices.end(), value) != choices.end();
+    }
     return actual.kind == required.kind && actual.numbers == required.numbers && actual.strings == required.strings;
 }
 std::string InputRequirement::format() const
 {
     if (target.empty()) { return format_input_condition(require); }
-    return input_equality(target, required);
+    if (element < 0) { return input_equality(target, required); }
+    const std::string name = target + "[" + std::to_string(element) + "]";
+    if (choices.size() == 1) { return input_equality(name, required); }
+    std::vector<std::string> alternatives;
+    for (const int choice : choices)
+    {
+        const InputValue value(choice);
+        alternatives.push_back("(" + input_equality(name, value) + ")");
+    }
+    return join(alternatives, " or ");
 }
 std::vector<std::string> InputRequirement::references() const
 {
@@ -211,7 +225,14 @@ std::vector<std::string> InputRequirement::references() const
 bool InputRequirement::default_for(const std::string& name, const InputValues& values, InputValue& result) const
 {
     if (!evaluate_input_condition(when, values)) { return false; }
-    if (name == target) { result = required; return true; }
+    if (name == target)
+    {
+        if (element < 0) { result = required; return true; }
+        if (satisfied(values)) { return false; }
+        result = values.at(target);
+        result.numbers.at(element) = required.numbers.front();
+        return true;
+    }
     if (equality_default(require, name, values, result)) { return true; }
     const InputValues::const_iterator fallback = fallbacks.find(name);
     if (fallback == fallbacks.end() || satisfied(values)) { return false; }
@@ -407,6 +428,18 @@ void InputDomain::require_when(const std::string& when, const InputValues& requi
         rule.resolve_defaults = true;
         requirements_.push_back(rule);
     }
+}
+void InputDomain::require_element(const std::string& when, const std::string& target, const int index,
+                                   const std::vector<int>& choices, const int fallback)
+{
+    InputRequirement rule;
+    rule.when = parse_availability(when);
+    rule.target = target;
+    rule.required = InputValue(fallback);
+    rule.element = index;
+    rule.choices = choices;
+    rule.resolve_defaults = true;
+    requirements_.push_back(rule);
 }
 void InputDomain::set_size(const int size) { size_ = size; }
 std::string InputDomain::validate_size(const std::string& label, const InputValue& value,

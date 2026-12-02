@@ -145,6 +145,9 @@ void ReadInput::item_system()
     }
     {
         Input_Item item("calculation");
+        item.domain.require_when("calculation==md", "symmetry in [0, -1]", {{"symmetry", InputValue("0")}});
+        item.add_choice_requirement("md", "md_restart==true or md_tfirst<0", "init_vel==true");
+        item.domain.require_when("calculation in [get_wf, get_pchg]", "init_wfc==file");
         item.add_choice_requirement("nscf", "scf_nmax==1");
         item.domain.require_when("calculation in [nscf, get_s]", "init_chg in [file, dm, dm_no_renormalize, hr]",
                                  {{"init_chg", InputValue("file")}});
@@ -253,6 +256,7 @@ Socket mode always computes energy. Force and stress extraction follows cal_forc
     }
     {
         Input_Item item("esolver_type");
+        item.add_choice_requirement("tddft", "symmetry==-1");
         item.add_choice_requirement("tddft", "exx_separate_loop==false");
         item.annotation = "the energy solver: ksdft, sdft, ofdft, tdofdft, tddft, lj, dp, ks-lr, lr, dfpt";
         item.category = "System variables";
@@ -358,51 +362,10 @@ Socket mode always computes energy. Force and stress extraction follows cal_forc
 [NOTE] When symmetry is enabled (value 1), k-points are reduced to the irreducible Brillouin zone (IBZ). For explicit k-point lists with custom weights (see KPT file), the custom weights are preserved during symmetry reduction. For Monkhorst-Pack grids, uniform weights are used.)";
         item.default_value = "1 normally; 0 or -1 depending on the calculation and enabled features.";
         read_sync_string(input.symmetry);
+        item.default_when("symmetry==default and lspinorb==true", "-1");
+        item.default_when("symmetry==default and (gamma_only==true or calculation in [nscf, get_s, get_pchg, get_wf])", "0");
+        item.default_when("symmetry==default", "1");
         item.reset_value = [this](const Input_Item& item, Parameter& para) {
-            if (para.input.symmetry == "default")
-            {
-                if (para.input.lspinorb == 1)
-                {
-                    para.input.symmetry = "-1";
-                }
-                else if (para.input.gamma_only || para.input.calculation == "nscf" || para.input.calculation == "get_s"
-                    || para.input.calculation == "get_pchg" || para.input.calculation == "get_wf")
-                {
-                    para.input.symmetry = "0"; // if md or exx, symmetry will be
-                                               // force-set to 0 or -1 later
-                }
-                else
-                {
-                    para.input.symmetry = "1";
-                }
-            }
-            if (para.input.calculation == "md" && para.input.symmetry != "-1")
-            {
-                const std::string requirement = "symmetry in [0, -1]";
-                this->reset_or_require(para, "symmetry", para.input.symmetry, "0",
-                    "calculation==md", requirement, {});
-            }
-            if (para.input.efield_flag && para.input.symmetry != "-1")
-            {
-                const std::string requirement = "symmetry in [0, -1]";
-                this->reset_or_require(para, "symmetry", para.input.symmetry, "0",
-                    "efield_flag==true", requirement, {});
-            }
-            if (para.input.esolver_type == "tddft")
-            {
-                this->reset_or_require(para, "symmetry", para.input.symmetry, "-1",
-                    "esolver_type==tddft");
-            }
-            if (para.input.qo_switch)
-            {
-                this->reset_or_require(para, "symmetry", para.input.symmetry, "-1",
-                    "qo_switch==true"); // disable kpoint reduce
-            }
-            if (para.input.berry_phase)
-            {
-                this->reset_or_require(para, "symmetry", para.input.symmetry, "-1",
-                    "berry_phase==true"); // disable kpoint reduce
-            }
             // Per-atom SCCS cavity widths can differ between equivalent atoms,
             // which the symmetry analysis does not see.
             const bool sccs_full = para.input.imp_sol == 2 && para.input.sccs_solvent_mode == "full";
@@ -729,31 +692,14 @@ For `basis_type=lcao_in_pw`, `init_wfc` must be `nao`.
         item.read_value = [](const Input_Item& item, Parameter& para) {
             parse_init_wfc(item.str_values, para.input);
         };
-        item.reset_value = [this](const Input_Item& item, Parameter& para) {
-            if ((para.input.calculation == "get_pchg" || para.input.calculation == "get_wf")
-                && para.input.init_wfc != "file")
-            {
-                this->reset_or_require(para, "init_wfc", para.input.init_wfc, "file",
-                    "calculation in [get_pchg, get_wf]");
-                para.input.init_wfc_file_format.clear();
-            }
-            if (para.input.basis_type == "lcao_in_pw")
-            {
-                if (para.input.init_wfc != "nao")
-                {
-                    this->reset_or_require(para, "init_wfc", para.input.init_wfc, "nao",
-                        "basis_type==lcao_in_pw");
-                    GlobalV::ofs_warning << "init_wfc is set to nao when "
-                                            "basis_type is lcao_in_pw"
-                                         << std::endl;
-                }
-                para.input.init_wfc_file_format.clear();
-            }
-            else if (para.input.init_wfc == "file" && para.input.init_wfc_file_format.empty())
+        item.reset_value = [](const Input_Item&, Parameter& para) {
+            if (para.input.init_wfc != "file") { para.input.init_wfc_file_format.clear(); }
+            else if (para.input.init_wfc_file_format.empty())
             {
                 para.input.init_wfc_file_format = para.input.basis_type == "lcao" ? "txt" : "binary";
             }
         };
+        sync_string(input.init_wfc);
         item.get_final_value = [](Input_Item& item, const Parameter& para) {
             item.final_value << para.input.init_wfc;
             if (para.input.init_wfc == "file")
@@ -761,7 +707,6 @@ For `basis_type=lcao_in_pw`, `init_wfc` must be `nao`.
                 item.final_value << " " << para.input.init_wfc_file_format;
             }
         };
-        add_string_bcast(input.init_wfc);
         add_string_bcast(input.init_wfc_file_format);
         item.check_value = [](const Input_Item& item, const Parameter& para) {
             const std::vector<std::string> valid_methods
@@ -818,16 +763,6 @@ For `basis_type=lcao_in_pw`, `init_wfc` must be `nao`.
         item.description = R"(* True: read the atom velocity (atomic unit : 1 a.u. = 21.877 Angstrom/fs) from the atom file (STRU) and determine the initial temperature md_tfirst. If md_tfirst is unset or less than zero, init_vel is autoset to be true.
 * False: assign value to atom velocity using Gaussian distributed random numbers.)";
         item.default_value = "False";
-        item.reset_value = [this](const Input_Item& item, Parameter& para) {
-            if (para.input.calculation == "md")
-            {
-                if (para.input.mdp.md_tfirst < 0 || para.input.mdp.md_restart)
-                {
-                    this->reset_or_require(para, "init_vel", para.input.init_vel, true,
-                        "calculation==md and (md_restart==true or md_tfirst<0)");
-                }
-            }
-        };
         read_sync_bool(input.init_vel);
         this->add_item(item);
     }

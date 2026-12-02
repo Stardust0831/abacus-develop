@@ -103,6 +103,21 @@ TEST_F(InputDomainReaderTest, SharedResolutionAppliesOwnedRequirements)
     EXPECT_NE(unsupported.find("nspin != 4"), std::string::npos);
 }
 
+TEST_F(InputDomainReaderTest, CombinedRequirementsPreserveValidDefaultsAndRejectConflicts)
+{
+    write_input("calculation md\nesolver_type tddft\nmd_tfirst 300\nefield_flag true\n");
+    ModuleIO::ReadInput reader(0);
+    reader.check_ntype_flag = false;
+    Parameter input;
+    reader.read_parameters(input, filename);
+    EXPECT_EQ(input.inp.symmetry, "-1");
+    EXPECT_FALSE(reader.is_explicit("symmetry"));
+
+    const std::string conflict = reject_input("calculation get_wf\n", "lcao_in_pw");
+    EXPECT_NE(conflict.find("init_wfc = file"), std::string::npos);
+    EXPECT_NE(conflict.find("init_wfc = nao (resolved)"), std::string::npos);
+}
+
 TEST_F(InputDomainReaderTest, RequirementsExplainTheCalculationContext)
 {
     const std::string md = reject_input("calculation md\nmd_tfirst 300\ncal_force false\n");

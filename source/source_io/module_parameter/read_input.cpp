@@ -581,7 +581,11 @@ void ReadInput::resolve_defaults(Input_Item& item, Parameter& param, const Input
     for (const InputRequirement* rule : rules->second)
     {
         InputValue required;
-        if (rule->default_for(item.label, values, required)) { item.domain.assign(param, required); }
+        if (rule->default_for(item.label, values, required))
+        {
+            item.domain.assign(param, required);
+            values[item.label] = required;
+        }
     }
 }
 

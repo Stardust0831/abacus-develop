@@ -65,6 +65,7 @@ foreach(
         unknown_parameter
         duplicate_parameter
         duplicate_string_eof
+        missing_vector_value
         invalid_value
         invalid_dependency
         explicit_force_conflict
