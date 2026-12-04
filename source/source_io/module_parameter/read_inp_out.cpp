@@ -33,6 +33,7 @@ void ReadInput::item_output()
     }
     {
         Input_Item item("out_freq_td");
+        item.set_availability("esolver_type==tddft");
         item.annotation = "deprecated alias for out_freq_ion in RT-TDDFT";
         item.category = "Real-Time TDDFT (Common)";
         item.type = "Integer";
@@ -191,7 +192,7 @@ The optional second integer controls the output precision. If not provided, the 
                 ModuleBase::WARNING_QUIT("ReadInput", "out_sol takes 1 or 2 integers");
             }
             // The whole token must be an integer: std::stoi alone accepts "6junk".
-            auto parse_int = [](const std::string& text) {
+            int (*parse_int)(const std::string&) = [](const std::string& text) {
                 size_t parsed = 0;
                 int value = 0;
                 try
@@ -275,25 +276,66 @@ The optional second integer controls the output precision. If not provided, the 
     }
     {
         Input_Item item("out_dmr");
-        item.annotation = "output density matrix DM(R) with respect to lattice vector R (with precision 8)";
+        item.annotation = "output density matrix DM(R) in csr or npz format";
         item.category = "Output information";
-        item.type = R"(Boolean \[Integer\](optional))";
-        item.description = R"(Whether to output the density matrix with Bravias lattice vector R index into files in the folder OUT.${suffix}. The files are named as dmr{s}{spin index}{g}{geometry index}{_nao} + {".csr"}. Here, 's' refers to spin, where s1 means spin up channel while s2 means spin down channel, and the sparse matrix format 'csr' is mentioned in out_hsr. Finally, the file name is fixed for out_app_flag = 0 (truncated and overwritten at every write) and out_app_flag = 1 (the first written step truncates it and later steps append complete records); only out_app_flag = 2 inserts a one-based geometry-step index for each ionic step that may have different geometries:
+        item.type = R"(Integer \[Integer\](optional))";
+        item.description = R"(Controls whether the density matrix with Bravias lattice vector R index is written to files in the folder OUT.${suffix}. The first value selects the output format:
+* 0: do not write DM(R);
+* 1: write the sparse matrix in the csr text format; the optional second integer sets the text precision (default 8);
+* 2: write the dense matrix in the npz format (requires a build with -DENABLE_CNPY=1); no precision is applied.
+
+For format 1, the files are named as dmr{s}{spin index}{g}{geometry index}{_nao} + {".csr"}. Here, 's' refers to spin, where s1 means spin up channel while s2 means spin down channel, and the sparse matrix format 'csr' is mentioned in out_hsr. Finally, the file name is fixed for out_app_flag = 0 (truncated and overwritten at every write) and out_app_flag = 1 (the first written step truncates it and later steps append complete records); only out_app_flag = 2 inserts a one-based geometry-step index for each ionic step that may have different geometries:
 * nspin = 1: dmrs1_nao.csr;
 * nspin = 2: dmrs1_nao.csr and dmrs2_nao.csr for the two spin channels.
 
-[NOTE] In the 3.10-LTS version, the parameter is named out_dm1, and the file names are data-DMR-sparse_SPIN0.csr and data-DMR-sparse_SPIN1.csr, etc.)";
-        item.default_value = "False";
+For format 2, the files are named dmrs{spin index}_nao.npz, where the spin index starts from 1. With out_app_flag = 2 the one-based geometry step is inserted, e.g. dmrs1g3_nao.npz.
+
+[NOTE] In the 3.10-LTS version, the parameter is named out_dm1, and the file names are data-DMR-sparse_SPIN0.csr and data-DMR-sparse_SPIN1.csr, etc. The legacy boolean spelling is still accepted: true maps to format 1 and false maps to format 0.)";
+        item.default_value = "0";
         item.unit = "";
         item.set_availability("basis_type==lcao and gamma_only==0");
         item.read_value = [](const Input_Item& item, Parameter& para) {
             const size_t count = item.get_size();
             if (count < 1) ModuleBase::WARNING_QUIT("ReadInput", "out_dmr needs at least 1 value");
-            para.input.out_dmr[0] = assume_as_boolean(item.str_values[0]);
+            // The first token is the output format: 0 = off, 1 = csr text, 2 = npz.
+            // The historical boolean spelling is still accepted for on/off.
+            int format = 0;
+            bool parsed_as_int = false;
+            try
+            {
+                size_t consumed = 0;
+                const int value = std::stoi(item.str_values[0], &consumed);
+                if (consumed == item.str_values[0].size())
+                {
+                    format = value;
+                    parsed_as_int = true;
+                }
+            }
+            catch (const std::invalid_argument&)
+            {
+            }
+            catch (const std::out_of_range&)
+            {
+            }
+            if (!parsed_as_int)
+            {
+                format = assume_as_boolean(item.str_values[0]) ? 1 : 0;
+            }
+            para.input.out_dmr[0] = format;
             para.input.out_dmr[1] = 8;
-            if (count >= 2) try { para.input.out_dmr[1] = std::stoi(item.str_values[1]); }
-            catch (const std::invalid_argument&) { /* do nothing */ }
-            catch (const std::out_of_range&) {/* do nothing */}
+            if (count >= 2)
+            {
+                try
+                {
+                    para.input.out_dmr[1] = std::stoi(item.str_values[1]);
+                }
+                catch (const std::invalid_argument&)
+                {
+                }
+                catch (const std::out_of_range&)
+                {
+                }
+            }
         };
         item.reset_value = [](const Input_Item& item, Parameter& para) {
             if (para.input.calculation == "get_wf" || para.input.calculation == "get_pchg")
@@ -302,7 +344,20 @@ The optional second integer controls the output precision. If not provided, the 
             }
         };
         item.check_value = [](const Input_Item& item, const Parameter& para) {
-            if (para.sys.gamma_only_local == true && para.input.out_dmr[0])
+            const int format = para.input.out_dmr[0];
+            if (format < 0 || format > 2)
+            {
+                ModuleBase::WARNING_QUIT("ReadInput", "out_dmr format must be 0 (off), 1 (csr) or 2 (npz)");
+            }
+            if (format == 2)
+            {
+#ifndef __CNPY
+                ModuleBase::WARNING_QUIT("ReadInput",
+                                         "to write in npz format, please "
+                                         "recompile with -DENABLE_CNPY=1");
+#endif
+            }
+            if (para.sys.gamma_only_local == true && format != 0)
             {
                 ModuleBase::WARNING_QUIT("ReadInput", "out_dmr is only valid for multi-k calculation");
             }
@@ -363,12 +418,6 @@ Also controled by out_freq_ion and out_app_flag.
         item.unit = "";
         item.set_availability("basis_type==lcao");
         read_sync_int(input.out_wfc_lcao);
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            if (para.input.qo_switch)
-            {
-                para.input.out_wfc_lcao = 1;
-            }
-        };
         this->add_item(item);
     }
     {
@@ -506,12 +555,6 @@ The LDOS is evaluated once after all ionic steps finish; the cube header records
         item.default_value = "False";
         item.unit = "";
         read_sync_bool(input.out_proj_band);
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            if (para.input.calculation == "get_wf" || para.input.calculation == "get_pchg")
-            {
-                para.input.out_proj_band = false;
-            }
-        };
         item.check_value = [](const Input_Item& item, const Parameter& para) {
             if (para.input.basis_type == "pw" && para.input.out_proj_band)
             {
@@ -750,7 +793,6 @@ For binary output, each file uses the same basename as text output with a .dat s
             }
         };
         sync_intvec(input.out_hsr, 2, 0);
-        add_bool_bcast(input.out_hsr_npz_compat);
         this->add_item(item);
     }
     {
@@ -822,12 +864,12 @@ For binary output, each file uses the same basename as text output with a .dat s
         };
         item.check_value = [](const Input_Item& item, const Parameter& para) {
             if ((para.inp.out_mat_r[0] || para.inp.out_mat_t[0]
-                 || para.inp.out_hr_npz || para.inp.out_dm_npz || para.inp.dm_to_rho)
+                 || para.inp.dm_to_rho)
                 && para.sys.gamma_only_local)
             {
                 ModuleBase::WARNING_QUIT("ReadInput",
-                                         "output of r(R)/T(R), H(R)-only/DM(R) in NPZ format, "
-                                         "or conversion from DM(R) to rho is not "
+                                         "output of r(R)/T(R) or conversion "
+                                         "from DM(R) to rho is not "
                                          "available for gamma only calculations");
             }
         };
@@ -1356,6 +1398,38 @@ For binary output, each file uses the same basename as text output with a .dat s
         this->add_item(item);
     }
     {
+        Input_Item item("out_mat_exx");
+        item.annotation = "output Hexx(R) CSR matrix for EXX restart";
+        item.category = "Output information";
+        item.type = R"(Boolean \[Integer\](optional))";
+        item.description = "Whether to write the exact-exchange Hamiltonian matrix Hexx(R) in CSR text format, together with the EXX energy embedded in the file header, into OUT.${suffix}/hrs{is}_exx.csr (one file per spin channel, is = 1, 2, ...). The optional second integer controls the text precision (default 16). This output is the counterpart read back by init_exx = file. Like the other out_mat_* outputs it follows out_freq_ion and out_app_flag: out_app_flag = 2 inserts a g{step} index before _exx.csr, and out_app_flag = 1 appends later ionic steps to the same file. It only takes effect for LCAO calculations with exact exchange (dft_functional / xc_functional selects a hybrid functional)."
+                          "\n\n[NOTE] With positive out_freq_ion, an off-cadence final geometry is not written to the EXX file, while the automatic charge checkpoint can advance to that geometry. To obtain matching geometry, charge and EXX snapshots for NSCF, set out_freq_ion = 0 so the final geometry is written.";
+        item.default_value = "0 16";
+        item.unit = "";
+        item.read_value = [](const Input_Item& item, Parameter& para) {
+            const size_t count = item.get_size();
+            if (count < 1)
+            {
+                ModuleBase::WARNING_QUIT("ReadInput", "out_mat_exx needs at least 1 value (0/1)");
+            }
+            try {
+                para.input.out_mat_exx[0] = assume_as_boolean(item.str_values[0]);
+            }
+            catch (const std::invalid_argument& e) {
+                ModuleBase::WARNING("Input", "out_mat_exx enable flag must be 0/1, using default 0");
+            }
+            if (count >= 2) try { para.input.out_mat_exx[1] = std::stoi(item.str_values[1]); }
+            catch (const std::invalid_argument&) { /* do nothing */ }
+            catch (const std::out_of_range&) { /* do nothing */ }
+        };
+        item.check_value = [](const Input_Item& item, const Parameter& para) {
+            if (para.input.out_mat_exx[0] && para.input.out_mat_exx[1] <= 0)
+                ModuleBase::WARNING_QUIT("ReadInput", "out_mat_exx precision must be positive");
+        };
+        sync_intvec(input.out_mat_exx, 2, 0);
+        this->add_item(item);
+    }
+    {
         Input_Item item("out_mat_ds");
         item.annotation = "output of derivative of S(R) matrix";
         item.category = "Output information";
@@ -1565,37 +1639,18 @@ The circle order of the charge density on real space grids is: x is the outer lo
         this->add_item(item);
     }
     {
-        Input_Item item("out_hr_npz");
-        item.annotation = "output H(R) matrix in npz format";
-        item.category = "Output information";
-        item.type = "Boolean";
-        item.description = "Whether to print Hamiltonian matrices H(R) in NPZ format as hrs1_nao.npz and, for nspin = 2, hrs2_nao.npz. This feature does not work for gamma-only calculations.";
-        item.default_value = "False";
-        item.unit = "Ry";
-        item.set_availability("basis_type==lcao and gamma_only==0");
-        read_sync_bool(input.out_hr_npz);
-        item.check_value = [](const Input_Item& item, const Parameter& para) {
-            if (para.input.out_hr_npz)
-            {
-#ifndef __CNPY
-                ModuleBase::WARNING_QUIT("ReadInput",
-                                         "to write in npz format, please "
-                                         "recompile with -DENABLE_CNPY=1");
-#endif
-            }
-        };
-        this->add_item(item);
-    }
-    {
         Input_Item item("out_hsr_npz");
         item.annotation = "legacy alias for H(R) and S(R) NPZ output";
         item.category = "Output information";
         item.type = "Boolean";
-        item.description = "Legacy alias for out_hsr 3, writing hrs1_nao.npz, hrs2_nao.npz when needed, and sr_nao.npz. If both out_hsr and out_hsr_npz are present, out_hsr takes precedence. Gamma-only calculations write the folded R = (0, 0, 0) representation.";
+        item.description = "Legacy alias for out_hsr 3, writing hrs1_nao.npz, hrs2_nao.npz when needed, and sr_nao.npz. If both out_hsr and out_hsr_npz are present, out_hsr takes precedence."
+                          "\n\nFor gamma-only calculations, the internal real-space contributions are folded into a single R = (0, 0, 0) block. This folded result cannot recover the original R-resolved contributions or interpolate arbitrary k points.";
         item.default_value = "False";
         item.unit = "Ry";
         item.set_availability("basis_type==lcao");
         item.read_value = [](const Input_Item& item, Parameter& para) {
+            const size_t count = item.get_size();
+            if (count < 1) ModuleBase::WARNING_QUIT("ReadInput", "out_hsr_npz needs at least 1 value");
             para.input.out_hsr_npz = assume_as_boolean(item.str_values[0]);
         };
         item.check_value = [](const Input_Item& item, const Parameter& para) {
@@ -1612,24 +1667,19 @@ The circle order of the charge density on real space grids is: x is the outer lo
     }
     {
         Input_Item item("out_dm_npz");
-        item.annotation = "output DM(R) matrix in npz format";
+        item.annotation = "deprecated alias for out_dmr 2 (DM(R) in npz format)";
         item.category = "Output information";
         item.type = "Boolean";
-        item.description = "Whether to print density matrices DM(R) in npz format. This feature does not work for gamma-only calculations.";
+        item.description = "Deprecated alias for writing DM(R) in npz format. Use out_dmr 2 instead. When out_dmr is not set explicitly, this flag is mapped to out_dmr with format 2; if both are present, out_dmr takes precedence. This feature does not work for gamma-only calculations.";
         item.default_value = "False";
         item.unit = "";
         item.set_availability("basis_type==lcao and gamma_only==0");
-        read_sync_bool(input.out_dm_npz);
-        item.check_value = [](const Input_Item& item, const Parameter& para) {
-            if (para.input.out_dm_npz)
-            {
-#ifndef __CNPY
-                ModuleBase::WARNING_QUIT("ReadInput",
-                                         "to write in npz format, please "
-                                         "recompile with -DENABLE_CNPY=1");
-#endif
-            }
+        item.read_value = [](const Input_Item& item, Parameter& para) {
+            const size_t count = item.get_size();
+            if (count < 1) ModuleBase::WARNING_QUIT("ReadInput", "out_dm_npz needs at least 1 value");
+            para.input.out_dm_npz_compat = assume_as_boolean(item.str_values[0]);
         };
+        add_bool_bcast(input.out_dm_npz_compat);
         this->add_item(item);
     }
     {
@@ -1707,21 +1757,6 @@ For more information, refer to the documentation of out_mat_r, out_hsr, out_mat_
         item.default_value = "False";
         item.unit = "";
         read_sync_bool(input.out_element_info);
-        this->add_item(item);
-    }
-    {
-        Input_Item item("restart_save");
-        item.annotation = "print to disk every step for restart";
-        item.category = "Output information";
-        item.type = "Boolean";
-        item.description = R"(Whether to save charge density files per ionic step, which are used to restart calculations. According to the value of read_file_dir:
-* auto: These files are saved in folder OUT.{read_file_dir}/restart/.
-
-If EXX(exact exchange) is calculated (i.e. dft_fuctional==hse/hf/pbe0/scan0 or rpa==True), the Hexx(R) files for each processor will also be saved in the above folder, which can be read in EXX calculation with restart_load==True.)";
-        item.default_value = "False";
-        item.unit = "";
-        item.set_availability("basis_type==lcao");
-        read_sync_bool(input.restart_save);
         this->add_item(item);
     }
     {
@@ -1975,6 +2010,8 @@ In RT-TDDFT, this is a time series: one record is appended per completed electro
     }
     {
         Input_Item item("out_current");
+        item.domain.set_choices({"0", "1", "2"});
+        item.domain.add_requirement("esolver_type==tddft and basis_type==pw", "out_current in [0, 1]");
         item.annotation = "output current or not";
         item.category = "Real-Time TDDFT (Common)";
         item.type = "Integer";
@@ -1985,13 +2022,13 @@ $$\boldsymbol{J}(t)=-\frac{1}{\Omega}\sum_{n\boldsymbol{k}}f_{n\boldsymbol{k}}\o
 where $\Omega$ is the cell volume, $f_{n\boldsymbol{k}}$ includes occupations and k-point weights, and $\hat{\boldsymbol{v}}$ is the velocity operator.
 
 * `0`: Disable current output.
-* `1`: Available for PW and LCAO. Evaluate the velocity from momentum and nonlocal pseudopotential contributions, including coupling to the vector potential in the velocity gauge. Other nonlocal terms, such as exact exchange, are not included. Write the total current to `OUT.{suffix}/current_tot.txt`.
+* `1`: Available for PW and LCAO. Evaluate the transport velocity from momentum and the nonlocal pseudopotential position commutator, including coupling to the vector potential in the velocity gauge. Other nonlocal terms, such as exact exchange, are not included. Write the total current to `OUT.{suffix}/current_tot.txt`.
 * `2`: Available only for LCAO. Construct the velocity matrix from the full Hamiltonian in the nonorthogonal atomic-orbital basis: $\widetilde{v}_{\alpha}=\partial_{k_{\alpha}}H+\mathrm{i}HS^{-1}\mathcal{R}_{\alpha}-\mathrm{i}\mathcal{R}_{\alpha}S^{-1}H-HS^{-1}\partial_{k_{\alpha}}S$, where $H$, $S$, and $\mathcal{R}_{\alpha}$ are the Hamiltonian, overlap, and position matrices in k space. This automatically includes nonlocal contributions present in the Hamiltonian, including exact exchange. Write the total current to `OUT.{suffix}/current_tot_comm.txt`.
 
-Each row contains the step index followed by $J_x$, $J_y$, and $J_z$. These files are RT-TDDFT time series: one record is appended per completed electronic step to a fixed filename in `OUT.{suffix}/`, independently of `out_freq_ion`. They are not affected by `out_app_flag` (no per-step `g` suffix and no subdirectory is created).)";
+Each row contains the step index followed by $J_x$, $J_y$, and $J_z$. These files are RT-TDDFT time series: one record is appended per completed electronic step to a fixed filename in `OUT.{suffix}/`.)";
         item.default_value = "0";
         item.unit = "";
-        item.set_availability("basis_type in [pw, lcao] and esolver_type==tddft");
+        item.set_availability("esolver_type==tddft");
         read_sync_int(input.out_current);
         this->add_item(item);
     }
@@ -2004,10 +2041,10 @@ Each row contains the step index followed by $J_x$, $J_y$, and $J_z$. These file
 * `True`: In addition to the total, `out_current=1` writes `OUT.{suffix}/current_s[spin]k[kpoint].txt`; `out_current=2` writes `OUT.{suffix}/current_s[spin]k[kpoint]_comm.txt`. These weighted contributions sum to the total current.
 * `False`: Output only `current_tot.txt` for `out_current=1` or `current_tot_comm.txt` for `out_current=2`.
 
-These per-spin/k-point files are part of the same RT-TDDFT time series: fixed names, one record appended per completed electronic step, independent of `out_freq_ion` and `out_app_flag`.)";
+These per-spin/k-point files are part of the same RT-TDDFT time series: fixed names, one record appended per completed electronic step.)";
         item.default_value = "False";
         item.unit = "";
-        item.set_availability("basis_type in [pw, lcao] and esolver_type==tddft and out_current>0");
+        item.set_availability("esolver_type==tddft and out_current>0");
         read_sync_bool(input.out_current_k);
         this->add_item(item);
     }
@@ -2016,7 +2053,7 @@ These per-spin/k-point files are part of the same RT-TDDFT time series: fixed na
         item.annotation = "output electric fields";
         item.category = "Real-Time TDDFT (Common)";
         item.type = "Boolean";
-        item.description = R"(Controls time-dependent electric-field output in `OUT.{suffix}/`. `efield_total.txt` contains time in fs followed by the total-field components $E_x$, $E_y$, and $E_z$ in V/Angstrom. Each uniform analytic field is additionally written to `efield_[index].txt`, containing time in fs and the field value in V/Angstrom. The index follows the occurrence order in `td_ttype` and `td_vext_dire`; fields assigned to the same direction remain in separate files. For td_stype=3, the signed external source moments are written to `dfield_[index].txt` in e*Bohr and contribute zero to the macroscopic field. Samples include zeros outside the analytic time window. Fresh calculations overwrite the output; runs with `md_restart=True` append to it. These files are a fixed-name time series and are not affected by `out_freq_ion` or `out_app_flag` (no `g` suffix and no subdirectory).
+        item.description = R"(Controls time-dependent electric-field output in `OUT.{suffix}/`. `efield_total.txt` contains time in fs followed by the total-field components $E_x$, $E_y$, and $E_z$ in V/Angstrom. Each uniform analytic field is additionally written to `efield_[index].txt`, containing time in fs and the field value in V/Angstrom. The index follows the occurrence order in `td_ttype` and `td_vext_dire`; fields assigned to the same direction remain in separate files. For `td_stype=3`, the signed external source moments are written to `dfield_[index].txt` in e*Bohr and contribute zero to the macroscopic field. Samples include zeros outside the analytic time window. Fresh calculations overwrite the output; runs with `md_restart=True` append to it. These files are time series with fixed names; one record is appended per completed electronic step.
 * `True`: Output electric-field values.
 * `False`: Do not output electric-field values.)";
         item.default_value = "False";
@@ -2027,26 +2064,18 @@ These per-spin/k-point files are part of the same RT-TDDFT time series: fixed na
     }
     {
         Input_Item item("out_vecpot");
+        item.domain.add_requirement("out_vecpot==true",
+                                    "esolver_type==tddft and td_stype in [1, 2]");
         item.annotation = "output endpoint vector potentials";
         item.category = "Real-Time TDDFT (Common)";
         item.type = "Boolean";
-        item.description = R"(Controls vector-potential output to `OUT.{suffix}/vector_pot.txt`. Each row contains the step index followed by $A_x$, $A_y$, and $A_z$ in Hartree atomic units. The file can be used as input for `init_vecpot` with the same `td_dt`. Fresh calculations overwrite the output; runs with `md_restart=True` append to it. This file is a fixed-name time series and is not affected by `out_freq_ion` or `out_app_flag` (no `g` suffix and no subdirectory).
+        item.description = R"(Controls vector-potential output to `OUT.{suffix}/vector_pot.txt`. Each row contains the step index followed by $A_x$, $A_y$, and $A_z$ in Hartree atomic units. The file can be used as input for `init_vecpot` with the same `td_dt`. Fresh calculations overwrite the output; runs with `md_restart=True` append to it. This file is a time series with a fixed name; one record is appended per completed electronic step.
 * `True`: Output the vector potential.
 * `False`: Do not output the vector potential.)";
         item.default_value = "False";
         item.unit = "";
-        item.set_availability("esolver_type==tddft and ((basis_type==pw and td_stype==1) or (basis_type==lcao and td_stype in [1, 2]))");
+        item.set_availability("esolver_type==tddft and td_stype in [1, 2]");
         read_sync_bool(input.out_vecpot);
-        item.check_value = [](const Input_Item&, const Parameter& para) {
-            const Input_para& inp = para.inp;
-            const bool supported = inp.esolver_type == "tddft"
-                && ((inp.basis_type == "pw" && inp.td_stype == 1)
-                    || (inp.basis_type == "lcao" && (inp.td_stype == 1 || inp.td_stype == 2)));
-            if (inp.out_vecpot && !supported)
-            {
-                ModuleBase::WARNING_QUIT("ReadInput", "out_vecpot requires PW velocity gauge or LCAO velocity/hybrid gauge RT-TDDFT.");
-            }
-        };
         this->add_item(item);
     }
     {
