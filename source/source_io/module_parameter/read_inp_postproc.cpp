@@ -123,16 +123,8 @@ void ReadInput::item_postprocess()
 * The third parameter determines the total number of voltage points)";
 
         item.unit = "V";
-        item.read_value = [](const Input_Item& item, Parameter& para) {
-            const size_t count = item.get_size();
-            if (count != 1 && count != 3)
-            {
-                ModuleBase::WARNING_QUIT("ReadInput", "stm_bias should have 1 or 3 values");
-            }
-            para.input.stm_bias[0] = std::stod(item.str_values[0]);
-            para.input.stm_bias[1] = (count == 3) ? std::stod(item.str_values[1]) : 0.1;
-            para.input.stm_bias[2] = (count == 3) ? std::stod(item.str_values[2]) : 1;
-        };
+        item.domain.tuple({AvailabilityValueKind::Real, AvailabilityValueKind::Real, AvailabilityValueKind::Real}, {1, 3}, false);
+        item.defaults.partial(default_value);
         item.check_value = [](const Input_Item& item, const Parameter& para) {
             if (para.input.stm_bias[2] <= 0)
             {
@@ -160,18 +152,8 @@ void ReadInput::item_postprocess()
         item.description = "Specify the path of the three-dimensional space and display LDOS in the form of a two-dimensional color chart, see details in out_ldos. The first three paramenters are the direct coordinates of the start point, the next three paramenters are the direct coordinates of the end point, and the final one is the number of points along the path, whose default is 100.";
 
         item.unit = "";
-        item.read_value = [](const Input_Item& item, Parameter& para) {
-            const size_t count = item.get_size();
-            if (count != 6 && count != 7)
-            {
-                ModuleBase::WARNING_QUIT("ReadInput", "ldos_line should have 6 or 7 values");
-            }
-            for (int i = 0; i < 6; ++i)
-            {
-                para.input.ldos_line[i] = std::stod(item.str_values[i]);
-            }
-            para.input.ldos_line[6] = (count == 7) ? std::stoi(item.str_values[6]) : 100;
-        };
+        item.domain.tuple({AvailabilityValueKind::Real, AvailabilityValueKind::Real, AvailabilityValueKind::Real, AvailabilityValueKind::Real, AvailabilityValueKind::Real, AvailabilityValueKind::Real, AvailabilityValueKind::Integer}, {6, 7}, false);
+        item.defaults.partial(default_value);
         item.check_value = [](const Input_Item& item, const Parameter& para) {
             if (para.input.ldos_line[6] <= 0)
             {
@@ -324,11 +306,14 @@ void ReadInput::item_postprocess()
     }
     {
         Input_Item item("cond_mgga_vel");
+        item.category = "Compatibility and research options";
+        item.type = "Boolean";
         const bool declared_default = true;
         const InputValue default_value(declared_default);
         item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "Meta-GGA velocity correction for conductivities";
         read_sync_bool(input.cond_mgga_vel);
+        item.description = item.annotation;
         this->add_item(item);
     }
 

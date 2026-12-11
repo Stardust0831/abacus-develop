@@ -15,7 +15,7 @@ void ReadInput::item_sccs()
         item.annotation = "SCCS parameter preset";
         item.category = "Implicit solvation model";
         item.type = "String";
-        item.description = "SCCS parameter preset. Allowed values: custom, vacuum, water-neutral, water-cation, water-anion. Non-custom presets override sccs_epsilon, sccs_rho_min, sccs_rho_max, sccs_gamma and sccs_pressure; solver controls and surface regularization remain user-controlled.";
+        item.description = "SCCS parameter preset. Allowed values: custom, vacuum, water-neutral, water-cation, water-anion. Non-custom presets fill omitted sccs_epsilon, sccs_rho_min, sccs_rho_max, sccs_gamma and sccs_pressure. Explicit values, including zero surface coefficients, are preserved.";
 
         item.unit = "";
         item.set_availability("imp_sol==2");
@@ -255,7 +255,7 @@ void ReadInput::item_sccs()
         item.annotation = "Widths of the full-cavity Gaussians";
         item.category = "Implicit solvation model";
         item.type = "Vector of Real";
-        item.description = "Widths of the valence-charge Gaussians used only with sccs_solvent_mode full. One value applies to every atom except those whose known atomic number equals the pseudopotential valence charge (within 1e-8). More than one value requires exactly nat values in STRU atom order (grouped by atom type), and overrides this automatic exclusion. A value <= 0 disables the cavity Gaussian on that atom. A per-atom list sets symmetry 1 to 0, because the symmetry analysis does not distinguish equivalent atoms by their widths.";
+        item.description = "Widths of the valence-charge Gaussians used only with sccs_solvent_mode full. One value applies to every atom except those whose known atomic number equals the pseudopotential valence charge (within 1e-8). More than one value requires exactly nat values in STRU atom order (grouped by atom type), and overrides this automatic exclusion. A value <= 0 disables the cavity Gaussian on that atom. A per-atom list defaults symmetry to 0 and rejects explicit symmetry 1, because the symmetry analysis does not distinguish equivalent atoms by their widths.";
 
         item.unit = "bohr";
         item.set_availability("imp_sol==2");

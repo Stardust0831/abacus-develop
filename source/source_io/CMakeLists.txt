@@ -120,6 +120,13 @@ if(ENABLE_LCAO)
   endif()
 endif()
 
+# Pure typed declarations/evaluation are also used at the atomic boundary.
+add_library(
+  input_defaults STATIC
+  module_parameter/availability.cpp module_parameter/availability_validator.cpp
+  module_parameter/input_domain.cpp module_parameter/input_default.cpp
+  module_parameter/input_default_atomic.cpp)
+
 add_library(
   io_input OBJECT
   module_parameter/read_inp_sys.cpp
@@ -141,12 +148,9 @@ add_library(
   ../source_lcao/module_dftu/dftu_dc_check.cpp
   module_parameter/read_inp_other.cpp
   module_parameter/read_inp_out.cpp
-  module_parameter/availability.cpp
-  module_parameter/availability_validator.cpp
-  module_parameter/input_domain.cpp
-  module_parameter/input_default.cpp
   module_parameter/read_input.cpp
   module_parameter/read_set_globalv.cpp)
+target_link_libraries(io_input PUBLIC input_defaults)
 
 # Prints docs/parameters.yaml for the documentation build. It links only the
 # INPUT registry and the few source_base files it calls, so .readthedocs.yaml

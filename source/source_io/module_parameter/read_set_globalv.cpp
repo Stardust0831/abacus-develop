@@ -106,7 +106,7 @@ void ReadInput::set_globalv(const Input_para& inp, System_para& sys)
 {
     // Execution state is derived from completed INPUT values, never defaults.
     sys.kpar_lcao = inp.basis_type == "lcao" ? inp.kpar : 1;
-    if (inp.nspin != 2) { sys.two_fermi = false; }
+    sys.two_fermi = inp.nspin == 2 && inp.nupdown != 0.0;
     sys.double_grid = (inp.nx * inp.ny * inp.nz == 0 && inp.ecutrho / inp.ecutwfc > 4 + 1e-8)
                       || inp.ndx > inp.nx || inp.ndy > inp.ny || inp.ndz > inp.nz;
     sys.hubbard_u.resize(inp.hubbard_u_eV.size());

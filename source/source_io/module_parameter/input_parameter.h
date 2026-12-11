@@ -11,6 +11,8 @@
 // INPUT file
 struct Input_para
 {
+    // Safe raw storage only. ReadInput assigns every registered omission from
+    // Input_Item::defaults; these initializers are not a second INPUT contract.
     // ---------------------------------------------------------------
     // --------------       INPUT  Parameters         ----------------
     // ---------------------------------------------------------------

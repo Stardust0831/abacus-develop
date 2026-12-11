@@ -4,7 +4,26 @@ set(contents "INPUT_PARAMETERS\nbasis_type pw\nntype 1\n")
 set(expected_exit 1)
 set(expected_manual "input-main.html")
 
-if(INPUT_CASE STREQUAL "missing_file")
+if(INPUT_CASE MATCHES "^structure_")
+  file(WRITE "${CASE_DIR}/STRU"
+       "ATOMIC_SPECIES\nH 1 H.upf\nHe 4 He.upf\nLATTICE_CONSTANT\n10\n")
+  string(
+    CONCAT contents
+           "INPUT_PARAMETERS\nsuffix defaults_context\nbasis_type pw\n"
+           "out_chg -1\nsmearing_sigma_temp 0\nmd_pfirst -3\ndiago_proc 0\n")
+  if(INPUT_CASE STREQUAL "structure_defaults")
+    set(expected_exit 0)
+    set(expected_context "2 4 2 2 -1 0 -3")
+  elseif(INPUT_CASE STREQUAL "structure_vector_mismatch")
+    string(APPEND contents "orbital_corr -1 -1 -1\n")
+    set(expected "orbital_corr has 3 values; expected 2")
+    set(expected_manual "")
+  else()
+    string(APPEND contents "ntype 1\n")
+    set(expected "ntype")
+    set(expected_manual "")
+  endif()
+elseif(INPUT_CASE STREQUAL "missing_file")
   file(REMOVE "${input_file}")
   set(expected "Cannot open the INPUT file")
   set(expected_manual "")
@@ -45,23 +64,32 @@ elseif(INPUT_CASE STREQUAL "md_force_default")
   set(expected_exit 0)
 elseif(INPUT_CASE STREQUAL "unsupported_libxc_cuda")
   string(APPEND contents "device gpu\ndevice_xc gpu\n")
-  set(expected "device_xc gpu requires ABACUS built with -DENABLE_LIBXC_CUDA=ON.")
+  set(expected
+      "device_xc gpu requires ABACUS built with -DENABLE_LIBXC_CUDA=ON.")
   set(expected_manual "input-main.html#device-xc")
 elseif(INPUT_CASE STREQUAL "out_dmk_zero_precision")
   string(APPEND contents "out_dmk 1 0\n")
-  set(expected "Invalid INPUT parameter 'out_dmk': precision must be a positive integer.")
+  set(expected
+      "Invalid INPUT parameter 'out_dmk': precision must be a positive integer."
+  )
   set(expected_manual "")
 elseif(INPUT_CASE STREQUAL "out_hsk_zero_precision")
   string(APPEND contents "out_hsk 1 0\n")
-  set(expected "Invalid INPUT parameter 'out_hsk': precision must be a positive integer.")
+  set(expected
+      "Invalid INPUT parameter 'out_hsk': precision must be a positive integer."
+  )
   set(expected_manual "")
 elseif(INPUT_CASE STREQUAL "out_mat_tk_zero_precision")
   string(APPEND contents "out_mat_tk 1 0\n")
-  set(expected "Invalid INPUT parameter 'out_mat_tk': precision must be a positive integer.")
+  set(expected
+      "Invalid INPUT parameter 'out_mat_tk': precision must be a positive integer."
+  )
   set(expected_manual "")
 elseif(INPUT_CASE STREQUAL "out_stru_negative_frequency")
   string(APPEND contents "out_stru 1 -1\n")
-  set(expected "Invalid INPUT parameter 'out_stru': the optional second value must be >= 0.")
+  set(expected
+      "Invalid INPUT parameter 'out_stru': the optional second value must be >= 0."
+  )
   set(expected_manual "")
 elseif(INPUT_CASE STREQUAL "out_mat_p_invalid_boolean")
   string(APPEND contents "out_mat_p maybe\n")
@@ -103,7 +131,9 @@ elseif(INPUT_CASE MATCHES "^dftu_alpha_")
   set(expected "Invalid INPUT parameter 'dftu_alpha'")
   set(expected_manual "input-main.html#dftu-alpha")
 elseif(INPUT_CASE MATCHES "^dftu_")
-  set(contents "INPUT_PARAMETERS\nsuffix dftu_dc_bcast\nntype 1\nbasis_type lcao\nks_solver genelpa\ndft_functional PBE\nsymmetry 0\ndft_plus_u 1\norbital_corr 2\nhubbard_u 2\nnspin 2\necutwfc 100\n")
+  set(contents
+      "INPUT_PARAMETERS\nsuffix dftu_dc_bcast\nntype 1\nbasis_type lcao\ndft_functional PBE\nsymmetry 0\ndft_plus_u 1\norbital_corr 2\nhubbard_u 2\nnspin 2\necutwfc 100\n"
+  )
   if(INPUT_CASE STREQUAL "dftu_default")
     set(expected_dc "fll 1")
   elseif(INPUT_CASE STREQUAL "dftu_fll")
@@ -164,10 +194,13 @@ if(expected_exit EQUAL 1)
   endforeach()
 endif()
 if(DEFINED expected_dc)
-  string(REGEX MATCHALL "DFTU DC received: ${expected_dc}[\r\n]" received "${output}")
+  string(REGEX MATCHALL "DFTU DC received: ${expected_dc}[\r\n]" received
+               "${output}")
   list(LENGTH received received_count)
   if(NOT received_count EQUAL 4)
-    message(FATAL_ERROR "Only ${received_count} of 4 ranks received ${expected_dc}:\n${output}")
+    message(
+      FATAL_ERROR
+        "Only ${received_count} of 4 ranks received ${expected_dc}:\n${output}")
   endif()
 endif()
 if(INPUT_CASE STREQUAL "md_force_default")
@@ -179,5 +212,16 @@ if(INPUT_CASE STREQUAL "md_force_default")
       FATAL_ERROR
         "Only ${received_count} of 4 ranks received the required defaults:\n${output}"
     )
+  endif()
+endif()
+
+if(DEFINED expected_context)
+  string(REGEX MATCHALL "Context defaults received: ${expected_context}[\r\n]"
+               received "${output}")
+  list(LENGTH received received_count)
+  if(NOT received_count EQUAL 4)
+    message(
+      FATAL_ERROR
+        "Only ${received_count} ranks received context defaults:\n${output}")
   endif()
 endif()

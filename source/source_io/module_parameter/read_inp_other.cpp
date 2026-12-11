@@ -286,6 +286,7 @@ When false (default), both the direction and magnitude of the magnetic moment ar
 
         item.unit = "";
         item.read_value = [](const Input_Item& item, Parameter& para) {
+            para.input.qo_strategy.clear();
             size_t count = item.get_size();
             for (int i = 0; i < count; i++)
             {
@@ -312,6 +313,7 @@ When false (default), both the direction and magnitude of the magnetic moment ar
 
         item.unit = "Bohr^-1";
         item.read_value = [](const Input_Item& item, Parameter& para) {
+            para.input.qo_screening_coeff.clear();
             size_t count = item.get_size();
             for (int i = 0; i < count; i++)
             {
@@ -882,6 +884,7 @@ When false (default), both the direction and magnitude of the magnetic moment ar
         item.unit = "";
         item.set_availability("ri_hartree_benchmark==aims");
         item.read_value = [](const Input_Item& item, Parameter& para) {
+            para.input.aims_nbasis.clear();
             size_t count = item.get_size();
             for (int i = 0; i < count; i++)
             {

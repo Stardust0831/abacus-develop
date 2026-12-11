@@ -345,11 +345,14 @@ With relax_method set to cg_trad, bfgs, bfgs_trad, lbfgs, sd, or cg_bfgs, None a
     }
     {
         Input_Item item("relax");
+        item.category = "Compatibility and research options";
+        item.type = "Boolean";
         const bool declared_default = false;
         const InputValue default_value(declared_default);
         item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "allow relaxation along the specific direction";
         read_sync_bool(input.relax);
+        item.description = item.annotation;
         this->add_item(item);
     }
 }

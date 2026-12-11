@@ -5,8 +5,7 @@
 
 namespace ModuleIO
 {
-/// INPUT-only layers. Structure facts and rank-local runtime state are supplied
-/// at their existing later boundaries, never guessed from INPUT initializers.
+/// Facts enter at their owning boundary, never from INPUT storage initializers.
 enum class DefaultStage
 {
     Unmigrated,
@@ -18,6 +17,14 @@ enum class DefaultStage
 };
 
 /// Facts supplied at the owning boundary, never obtained by a default callback.
+struct AtomicDefaultContext
+{
+    bool ready = false;
+    double valence_electrons = 0.0;
+    double magnetization = 0.0;
+    int local_orbitals = 0;
+};
+
 struct DefaultContext
 {
     int processes = 1;
@@ -27,6 +34,7 @@ struct DefaultContext
     bool lcao = false;
     bool structure_ready = false;
     int species = 0;
+    AtomicDefaultContext atomic;
     InputValues values() const;
 };
 
@@ -62,7 +70,7 @@ struct DefaultCase
     DefaultExpression predicate;
 };
 
-/// A scalar omission contract. Cases must be disjoint; requirements take
+/// A typed omission contract. Cases must be disjoint; requirements take
 /// precedence over ordinary defaults but never replace an explicit request.
 class InputDefault
 {
@@ -70,6 +78,9 @@ class InputDefault
     void set(DefaultStage stage, const InputValue& fallback);
     void set(DefaultStage stage, const DefaultExpression& fallback);
     void set_inactive(DefaultStage stage, const InputValue& storage);
+    void defer(const InputValue& pending);
+    bool deferred() const;
+    const InputValue& pending() const;
     void add_case(const std::string& when, const DefaultExpression& result);
     void add_case(const std::string& when, const InputValue& result);
     void add_supplied_case(const std::string& supplied, const DefaultExpression& result);
@@ -78,6 +89,7 @@ class InputDefault
     bool is_automatic(const InputValue& value) const;
     const std::vector<InputValue>& automatic_values() const;
     void add_alias(const InputValue& spelling, const InputValue& canonical);
+    const std::vector<std::pair<InputValue, InputValue>>& aliases() const;
     InputValue canonicalize(const InputValue& value) const;
     void normalize(const std::string& formula);
     const DefaultExpression& normalizer() const;
@@ -85,6 +97,8 @@ class InputDefault
     const DefaultExpression& length() const;
     bool repeat_single() const;
     bool has_shape() const;
+    void partial(const InputValue& components);
+    const InputValue& partial() const;
     void require(const std::string& formula, const std::string& diagnostic);
     const std::vector<std::pair<DefaultExpression, std::string>>& constraints() const;
     void add_omitted_case(const std::string& omitted, const std::string& when,
@@ -113,6 +127,8 @@ class InputDefault
     DefaultExpression length_;
     bool has_shape_ = false;
     bool repeat_single_ = false;
+    InputValue partial_;
+    InputValue pending_;
     std::vector<std::pair<DefaultExpression, std::string>> constraints_;
 };
 

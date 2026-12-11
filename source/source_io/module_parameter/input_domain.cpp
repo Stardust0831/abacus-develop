@@ -244,6 +244,44 @@ void InputDomain::bind(const Kind kind, const std::function<InputValue(const Par
     getter_ = getter;
 }
 void InputDomain::scalar() { scalar_ = true; }
+
+void InputDomain::tuple(const std::vector<Kind>& fields, const std::vector<int>& counts,
+                        const bool boolean_integer)
+{
+    tuple_fields_ = fields;
+    tuple_counts_ = counts;
+    tuple_boolean_integer_ = boolean_integer;
+}
+bool InputDomain::is_tuple() const { return !tuple_fields_.empty(); }
+const std::vector<Kind>& InputDomain::tuple_fields() const { return tuple_fields_; }
+const std::vector<int>& InputDomain::tuple_counts() const { return tuple_counts_; }
+bool InputDomain::tuple_boolean_integer() const { return tuple_boolean_integer_; }
+
+InputValue InputDomain::parse_tuple(const std::vector<std::string>& tokens) const
+{
+    const int count = static_cast<int>(tokens.size());
+    if (std::find(tuple_counts_.begin(), tuple_counts_.end(), count) == tuple_counts_.end())
+    {
+        std::string expected;
+        for (const int allowed : tuple_counts_) { expected += " " + std::to_string(allowed); }
+        throw std::invalid_argument("Expected token count in {" + expected + " }.");
+    }
+    InputValue result;
+    result.kind = kind_;
+    for (std::size_t index = 0; index < tokens.size(); ++index)
+    {
+        InputValue field;
+        try { field = parse_scalar(tuple_fields_.at(index), tokens[index]); }
+        catch (const std::exception&)
+        {
+            if (!tuple_boolean_integer_ || index != 0) { throw; }
+            field = parse_scalar(Kind::Boolean, tokens[index]);
+        }
+        if (kind_ == Kind::StringVector) { result.strings.push_back(field.strings.at(0)); }
+        else { result.numbers.push_back(field.numbers.at(0)); }
+    }
+    return result;
+}
 void InputDomain::set_choices(const std::vector<std::string>& choices)
 {
     const std::set<std::string> unique(choices.begin(), choices.end());
@@ -314,6 +352,20 @@ std::string InputDomain::format_requirements() const
 
 void InputDomain::validate_schema(const std::string& label, const std::map<std::string, Kind>& types) const
 {
+    if (is_tuple())
+    {
+        if (!bound() || (kind_ != Kind::IntegerVector && kind_ != Kind::RealVector && kind_ != Kind::StringVector))
+        {
+            throw std::invalid_argument("Missing tuple INPUT binding for " + label);
+        }
+        for (const int count : tuple_counts_)
+        {
+            if (count <= 0 || count > tuple_fields_.size())
+            {
+                throw std::invalid_argument("Invalid tuple INPUT token count for " + label);
+            }
+        }
+    }
     if (scalar_)
     {
         if (!bound() || (kind_ != Kind::Integer && kind_ != Kind::Real && kind_ != Kind::String && kind_ != Kind::Boolean))
@@ -360,6 +412,15 @@ std::string InputDomain::expected() const
 
 std::string InputDomain::validate_explicit(const std::string& label, const std::vector<std::string>& tokens) const
 {
+    if (is_tuple())
+    {
+        try { parse_tuple(tokens); return ""; }
+        catch (const std::exception& error)
+        {
+            const std::string supplied = join(tokens, " ");
+            return input_diagnostic(label, supplied, "supplied", error.what());
+        }
+    }
     if (empty()) { return ""; }
     if (tokens.size() == 1)
     {

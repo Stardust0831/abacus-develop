@@ -10,6 +10,7 @@
  */
 struct MD_para
 {
+    // Safe raw storage; the typed INPUT declarations own public defaults.
     int md_nstep = 10;                 ///< md nstep
     bool md_restart = false;           ///< 1: restart MD, 0: no restart MD
     std::string md_type = "nvt";       ///< fire, nve, nvt, npt, langevin, msst

@@ -394,6 +394,7 @@ void ParameterHelp::build_registry() {
 
     for (const std::pair<std::string, ModuleIO::Input_Item>& pair : input_lists) {
         const ModuleIO::Input_Item& item = pair.second;
+        if (item.internal) { continue; }
         ParameterMetadata meta;
         meta.name = item.label;
         meta.category = item.category;
@@ -541,7 +542,7 @@ void ParameterHelp::generate_yaml(std::ostream& os) {
         const ModuleIO::Input_Item& item = pair.second;
 
         // Skip items without a category (undocumented internal items)
-        if (item.category.empty()) {
+        if (item.internal) {
             continue;
         }
 
@@ -585,6 +586,50 @@ void ParameterHelp::generate_yaml(std::ostream& os) {
             const std::string stage = default_stage_name(item.defaults.stage());
             const std::string context = item.defaults.stage() >= DefaultStage::Structure ? stage : "input";
             os << "    default_resolution:\n      context: " << context << "\n      stage: " << stage << "\n";
+            if (item.defaults.deferred())
+            {
+                const std::string pending = item.defaults.pending().format();
+                os << "      pending: " << yaml_quote_if_needed(pending) << "\n";
+            }
+            if (item.domain.is_tuple())
+            {
+                const std::string partial = item.defaults.partial().format();
+                os << "      partial: " << yaml_quote_if_needed(partial) << "\n";
+                os << "      token_counts: [";
+                const std::vector<int>& counts = item.domain.tuple_counts();
+                for (std::size_t index = 0; index < counts.size(); ++index)
+                {
+                    if (index != 0) { os << ", "; }
+                    os << counts[index];
+                }
+                os << "]\n";
+            }
+            if (!item.defaults.normalizer().formula_text.empty())
+            {
+                const std::string formula = item.defaults.normalizer().format();
+                os << "      normalization: " << yaml_quote_if_needed(formula) << "\n";
+            }
+            if (!item.defaults.aliases().empty())
+            {
+                os << "      aliases:\n";
+                for (const std::pair<InputValue, InputValue>& alias : item.defaults.aliases())
+                {
+                    const std::string from = alias.first.format();
+                    const std::string to = alias.second.format();
+                    os << "        - from: " << yaml_quote_if_needed(from) << "\n";
+                    os << "          to: " << yaml_quote_if_needed(to) << "\n";
+                }
+            }
+            if (!item.defaults.constraints().empty())
+            {
+                os << "      constraints:\n";
+                for (const std::pair<DefaultExpression, std::string>& constraint : item.defaults.constraints())
+                {
+                    const std::string formula = constraint.first.format();
+                    os << "        - formula: " << yaml_quote_if_needed(formula) << "\n";
+                    os << "          message: " << yaml_quote_if_needed(constraint.second) << "\n";
+                }
+            }
             if (item.defaults.has_shape())
             {
                 const std::string length = item.defaults.length().format();

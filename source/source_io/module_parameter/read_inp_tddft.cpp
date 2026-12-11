@@ -1619,6 +1619,7 @@ At `nspin = 2` this selects only the relaxation target; single-point runs still 
 
         item.unit = "nm";
         item.read_value = [](const Input_Item& item, Parameter& para) {
+            para.input.abs_wavelen_range.clear();
             size_t count = item.get_size();
             for (int i = 0; i < count; i++)
             {

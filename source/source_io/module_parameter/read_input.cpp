@@ -41,30 +41,6 @@ namespace
 const std::array<std::string, 7> true_literals = {"true", "1", "t", "yes", "y", "on", ".true."};
 const std::array<std::string, 7> false_literals = {"false", "0", "f", "no", "n", "off", ".false."};
 
-// A scalar token is only valid when it is consumed completely: std::stoi alone
-// accepts numeric prefixes such as "1junk" and throws std::out_of_range on an
-// overflowing value.
-bool is_integer_token(const std::string& token)
-{
-    size_t consumed = 0;
-    try
-    {
-        std::stoi(token, &consumed);
-    }
-    catch (const std::exception&)
-    {
-        return false;
-    }
-    return consumed == token.size();
-}
-
-bool is_boolean_token(const std::string& token)
-{
-    const std::string lower = FmtCore::lower(token);
-    return std::find(true_literals.begin(), true_literals.end(), lower) != true_literals.end()
-           || std::find(false_literals.begin(), false_literals.end(), lower) != false_literals.end();
-}
-
 std::vector<DefaultNode> default_nodes(const std::vector<std::pair<std::string, Input_Item>>& items)
 {
     std::vector<DefaultNode> nodes;
@@ -280,10 +256,8 @@ void ReadInput::read_parameters(Parameter& param, const std::string& filename_in
         return;
     }
 
-    // 2. Structure context is distinct from the completed INPUT-only layers.
-    // The first migration does not resolve structure/pseudopotential defaults.
-    // Check the number of atom types from STRU file.
-    // set the global directories
+    // 2. Supply structure facts at their owning boundary, before broadcasting
+    // the resolved scalar and structure-sized vector values.
     this->set_global_dir(param.inp, param.sys);
     DefaultContext structure_context = default_context(param);
     structure_context.structure_ready = true;
@@ -305,7 +279,11 @@ void ReadInput::read_parameters(Parameter& param, const std::string& filename_in
 #ifdef __MPI
     Parallel_Common::bcast_string(input_error);
 #endif
-    if (!input_error.empty()) { ModuleBase::WARNING_QUIT("ReadInput", input_error); }
+    if (!input_error.empty())
+    {
+        const std::string message = "Invalid parameters in " + filename_in + ":\n" + input_error;
+        ModuleBase::WARNING_QUIT("ReadInput", message);
+    }
 
     if (this->rank == 0)
     {
@@ -323,7 +301,11 @@ void ReadInput::read_parameters(Parameter& param, const std::string& filename_in
 #ifdef __MPI
     Parallel_Common::bcast_string(input_error);
 #endif
-    if (!input_error.empty()) { ModuleBase::WARNING_QUIT("ReadInput", input_error); }
+    if (!input_error.empty())
+    {
+        const std::string message = "Invalid parameters in " + filename_in + ":\n" + input_error;
+        ModuleBase::WARNING_QUIT("ReadInput", message);
+    }
 
     // 3. broadcast input parameters
     // It must be after the check_ntype, because some parameters need to be filled due to ntype
@@ -334,6 +316,26 @@ void ReadInput::read_parameters(Parameter& param, const std::string& filename_in
 
     // 4. set the globalv parameters, some parameters in different processes are different. e.g. rank, log_file
     this->set_globalv(param.inp, param.sys);
+
+    // PW uses the general k-point algorithm. After shared domain validation, a gamma-only
+    // request materializes the historical Gamma KPT file as a separate IO action.
+    if (this->rank == 0 && param.inp.basis_type == "pw" && supplied_values_.count("gamma_only") != 0
+        && supplied_values_.at("gamma_only").numbers.at(0) != 0)
+    {
+        std::ofstream kpoints(param.inp.kpoint_file);
+        kpoints << "K_POINTS\n0\nGamma\n1 1 1 0 0 0\n";
+        kpoints.close();
+        if (!kpoints) { input_error = "Cannot write Gamma KPT file: " + param.inp.kpoint_file; }
+        else
+        {
+            const std::string path = ModuleBase::absolute_path_for_log(param.inp.kpoint_file);
+            GlobalV::ofs_running << "Write file: " << path << std::endl;
+        }
+    }
+#ifdef __MPI
+    Parallel_Common::bcast_string(input_error);
+#endif
+    if (!input_error.empty()) { ModuleBase::WARNING_QUIT("ReadInput", input_error); }
 
     // 5. check the value of the parameters
     // It must be after the check_ntype, because some parameters need to be checked according to ntype
@@ -618,53 +620,6 @@ std::string ReadInput::prepare_input(Parameter& param)
         errors += item->domain.validate_explicit(item->label, item->str_values);
     }
 
-    // out_dos, out_mat_xc, out_mat_p, out_mat_exx, and out_stru take one or two
-    // tokens. Their vector domains skip the whole-token validation of the scalar
-    // readers, so check that every supplied token is a complete value before any
-    // read hook runs.
-    for (const ModuleIO::Input_Item* item : this->readvalue_items)
-    {
-        const bool starts_with_boolean = item->label == "out_mat_xc" || item->label == "out_mat_p"
-            || item->label == "out_mat_exx";
-        const bool is_out_stru = item->label == "out_stru";
-        if (!starts_with_boolean && item->label != "out_dos" && !is_out_stru)
-        {
-            continue;
-        }
-        bool valid = item->str_values.size() == 1 || item->str_values.size() == 2;
-        if (valid)
-        {
-            valid = starts_with_boolean ? is_boolean_token(item->str_values[0])
-                                        : (is_out_stru
-                                               ? is_boolean_token(item->str_values[0]) || is_integer_token(item->str_values[0])
-                                               : is_integer_token(item->str_values[0]));
-        }
-        if (valid && item->str_values.size() == 2)
-        {
-            valid = is_integer_token(item->str_values[1]);
-        }
-        if (!valid)
-        {
-            std::string expected_format_text;
-            if (starts_with_boolean)
-            {
-                expected_format_text = "Expected a Boolean and an optional Integer.";
-            }
-            else if (is_out_stru)
-            {
-                expected_format_text = "Expected 0, 1, 2 (or a Boolean) and an optional nonnegative Integer.";
-            }
-            else
-            {
-                expected_format_text = "Expected one Integer and an optional precision Integer.";
-            }
-            const std::string expected_format = expected_format_text;
-            const std::string diagnostic
-                = input_diagnostic(item->label, longstring(item->str_values), "supplied", expected_format);
-            errors += diagnostic;
-        }
-    }
-
     if (!errors.empty())
     {
         return errors;
@@ -673,7 +628,12 @@ std::string ReadInput::prepare_input(Parameter& param)
     // 1) read the value of the parameters
     for (ModuleIO::Input_Item*& readvalue_item: this->readvalue_items)
     {
-        readvalue_item->read_value(*readvalue_item, param);
+        if (readvalue_item->domain.is_tuple())
+        {
+            const InputValue parsed = readvalue_item->domain.parse_tuple(readvalue_item->str_values);
+            readvalue_item->domain.assign(param, parsed);
+        }
+        else { readvalue_item->read_value(*readvalue_item, param); }
         supplied_values_[readvalue_item->label] = readvalue_item->domain.value(param);
         if (readvalue_item->label == "init_wfc" && !param.inp.init_wfc_file_format.empty())
         {
@@ -692,7 +652,6 @@ std::string ReadInput::prepare_input(Parameter& param)
 
     // Independent snapshots were captured immediately after each reader, before
     // another alias can write shared storage.
-    const InputValues supplied_values = supplied_values_;
     InputValues layered_values;
     const DefaultContext input_context = default_context(param);
     errors = resolve_defaults(param, layered_values, input_context, DefaultStage::Numerical);

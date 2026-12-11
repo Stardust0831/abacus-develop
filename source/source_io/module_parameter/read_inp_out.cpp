@@ -116,15 +116,8 @@ In molecular dynamics simulations, the output frequency is controlled by out_fre
 [NOTE] In the 3.10-LTS version, the file names are SPIN1_CHG.cube and SPIN1_CHG_INI.cube, etc.)";
 
         item.unit = "";
-            item.read_value = [](const Input_Item& item, Parameter& para) {
-                const size_t count = item.get_size();
-                if (count < 1) ModuleBase::WARNING_QUIT("ReadInput", "out_chg needs at least 1 value");
-                para.input.out_chg[0] = std::stoi(item.str_values[0]);
-            para.input.out_chg[1] = 3;
-            if (count >= 2) try { para.input.out_chg[1] = std::stoi(item.str_values[1]); }
-            catch (const std::invalid_argument&) { /* do nothing */ }
-            catch (const std::out_of_range&) {/* do nothing */}
-        };
+            item.domain.tuple({AvailabilityValueKind::Integer, AvailabilityValueKind::Integer}, {1, 2}, false);
+        item.defaults.partial(default_value);
         // reset value in some special case
 
         sync_intvec(input.out_chg, 2, 0);
@@ -174,15 +167,8 @@ In molecular dynamics calculations, the output frequency is controlled by out_fr
 [NOTE] In the 3.10-LTS version, the file names are SPIN1_POT.cube and SPIN1_POT_INI.cube, etc.)";
 
         item.unit = "";
-        item.read_value = [](const Input_Item& item, Parameter& para) {
-                    const size_t count = item.get_size();
-                    if (count < 1) ModuleBase::WARNING_QUIT("ReadInput", "out_pot needs at least 1 value");
-                    para.input.out_pot[0] = std::stoi(item.str_values[0]);
-                    para.input.out_pot[1] = 8;
-                    if (count >= 2) try { para.input.out_pot[1] = std::stoi(item.str_values[1]); }
-                    catch (const std::invalid_argument&) { /* do nothing */ }
-                    catch (const std::out_of_range&) {/* do nothing */}
-            };
+        item.domain.tuple({AvailabilityValueKind::Integer, AvailabilityValueKind::Integer}, {1, 2}, false);
+        item.defaults.partial(default_value);
 
 
         sync_intvec(input.out_pot, 2, 0);
@@ -208,37 +194,8 @@ In molecular dynamics calculations, the output frequency is controlled by out_fr
 The optional second integer controls the output precision. If not provided, the default precision is 8.)";
 
         item.unit = "";
-        item.read_value = [](const Input_Item& item, Parameter& para) {
-            const size_t count = item.get_size();
-            if (count < 1 || count > 2)
-            {
-                ModuleBase::WARNING_QUIT("ReadInput", "out_sol takes 1 or 2 integers");
-            }
-            // The whole token must be an integer: std::stoi alone accepts "6junk".
-            int (*parse_int)(const std::string&) = [](const std::string& text) {
-                size_t parsed = 0;
-                int value = 0;
-                try
-                {
-                    value = std::stoi(text, &parsed);
-                }
-                catch (const std::exception&)
-                {
-                    parsed = 0;
-                }
-                if (parsed == 0 || parsed != text.size())
-                {
-                    ModuleBase::WARNING_QUIT("ReadInput", "out_sol takes integers");
-                }
-                return value;
-            };
-            para.input.out_sol[0] = parse_int(item.str_values[0]);
-            para.input.out_sol[1] = 8;
-            if (count == 2)
-            {
-                para.input.out_sol[1] = parse_int(item.str_values[1]);
-            }
-        };
+        item.domain.tuple({AvailabilityValueKind::Integer, AvailabilityValueKind::Integer}, {1, 2}, false);
+        item.defaults.partial(default_value);
         item.check_value = [](const Input_Item& item, const Parameter& para) {
             if (para.input.out_sol[0] != 0 && para.input.out_sol[0] != 1)
             {
@@ -284,15 +241,8 @@ The optional second integer controls the output precision. If not provided, the 
 
         item.unit = "";
         item.set_availability("basis_type==lcao");
-            item.read_value = [](const Input_Item& item, Parameter& para) {
-                const size_t count = item.get_size();
-                if (count < 1) ModuleBase::WARNING_QUIT("ReadInput", "out_dmk needs at least 1 value");
-                para.input.out_dmk[0] = assume_as_boolean(item.str_values[0]);
-            para.input.out_dmk[1] = 8;
-            if (count >= 2) try { para.input.out_dmk[1] = std::stoi(item.str_values[1]); }
-            catch (const std::invalid_argument&) { /* do nothing */ }
-            catch (const std::out_of_range&) {/* do nothing */}
-            };
+            item.domain.tuple({AvailabilityValueKind::Boolean, AvailabilityValueKind::Integer}, {1, 2}, false);
+        item.defaults.partial(default_value);
 
         sync_intvec(input.out_dmk, 2, 0);
         this->add_item(item);
@@ -327,49 +277,8 @@ For format 2, the files are named dmrs{spin index}_nao.npz, where the spin index
 
         item.unit = "";
         item.set_availability("basis_type==lcao and gamma_only==0");
-        item.read_value = [](const Input_Item& item, Parameter& para) {
-            const size_t count = item.get_size();
-            if (count < 1) ModuleBase::WARNING_QUIT("ReadInput", "out_dmr needs at least 1 value");
-            // The first token is the output format: 0 = off, 1 = csr text, 2 = npz.
-            // The historical boolean spelling is still accepted for on/off.
-            int format = 0;
-            bool parsed_as_int = false;
-            try
-            {
-                size_t consumed = 0;
-                const int value = std::stoi(item.str_values[0], &consumed);
-                if (consumed == item.str_values[0].size())
-                {
-                    format = value;
-                    parsed_as_int = true;
-                }
-            }
-            catch (const std::invalid_argument&)
-            {
-            }
-            catch (const std::out_of_range&)
-            {
-            }
-            if (!parsed_as_int)
-            {
-                format = assume_as_boolean(item.str_values[0]) ? 1 : 0;
-            }
-            para.input.out_dmr[0] = format;
-            para.input.out_dmr[1] = 8;
-            if (count >= 2)
-            {
-                try
-                {
-                    para.input.out_dmr[1] = std::stoi(item.str_values[1]);
-                }
-                catch (const std::invalid_argument&)
-                {
-                }
-                catch (const std::out_of_range&)
-                {
-                }
-            }
-        };
+        item.domain.tuple({AvailabilityValueKind::Integer, AvailabilityValueKind::Integer}, {1, 2}, true);
+        item.defaults.partial(default_value);
 
         item.check_value = [](const Input_Item& item, const Parameter& para) {
             const int format = para.input.out_dmr[0];
@@ -480,25 +389,8 @@ Also controled by out_freq_ion and out_app_flag.
 The optional second integer controls the number of decimal places of the DOS and PDOS values in `doss{s}.txt` and `pdoss{s}.txt`, and defaults to 6.)";
 
         item.unit = "";
-        item.read_value = [](const Input_Item& item, Parameter& para) {
-            const size_t count = item.get_size();
-            if (count < 1)
-            {
-                ModuleBase::WARNING_QUIT("ReadInput", "out_dos needs at least 1 value");
-            }
-            try
-            {
-                para.input.out_dos[0] = std::stoi(item.str_values[0]);
-                para.input.out_dos[1] = 6;
-                if (count >= 2) try { para.input.out_dos[1] = std::stoi(item.str_values[1]); }
-                catch (const std::exception& e) {
-                    ModuleBase::WARNING("Input", "out_dos precision must be an integer, using default 6");
-                }
-            }
-            catch (const std::exception& e) {
-                ModuleBase::WARNING("Input", "out_dos must be an integer, using default 0");
-            }
-        };
+        item.domain.tuple({AvailabilityValueKind::Integer, AvailabilityValueKind::Integer}, {1, 2}, false);
+        item.defaults.partial(default_value);
         sync_intvec(input.out_dos, 2, 6);
 
         item.check_value = [](const Input_Item& item, const Parameter& para) {
@@ -537,15 +429,8 @@ The optional second integer controls the number of decimal places of the DOS and
 The LDOS is evaluated once after all ionic steps finish; the cube header records the final one-based ionic step as "Ionic_Step N".)";
 
         item.unit = "";
-        item.read_value = [](const Input_Item& item, Parameter& para) {
-            const size_t count = item.get_size();
-            if (count != 1 && count != 2)
-            {
-                ModuleBase::WARNING_QUIT("ReadInput", "out_ldos should have 1 or 2 values");
-            }
-            para.input.out_ldos[0] = std::stoi(item.str_values[0]);
-            para.input.out_ldos[1] = (count == 2) ? std::stoi(item.str_values[1]) : 3;
-        };
+        item.domain.tuple({AvailabilityValueKind::Integer, AvailabilityValueKind::Integer}, {1, 2}, false);
+        item.defaults.partial(default_value);
         item.check_value = [](const Input_Item& item, const Parameter& para) {
             if (para.input.out_ldos[0] < 0 || para.input.out_ldos[0] > 3)
             {
@@ -572,15 +457,8 @@ The LDOS is evaluated once after all ionic steps finish; the cube header records
  * For more information, refer to the band.md)";
 
         item.unit = "";
-        item.read_value = [](const Input_Item& item, Parameter& para) {
-            const size_t count = item.get_size();
-            if (count != 1 && count != 2)
-            {
-                ModuleBase::WARNING_QUIT("ReadInput", "out_band should have 1 or 2 values");
-            }
-            para.input.out_band[0] = assume_as_boolean(item.str_values[0]);
-            para.input.out_band[1] = (count == 2) ? std::stoi(item.str_values[1]) : 8;
-        };
+        item.domain.tuple({AvailabilityValueKind::Boolean, AvailabilityValueKind::Integer}, {1, 2}, false);
+        item.defaults.partial(default_value);
 
         sync_intvec(input.out_band, 2, 0);
         this->add_item(item);
@@ -625,47 +503,8 @@ The LDOS is evaluated once after all ionic steps finish; the cube header records
                           "[NOTE] For backward compatibility, true/false (case insensitive) are accepted and converted to 1/0.";
 
         item.unit = "";
-        item.read_value = [](const Input_Item& item, Parameter& para) {
-            const size_t count = item.get_size();
-            const std::string val = FmtCore::lower(item.str_values[0]);
-            if (val == "true" || val == "t" || val == "yes" || val == "y" || val == "on" || val == ".true.")
-            {
-                para.input.out_stru[0] = 1;
-            }
-            else if (val == "false" || val == "f" || val == "no" || val == "n" || val == "off" || val == ".false.")
-            {
-                para.input.out_stru[0] = 0;
-            }
-            else
-            {
-                try
-                {
-                    size_t pos = 0;
-                    const int parsed = std::stoi(item.str_values[0], &pos);
-                    if (pos != item.str_values[0].size())
-                    {
-                        ModuleBase::WARNING_QUIT("ReadInput",
-                            "out_stru must be one of 0, 1, 2. For backward compatibility, true/false are also accepted. Got: '" + item.str_values[0] + "'.");
-                    }
-                    para.input.out_stru[0] = parsed;
-                }
-                catch (const std::invalid_argument&)
-                {
-                    ModuleBase::WARNING_QUIT("ReadInput",
-                        "out_stru must be one of 0, 1, 2. For backward compatibility, true/false are also accepted. Got: '" + item.str_values[0] + "'.");
-                }
-                catch (const std::out_of_range&)
-                {
-                    ModuleBase::WARNING_QUIT("ReadInput",
-                        "out_stru must be one of 0, 1, 2. For backward compatibility, true/false are also accepted. Got: '" + item.str_values[0] + "'.");
-                }
-            }
-            para.input.out_stru[1] = 1;
-            if (count == 2)
-            {
-                para.input.out_stru[1] = std::stoi(item.str_values[1]);
-            }
-        };
+        item.domain.tuple({AvailabilityValueKind::Integer, AvailabilityValueKind::Integer}, {1, 2}, true);
+        item.defaults.partial(default_value);
 
         item.check_value = [](const Input_Item& item, const Parameter& para) {
             if (para.input.out_stru[0] < 0 || para.input.out_stru[0] > 2)
@@ -714,6 +553,11 @@ The LDOS is evaluated once after all ionic steps finish; the cube header records
         item.defaults.set(DefaultStage::Numerical, default_value);
         const DefaultExpression conditional_1 = DefaultExpression::formula("out_mat_hs");
         item.defaults.add_formula_case("supplied(out_mat_hs)", conditional_1);
+        const std::vector<int> qo_output = {1, 8};
+        const InputValue qo_value(qo_output);
+        const DefaultExpression qo_default = DefaultExpression::value(qo_value);
+        item.defaults.add_formula_case("qo_switch and not supplied(out_mat_hs)", qo_default);
+        item.defaults.require("not qo_switch or at(out_hsk, 0) == 1", "qo_switch requires text out_hsk 1");
         const DefaultExpression vector_length = DefaultExpression::formula("2");
         item.defaults.shape(vector_length, false);
         item.annotation = "output H(k) and S(k) matrices in reciprocal space";
@@ -742,26 +586,8 @@ When out_app_flag is 2, g followed by the one-based ionic-step index is inserted
 
         item.unit = "Ry";
         item.set_availability("basis_type==lcao");
-        item.read_value = [](const Input_Item& item, Parameter& para) {
-            const size_t count = item.get_size();
-            if (count < 1 || count > 2)
-            {
-                ModuleBase::WARNING_QUIT("ReadInput", "out_hsk expects a format and optional precision");
-            }
-            try
-            {
-                para.input.out_hsk[0] = std::stoi(item.str_values[0]);
-                para.input.out_hsk[1] = count == 2 ? std::stoi(item.str_values[1]) : 8;
-            }
-            catch (const std::exception&)
-            {
-                ModuleBase::WARNING_QUIT("ReadInput", "out_hsk format and precision must be integers");
-            }
-            if (count == 2 && para.input.out_hsk[0] != 1)
-            {
-                ModuleBase::WARNING("ReadInput", "out_hsk precision is ignored unless format is 1");
-            }
-        };
+        item.domain.tuple({AvailabilityValueKind::Integer, AvailabilityValueKind::Integer}, {1, 2}, false);
+        item.defaults.partial(default_value);
         item.check_value = [](const Input_Item& item, const Parameter& para) {
             const int format = para.input.out_hsk[0];
             if (format < 0 || format > 3)
@@ -788,15 +614,8 @@ When out_app_flag is 2, g followed by the one-based ionic-step index is inserted
 
         item.unit = "Ry";
         item.set_availability("basis_type==lcao");
-        item.read_value = [](const Input_Item& item, Parameter& para) {
-            const size_t count = item.get_size();
-            if (count < 1) ModuleBase::WARNING_QUIT("ReadInput", "out_mat_hs needs at least 1 value");
-            para.input.out_mat_hs[0] = assume_as_boolean(item.str_values[0]);
-            para.input.out_mat_hs[1] = 8;
-            if (count >= 2) try { para.input.out_mat_hs[1] = std::stoi(item.str_values[1]); }
-            catch (const std::invalid_argument&) { /* do nothing */ }
-            catch (const std::out_of_range&) {/* do nothing */}
-        };
+        item.domain.tuple({AvailabilityValueKind::Boolean, AvailabilityValueKind::Integer}, {1, 2}, false);
+        item.defaults.partial(default_value);
         item.domain.bind(AvailabilityValueKind::IntegerVector,
             [](const Parameter& para) { return InputValue(para.input.out_mat_hs); },
             [](Parameter& para, const InputValue& value) { value.assign_to(para.input.out_mat_hs); });
@@ -835,26 +654,8 @@ For binary output, each file uses the same basename as text output with a .dat s
 
         item.unit = "Ry";
         item.set_availability("basis_type==lcao");
-        item.read_value = [](const Input_Item& item, Parameter& para) {
-            const size_t count = item.get_size();
-            if (count < 1 || count > 2)
-            {
-                ModuleBase::WARNING_QUIT("ReadInput", "out_hsr expects a format and optional precision");
-            }
-            try
-            {
-                para.input.out_hsr[0] = std::stoi(item.str_values[0]);
-                para.input.out_hsr[1] = count == 2 ? std::stoi(item.str_values[1]) : 8;
-            }
-            catch (const std::exception&)
-            {
-                ModuleBase::WARNING_QUIT("ReadInput", "out_hsr format and precision must be integers");
-            }
-            if (count == 2 && para.input.out_hsr[0] != 1)
-            {
-                ModuleBase::WARNING("ReadInput", "out_hsr precision is ignored unless format is 1");
-            }
-        };
+        item.domain.tuple({AvailabilityValueKind::Integer, AvailabilityValueKind::Integer}, {1, 2}, false);
+        item.defaults.partial(default_value);
         item.check_value = [](const Input_Item& item, const Parameter& para) {
             const int format = para.input.out_hsr[0];
             if (format < 0 || format > 3)
@@ -885,15 +686,8 @@ For binary output, each file uses the same basename as text output with a .dat s
 
         item.unit = "Ry";
         item.set_availability("basis_type==lcao");
-        item.read_value = [](const Input_Item& item, Parameter& para) {
-            const size_t count = item.get_size();
-            if (count < 1) ModuleBase::WARNING_QUIT("ReadInput", "out_mat_hs2 needs at least 1 value");
-            para.input.out_mat_hs2[0] = assume_as_boolean(item.str_values[0]);
-            para.input.out_mat_hs2[1] = 8;
-            if (count >= 2) try { para.input.out_mat_hs2[1] = std::stoi(item.str_values[1]); }
-            catch (const std::invalid_argument&) { /* do nothing */ }
-            catch (const std::out_of_range&) {/* do nothing */}
-        };
+        item.domain.tuple({AvailabilityValueKind::Boolean, AvailabilityValueKind::Integer}, {1, 2}, false);
+        item.defaults.partial(default_value);
         item.domain.bind(AvailabilityValueKind::IntegerVector,
             [](const Parameter& para) { return InputValue(para.input.out_mat_hs2); },
             [](Parameter& para, const InputValue& value) { value.assign_to(para.input.out_mat_hs2); });
@@ -917,15 +711,8 @@ For binary output, each file uses the same basename as text output with a .dat s
 
         item.unit = "Ry";
         item.set_availability("basis_type==lcao");
-            item.read_value = [](const Input_Item& item, Parameter& para) {
-                const size_t count = item.get_size();
-                if (count < 1) ModuleBase::WARNING_QUIT("ReadInput", "out_mat_tk needs at least 1 value");
-                para.input.out_mat_tk[0] = assume_as_boolean(item.str_values[0]);
-            para.input.out_mat_tk[1] = 8;
-            if (count >= 2) try { para.input.out_mat_tk[1] = std::stoi(item.str_values[1]); }
-            catch (const std::invalid_argument&) { /* do nothing */ }
-            catch (const std::out_of_range&) {/* do nothing */}
-        };
+            item.domain.tuple({AvailabilityValueKind::Boolean, AvailabilityValueKind::Integer}, {1, 2}, false);
+        item.defaults.partial(default_value);
         sync_intvec(input.out_mat_tk, 2, 0);
         this->add_item(item);
     }
@@ -944,21 +731,8 @@ For binary output, each file uses the same basename as text output with a .dat s
 
         item.unit = "Bohr";
         item.set_availability("basis_type==lcao and gamma_only==0");
-        item.read_value = [](const Input_Item& item, Parameter& para) {
-            const size_t count = item.get_size();
-            if (count < 1) ModuleBase::WARNING_QUIT("ReadInput", "out_mat_r needs at least 1 value");
-            try {
-                para.input.out_mat_r[0] = assume_as_boolean(item.str_values[0]);
-                para.input.out_mat_r[1] = 8;
-                if (count >= 2) try { para.input.out_mat_r[1] = std::stoi(item.str_values[1]); }
-                catch (const std::invalid_argument& e) {
-                    ModuleBase::WARNING("Input", "out_mat_r precision must be an integer, using default 8");
-                }
-            }
-            catch (const std::invalid_argument& e) {
-                ModuleBase::WARNING("Input", "out_mat_r enable flag must be 0/1, using default 0");
-            }
-        };
+        item.domain.tuple({AvailabilityValueKind::Boolean, AvailabilityValueKind::Integer}, {1, 2}, false);
+        item.defaults.partial(default_value);
         item.check_value = [](const Input_Item& item, const Parameter& para) {
             if ((para.inp.out_mat_r[0] || para.inp.out_mat_t[0]
                  || para.inp.dm_to_rho)
@@ -988,21 +762,8 @@ For binary output, each file uses the same basename as text output with a .dat s
 
         item.unit = "Ry";
         item.set_availability("basis_type==lcao and gamma_only==0");
-        item.read_value = [](const Input_Item& item, Parameter& para) {
-            const size_t count = item.get_size();
-            if (count < 1) ModuleBase::WARNING_QUIT("ReadInput", "out_mat_t needs at least 1 value");
-            try {
-                para.input.out_mat_t[0] = assume_as_boolean(item.str_values[0]);
-                para.input.out_mat_t[1] = 8;
-                if (count >= 2) try { para.input.out_mat_t[1] = std::stoi(item.str_values[1]); }
-                catch (const std::invalid_argument& e) {
-                    ModuleBase::WARNING("Input", "out_mat_t precision must be an integer, using default 8");
-                }
-            }
-            catch (const std::invalid_argument& e) {
-                ModuleBase::WARNING("Input", "out_mat_t enable flag must be 0/1, using default 0");
-            }
-        };
+        item.domain.tuple({AvailabilityValueKind::Boolean, AvailabilityValueKind::Integer}, {1, 2}, false);
+        item.defaults.partial(default_value);
         sync_intvec(input.out_mat_t, 2, 0);
         this->add_item(item);
     }
@@ -1020,26 +781,8 @@ For binary output, each file uses the same basename as text output with a .dat s
 
         item.unit = "Ry/Bohr";
         item.set_availability("basis_type==lcao and gamma_only==0");
-        item.read_value = [](const Input_Item& item, Parameter& para) {
-            const size_t count = item.get_size();
-            if (count < 1) ModuleBase::WARNING_QUIT("ReadInput", "out_mat_dh needs at least 1 value");
-            try {
-                para.input.out_mat_dh[0] = assume_as_boolean(item.str_values[0]);
-                para.input.out_mat_dh[1] = 8;
-                if (count >= 2) try { para.input.out_mat_dh[1] = std::stoi(item.str_values[1]); }
-                catch (const std::invalid_argument& e) {
-                    ModuleBase::WARNING("Input", "out_mat_dh precision must be an integer, using default 8");
-                }
-                for (size_t i = 2; i < count; ++i)
-                    try { para.input.out_mat_dh.push_back(std::stoi(item.str_values[i]) - 1); }
-                    catch (const std::invalid_argument&) {
-                        ModuleBase::WARNING("Input", "out_mat_dh atom index must be an integer, skipping");
-                    }
-            }
-            catch (const std::invalid_argument& e) {
-                ModuleBase::WARNING("Input", "out_mat_dh enable flag must be 0/1, using default 0");
-            }
-        };
+        item.domain.tuple({AvailabilityValueKind::Boolean, AvailabilityValueKind::Integer}, {1, 2}, false);
+        item.defaults.partial(default_value);
         item.check_value = [](const Input_Item& item, const Parameter& para) {
             if (para.input.out_mat_dh[0] && para.input.nspin == 4)
             {
@@ -1061,25 +804,8 @@ For binary output, each file uses the same basename as text output with a .dat s
                           "\n\nSee out_mat_dh for format details (enable, precision, atom indices).";
 
         item.unit = "Ry/Bohr";
-        item.read_value = [](const Input_Item& item, Parameter& para) {
-            const size_t count = item.get_size();
-            try {
-                para.input.out_mat_dh_t[0] = assume_as_boolean(item.str_values[0]);
-                para.input.out_mat_dh_t[1] = 8;
-                if (count >= 2) try { para.input.out_mat_dh_t[1] = std::stoi(item.str_values[1]); }
-                catch (const std::invalid_argument&) {
-                    ModuleBase::WARNING("Input", "out_mat_dh_t precision must be an integer, using default 8");
-                }
-                for (size_t i = 2; i < count; ++i)
-                    try { para.input.out_mat_dh_t.push_back(std::stoi(item.str_values[i]) - 1); }
-                    catch (const std::invalid_argument&) {
-                        ModuleBase::WARNING("Input", "out_mat_dh_t atom index must be an integer, skipping");
-                    }
-            }
-            catch (const std::invalid_argument& e) {
-                ModuleBase::WARNING("Input", "out_mat_dh_t enable flag must be 0/1, using default 0");
-            }
-        };
+        item.domain.tuple({AvailabilityValueKind::Boolean, AvailabilityValueKind::Integer}, {1, 2}, false);
+        item.defaults.partial(default_value);
         item.check_value = [](const Input_Item& item, const Parameter& para) {
             if (para.input.out_mat_dh_t[0] && para.input.nspin == 4)
                 ModuleBase::WARNING_QUIT("ReadInput", "out_mat_dh_t is not available for nspin = 4");
@@ -1099,25 +825,8 @@ For binary output, each file uses the same basename as text output with a .dat s
                           "\n\nSee out_mat_dh for format details.";
 
         item.unit = "Ry/Bohr";
-        item.read_value = [](const Input_Item& item, Parameter& para) {
-            const size_t count = item.get_size();
-            try {
-                para.input.out_mat_dh_vl[0] = assume_as_boolean(item.str_values[0]);
-                para.input.out_mat_dh_vl[1] = 8;
-                if (count >= 2) try { para.input.out_mat_dh_vl[1] = std::stoi(item.str_values[1]); }
-                catch (const std::invalid_argument&) {
-                    ModuleBase::WARNING("Input", "out_mat_dh_vl precision must be an integer, using default 8");
-                }
-                for (size_t i = 2; i < count; ++i)
-                    try { para.input.out_mat_dh_vl.push_back(std::stoi(item.str_values[i]) - 1); }
-                    catch (const std::invalid_argument&) {
-                        ModuleBase::WARNING("Input", "out_mat_dh_vl atom index must be an integer, skipping");
-                    }
-            }
-            catch (const std::invalid_argument& e) {
-                ModuleBase::WARNING("Input", "out_mat_dh_vl enable flag must be 0/1, using default 0");
-            }
-        };
+        item.domain.tuple({AvailabilityValueKind::Boolean, AvailabilityValueKind::Integer}, {1, 2}, false);
+        item.defaults.partial(default_value);
         item.check_value = [](const Input_Item& item, const Parameter& para) {
             if (para.input.out_mat_dh_vl[0] && para.input.nspin == 4)
                 ModuleBase::WARNING_QUIT("ReadInput", "out_mat_dh_vl is not available for nspin = 4");
@@ -1137,25 +846,8 @@ For binary output, each file uses the same basename as text output with a .dat s
                           "\n\nSee out_mat_dh for format details.";
 
         item.unit = "Ry/Bohr";
-        item.read_value = [](const Input_Item& item, Parameter& para) {
-            const size_t count = item.get_size();
-            try {
-                para.input.out_mat_dh_vnl[0] = assume_as_boolean(item.str_values[0]);
-                para.input.out_mat_dh_vnl[1] = 8;
-                if (count >= 2) try { para.input.out_mat_dh_vnl[1] = std::stoi(item.str_values[1]); }
-                catch (const std::invalid_argument&) {
-                    ModuleBase::WARNING("Input", "out_mat_dh_vnl precision must be an integer, using default 8");
-                }
-                for (size_t i = 2; i < count; ++i)
-                    try { para.input.out_mat_dh_vnl.push_back(std::stoi(item.str_values[i]) - 1); }
-                    catch (const std::invalid_argument&) {
-                        ModuleBase::WARNING("Input", "out_mat_dh_vnl atom index must be an integer, skipping");
-                    }
-            }
-            catch (const std::invalid_argument& e) {
-                ModuleBase::WARNING("Input", "out_mat_dh_vnl enable flag must be 0/1, using default 0");
-            }
-        };
+        item.domain.tuple({AvailabilityValueKind::Boolean, AvailabilityValueKind::Integer}, {1, 2}, false);
+        item.defaults.partial(default_value);
         item.check_value = [](const Input_Item& item, const Parameter& para) {
             if (para.input.out_mat_dh_vnl[0] && para.input.nspin == 4)
                 ModuleBase::WARNING_QUIT("ReadInput", "out_mat_dh_vnl is not available for nspin = 4");
@@ -1175,25 +867,8 @@ For binary output, each file uses the same basename as text output with a .dat s
                           "\n\nSee out_mat_dh for format details.";
 
         item.unit = "Ry/Bohr";
-        item.read_value = [](const Input_Item& item, Parameter& para) {
-            const size_t count = item.get_size();
-            try {
-                para.input.out_mat_dh_vh[0] = assume_as_boolean(item.str_values[0]);
-                para.input.out_mat_dh_vh[1] = 8;
-                if (count >= 2) try { para.input.out_mat_dh_vh[1] = std::stoi(item.str_values[1]); }
-                catch (const std::invalid_argument&) {
-                    ModuleBase::WARNING("Input", "out_mat_dh_vh precision must be an integer, using default 8");
-                }
-                for (size_t i = 2; i < count; ++i)
-                    try { para.input.out_mat_dh_vh.push_back(std::stoi(item.str_values[i]) - 1); }
-                    catch (const std::invalid_argument&) {
-                        ModuleBase::WARNING("Input", "out_mat_dh_vh atom index must be an integer, skipping");
-                    }
-            }
-            catch (const std::invalid_argument& e) {
-                ModuleBase::WARNING("Input", "out_mat_dh_vh enable flag must be 0/1, using default 0");
-            }
-        };
+        item.domain.tuple({AvailabilityValueKind::Boolean, AvailabilityValueKind::Integer}, {1, 2}, false);
+        item.defaults.partial(default_value);
         item.check_value = [](const Input_Item& item, const Parameter& para) {
             if (para.input.out_mat_dh_vh[0] && para.input.nspin == 4)
                 ModuleBase::WARNING_QUIT("ReadInput", "out_mat_dh_vh is not available for nspin = 4");
@@ -1213,25 +888,8 @@ For binary output, each file uses the same basename as text output with a .dat s
                           "\n\nSee out_mat_dh for format details.";
 
         item.unit = "Ry/Bohr";
-        item.read_value = [](const Input_Item& item, Parameter& para) {
-            const size_t count = item.get_size();
-            try {
-                para.input.out_mat_dh_vxc[0] = assume_as_boolean(item.str_values[0]);
-                para.input.out_mat_dh_vxc[1] = 8;
-                if (count >= 2) try { para.input.out_mat_dh_vxc[1] = std::stoi(item.str_values[1]); }
-                catch (const std::invalid_argument&) {
-                    ModuleBase::WARNING("Input", "out_mat_dh_vxc precision must be an integer, using default 8");
-                }
-                for (size_t i = 2; i < count; ++i)
-                    try { para.input.out_mat_dh_vxc.push_back(std::stoi(item.str_values[i]) - 1); }
-                    catch (const std::invalid_argument&) {
-                        ModuleBase::WARNING("Input", "out_mat_dh_vxc atom index must be an integer, skipping");
-                    }
-            }
-            catch (const std::invalid_argument& e) {
-                ModuleBase::WARNING("Input", "out_mat_dh_vxc enable flag must be 0/1, using default 0");
-            }
-        };
+        item.domain.tuple({AvailabilityValueKind::Boolean, AvailabilityValueKind::Integer}, {1, 2}, false);
+        item.defaults.partial(default_value);
         item.check_value = [](const Input_Item& item, const Parameter& para) {
             if (para.input.out_mat_dh_vxc[0] && para.input.nspin == 4)
                 ModuleBase::WARNING_QUIT("ReadInput", "out_mat_dh_vxc is not available for nspin = 4");
@@ -1252,18 +910,8 @@ For binary output, each file uses the same basename as text output with a .dat s
         item.description = "Legacy alias for out_mat_tk, which outputs the kinetic energy matrix T(k) for each k-point in the NAO basis. The optional second integer controls text precision. If both out_mat_tk and out_mat_h_t are present, out_mat_tk takes precedence.";
 
         item.unit = "Ry";
-        item.read_value = [](const Input_Item& item, Parameter& para) {
-            const size_t count = item.get_size();
-            try {
-                para.input.out_mat_h_t[0] = assume_as_boolean(item.str_values[0]);
-            }
-            catch (const std::invalid_argument& e) {
-                ModuleBase::WARNING("Input", "out_mat_h_t enable flag must be 0/1, using default 0");
-            }
-            if (count >= 2) try { para.input.out_mat_h_t[1] = std::stoi(item.str_values[1]); }
-            catch (const std::invalid_argument&) { /* do nothing */ }
-            catch (const std::out_of_range&) { /* do nothing */ }
-        };
+        item.domain.tuple({AvailabilityValueKind::Boolean, AvailabilityValueKind::Integer}, {1, 2}, false);
+        item.defaults.partial(default_value);
         sync_intvec(input.out_mat_h_t, 2, 0);
         this->add_item(item);
     }
@@ -1284,18 +932,8 @@ For binary output, each file uses the same basename as text output with a .dat s
                           "\n\nThe optional second integer controls text precision (default 8).";
 
         item.unit = "Ry";
-        item.read_value = [](const Input_Item& item, Parameter& para) {
-            const size_t count = item.get_size();
-            try {
-                para.input.out_mat_vnlk[0] = assume_as_boolean(item.str_values[0]);
-            }
-            catch (const std::invalid_argument& e) {
-                ModuleBase::WARNING("Input", "out_mat_vnlk enable flag must be 0/1, using default 0");
-            }
-            if (count >= 2) try { para.input.out_mat_vnlk[1] = std::stoi(item.str_values[1]); }
-            catch (const std::invalid_argument&) { /* do nothing */ }
-            catch (const std::out_of_range&) { /* do nothing */ }
-        };
+        item.domain.tuple({AvailabilityValueKind::Boolean, AvailabilityValueKind::Integer}, {1, 2}, false);
+        item.defaults.partial(default_value);
         item.check_value = [](const Input_Item& item, const Parameter& para) {
             if (para.input.out_mat_vnlk[0] && para.input.nspin == 4)
                 ModuleBase::WARNING_QUIT("ReadInput", "out_mat_vnlk is not available for nspin = 4");
@@ -1316,18 +954,8 @@ For binary output, each file uses the same basename as text output with a .dat s
         item.description = "Legacy alias for out_mat_vnlk, which outputs the nonlocal pseudopotential matrix Vnl(k) for each k-point in the NAO basis. The optional second integer controls text precision. If both out_mat_vnlk and out_mat_h_vnl are present, out_mat_vnlk takes precedence.";
 
         item.unit = "Ry";
-        item.read_value = [](const Input_Item& item, Parameter& para) {
-            const size_t count = item.get_size();
-            try {
-                para.input.out_mat_h_vnl[0] = assume_as_boolean(item.str_values[0]);
-            }
-            catch (const std::invalid_argument& e) {
-                ModuleBase::WARNING("Input", "out_mat_h_vnl enable flag must be 0/1, using default 0");
-            }
-            if (count >= 2) try { para.input.out_mat_h_vnl[1] = std::stoi(item.str_values[1]); }
-            catch (const std::invalid_argument&) { /* do nothing */ }
-            catch (const std::out_of_range&) { /* do nothing */ }
-        };
+        item.domain.tuple({AvailabilityValueKind::Boolean, AvailabilityValueKind::Integer}, {1, 2}, false);
+        item.defaults.partial(default_value);
         sync_intvec(input.out_mat_h_vnl, 2, 0);
         this->add_item(item);
     }
@@ -1348,18 +976,8 @@ For binary output, each file uses the same basename as text output with a .dat s
                           "\n\nThe optional second integer controls text precision (default 8).";
 
         item.unit = "Ry";
-        item.read_value = [](const Input_Item& item, Parameter& para) {
-            const size_t count = item.get_size();
-            try {
-                para.input.out_mat_vlk[0] = assume_as_boolean(item.str_values[0]);
-            }
-            catch (const std::invalid_argument& e) {
-                ModuleBase::WARNING("Input", "out_mat_vlk enable flag must be 0/1, using default 0");
-            }
-            if (count >= 2) try { para.input.out_mat_vlk[1] = std::stoi(item.str_values[1]); }
-            catch (const std::invalid_argument&) { /* do nothing */ }
-            catch (const std::out_of_range&) { /* do nothing */ }
-        };
+        item.domain.tuple({AvailabilityValueKind::Boolean, AvailabilityValueKind::Integer}, {1, 2}, false);
+        item.defaults.partial(default_value);
         item.check_value = [](const Input_Item& item, const Parameter& para) {
             if (para.input.out_mat_vlk[0] && para.input.nspin == 4)
                 ModuleBase::WARNING_QUIT("ReadInput", "out_mat_vlk is not available for nspin = 4");
@@ -1380,18 +998,8 @@ For binary output, each file uses the same basename as text output with a .dat s
         item.description = "Legacy alias for out_mat_vlk, which outputs the local pseudopotential matrix Vl(k) for each k-point in the NAO basis. The optional second integer controls text precision. If both out_mat_vlk and out_mat_h_vl are present, out_mat_vlk takes precedence.";
 
         item.unit = "Ry";
-        item.read_value = [](const Input_Item& item, Parameter& para) {
-            const size_t count = item.get_size();
-            try {
-                para.input.out_mat_h_vl[0] = assume_as_boolean(item.str_values[0]);
-            }
-            catch (const std::invalid_argument& e) {
-                ModuleBase::WARNING("Input", "out_mat_h_vl enable flag must be 0/1, using default 0");
-            }
-            if (count >= 2) try { para.input.out_mat_h_vl[1] = std::stoi(item.str_values[1]); }
-            catch (const std::invalid_argument&) { /* do nothing */ }
-            catch (const std::out_of_range&) { /* do nothing */ }
-        };
+        item.domain.tuple({AvailabilityValueKind::Boolean, AvailabilityValueKind::Integer}, {1, 2}, false);
+        item.defaults.partial(default_value);
         sync_intvec(input.out_mat_h_vl, 2, 0);
         this->add_item(item);
     }
@@ -1412,18 +1020,8 @@ For binary output, each file uses the same basename as text output with a .dat s
                           "\n\nThe optional second integer controls text precision (default 8).";
 
         item.unit = "Ry";
-        item.read_value = [](const Input_Item& item, Parameter& para) {
-            const size_t count = item.get_size();
-            try {
-                para.input.out_mat_vhk[0] = assume_as_boolean(item.str_values[0]);
-            }
-            catch (const std::invalid_argument& e) {
-                ModuleBase::WARNING("Input", "out_mat_vhk enable flag must be 0/1, using default 0");
-            }
-            if (count >= 2) try { para.input.out_mat_vhk[1] = std::stoi(item.str_values[1]); }
-            catch (const std::invalid_argument&) { /* do nothing */ }
-            catch (const std::out_of_range&) { /* do nothing */ }
-        };
+        item.domain.tuple({AvailabilityValueKind::Boolean, AvailabilityValueKind::Integer}, {1, 2}, false);
+        item.defaults.partial(default_value);
         item.check_value = [](const Input_Item& item, const Parameter& para) {
             if (para.input.out_mat_vhk[0] && para.input.nspin == 4)
                 ModuleBase::WARNING_QUIT("ReadInput", "out_mat_vhk is not available for nspin = 4");
@@ -1444,18 +1042,8 @@ For binary output, each file uses the same basename as text output with a .dat s
         item.description = "Legacy alias for out_mat_vhk, which outputs the Hartree matrix Vh(k) for each k-point in the NAO basis. The optional second integer controls text precision. If both out_mat_vhk and out_mat_h_vh are present, out_mat_vhk takes precedence.";
 
         item.unit = "Ry";
-        item.read_value = [](const Input_Item& item, Parameter& para) {
-            const size_t count = item.get_size();
-            try {
-                para.input.out_mat_h_vh[0] = assume_as_boolean(item.str_values[0]);
-            }
-            catch (const std::invalid_argument& e) {
-                ModuleBase::WARNING("Input", "out_mat_h_vh enable flag must be 0/1, using default 0");
-            }
-            if (count >= 2) try { para.input.out_mat_h_vh[1] = std::stoi(item.str_values[1]); }
-            catch (const std::invalid_argument&) { /* do nothing */ }
-            catch (const std::out_of_range&) { /* do nothing */ }
-        };
+        item.domain.tuple({AvailabilityValueKind::Boolean, AvailabilityValueKind::Integer}, {1, 2}, false);
+        item.defaults.partial(default_value);
         sync_intvec(input.out_mat_h_vh, 2, 0);
         this->add_item(item);
     }
@@ -1476,18 +1064,8 @@ For binary output, each file uses the same basename as text output with a .dat s
                           "\n\nThe optional second integer controls text precision (default 8).";
 
         item.unit = "Ry";
-        item.read_value = [](const Input_Item& item, Parameter& para) {
-            const size_t count = item.get_size();
-            try {
-                para.input.out_mat_vxck[0] = assume_as_boolean(item.str_values[0]);
-            }
-            catch (const std::invalid_argument& e) {
-                ModuleBase::WARNING("Input", "out_mat_vxck enable flag must be 0/1, using default 0");
-            }
-            if (count >= 2) try { para.input.out_mat_vxck[1] = std::stoi(item.str_values[1]); }
-            catch (const std::invalid_argument&) { /* do nothing */ }
-            catch (const std::out_of_range&) { /* do nothing */ }
-        };
+        item.domain.tuple({AvailabilityValueKind::Boolean, AvailabilityValueKind::Integer}, {1, 2}, false);
+        item.defaults.partial(default_value);
         item.check_value = [](const Input_Item& item, const Parameter& para) {
             if (para.input.out_mat_vxck[0] && para.input.nspin == 4)
                 ModuleBase::WARNING_QUIT("ReadInput", "out_mat_vxck is not available for nspin = 4");
@@ -1508,18 +1086,8 @@ For binary output, each file uses the same basename as text output with a .dat s
         item.description = "Legacy alias for out_mat_vxck, which outputs the exchange-correlation matrix Vxc(k) for each k-point in the NAO basis. The optional second integer controls text precision. If both out_mat_vxck and out_mat_h_vxc are present, out_mat_vxck takes precedence.";
 
         item.unit = "Ry";
-        item.read_value = [](const Input_Item& item, Parameter& para) {
-            const size_t count = item.get_size();
-            try {
-                para.input.out_mat_h_vxc[0] = assume_as_boolean(item.str_values[0]);
-            }
-            catch (const std::invalid_argument& e) {
-                ModuleBase::WARNING("Input", "out_mat_h_vxc enable flag must be 0/1, using default 0");
-            }
-            if (count >= 2) try { para.input.out_mat_h_vxc[1] = std::stoi(item.str_values[1]); }
-            catch (const std::invalid_argument&) { /* do nothing */ }
-            catch (const std::out_of_range&) { /* do nothing */ }
-        };
+        item.domain.tuple({AvailabilityValueKind::Boolean, AvailabilityValueKind::Integer}, {1, 2}, false);
+        item.defaults.partial(default_value);
         sync_intvec(input.out_mat_h_vxc, 2, 0);
         this->add_item(item);
     }
@@ -1540,18 +1108,8 @@ For binary output, each file uses the same basename as text output with a .dat s
                           "\n\nThe optional second integer controls text precision (default 8). Only available for gamma-only calculations with exact exchange enabled.";
 
         item.unit = "Ry";
-        item.read_value = [](const Input_Item& item, Parameter& para) {
-            const size_t count = item.get_size();
-            try {
-                para.input.out_mat_exxk[0] = assume_as_boolean(item.str_values[0]);
-            }
-            catch (const std::invalid_argument& e) {
-                ModuleBase::WARNING("Input", "out_mat_exxk enable flag must be 0/1, using default 0");
-            }
-            if (count >= 2) try { para.input.out_mat_exxk[1] = std::stoi(item.str_values[1]); }
-            catch (const std::invalid_argument&) { /* do nothing */ }
-            catch (const std::out_of_range&) { /* do nothing */ }
-        };
+        item.domain.tuple({AvailabilityValueKind::Boolean, AvailabilityValueKind::Integer}, {1, 2}, false);
+        item.defaults.partial(default_value);
         item.check_value = [](const Input_Item& item, const Parameter& para) {
             if (para.input.out_mat_exxk[0] && para.input.nspin == 4)
                 ModuleBase::WARNING_QUIT("ReadInput", "out_mat_exxk is not available for nspin = 4");
@@ -1572,18 +1130,8 @@ For binary output, each file uses the same basename as text output with a .dat s
         item.description = "Legacy alias for out_mat_exxk, which outputs the exact-exchange matrix Vexx(k) for each k-point in the NAO basis. The optional second integer controls text precision. If both out_mat_exxk and out_mat_h_exx are present, out_mat_exxk takes precedence.";
 
         item.unit = "Ry";
-        item.read_value = [](const Input_Item& item, Parameter& para) {
-            const size_t count = item.get_size();
-            try {
-                para.input.out_mat_h_exx[0] = assume_as_boolean(item.str_values[0]);
-            }
-            catch (const std::invalid_argument& e) {
-                ModuleBase::WARNING("Input", "out_mat_h_exx enable flag must be 0/1, using default 0");
-            }
-            if (count >= 2) try { para.input.out_mat_h_exx[1] = std::stoi(item.str_values[1]); }
-            catch (const std::invalid_argument&) { /* do nothing */ }
-            catch (const std::out_of_range&) { /* do nothing */ }
-        };
+        item.domain.tuple({AvailabilityValueKind::Boolean, AvailabilityValueKind::Integer}, {1, 2}, false);
+        item.defaults.partial(default_value);
         sync_intvec(input.out_mat_h_exx, 2, 0);
         this->add_item(item);
     }
@@ -1601,22 +1149,8 @@ For binary output, each file uses the same basename as text output with a .dat s
                           "\n\n[NOTE] With positive out_freq_ion, an off-cadence final geometry is not written to the EXX file, while the automatic charge checkpoint can advance to that geometry. To obtain matching geometry, charge and EXX snapshots for NSCF, set out_freq_ion = 0 so the final geometry is written.";
 
         item.unit = "";
-        item.read_value = [](const Input_Item& item, Parameter& para) {
-            const size_t count = item.get_size();
-            if (count < 1)
-            {
-                ModuleBase::WARNING_QUIT("ReadInput", "out_mat_exx needs at least 1 value (0/1)");
-            }
-            try {
-                para.input.out_mat_exx[0] = assume_as_boolean(item.str_values[0]);
-            }
-            catch (const std::invalid_argument& e) {
-                ModuleBase::WARNING("Input", "out_mat_exx enable flag must be 0/1, using default 0");
-            }
-            if (count >= 2) try { para.input.out_mat_exx[1] = std::stoi(item.str_values[1]); }
-            catch (const std::invalid_argument&) { /* do nothing */ }
-            catch (const std::out_of_range&) { /* do nothing */ }
-        };
+        item.domain.tuple({AvailabilityValueKind::Boolean, AvailabilityValueKind::Integer}, {1, 2}, false);
+        item.defaults.partial(default_value);
         item.check_value = [](const Input_Item& item, const Parameter& para) {
             if (para.input.out_mat_exx[0] && para.input.out_mat_exx[1] <= 0)
                 ModuleBase::WARNING_QUIT("ReadInput", "out_mat_exx precision must be positive");
@@ -1639,21 +1173,8 @@ For binary output, each file uses the same basename as text output with a .dat s
 
         item.unit = "1/Bohr";
         item.set_availability("basis_type==lcao and gamma_only==0");
-        item.read_value = [](const Input_Item& item, Parameter& para) {
-            const size_t count = item.get_size();
-            if (count < 1) ModuleBase::WARNING_QUIT("ReadInput", "out_mat_ds needs at least 1 value");
-            try {
-                para.input.out_mat_ds[0] = assume_as_boolean(item.str_values[0]);
-                para.input.out_mat_ds[1] = 8;
-                if (count >= 2) try { para.input.out_mat_ds[1] = std::stoi(item.str_values[1]); }
-                catch (const std::invalid_argument& e) {
-                    ModuleBase::WARNING("Input", "out_mat_ds precision must be an integer, using default 8");
-                }
-            }
-            catch (const std::invalid_argument& e) {
-                ModuleBase::WARNING("Input", "out_mat_ds enable flag must be 0/1, using default 0");
-            }
-        };
+        item.domain.tuple({AvailabilityValueKind::Boolean, AvailabilityValueKind::Integer}, {1, 2}, false);
+        item.defaults.partial(default_value);
         item.check_value = [](const Input_Item& item, const Parameter& para) {
             if (para.input.out_mat_ds[0] && para.input.nspin == 4)
             {
@@ -1678,25 +1199,8 @@ For binary output, each file uses the same basename as text output with a .dat s
 
         item.unit = "Ry";
         item.set_availability("basis_type in [lcao, lcao_in_pw]");
-        item.read_value = [](const Input_Item& item, Parameter& para) {
-            const size_t count = item.get_size();
-            if (count < 1)
-            {
-                ModuleBase::WARNING_QUIT("ReadInput", "out_mat_xc needs at least 1 value");
-            }
-            try
-            {
-                para.input.out_mat_xc[0] = assume_as_boolean(item.str_values[0]);
-                para.input.out_mat_xc[1] = 8;
-                if (count >= 2) try { para.input.out_mat_xc[1] = std::stoi(item.str_values[1]); }
-                catch (const std::exception& e) {
-                    ModuleBase::WARNING("Input", "out_mat_xc precision must be an integer, using default 8");
-                }
-            }
-            catch (const std::exception& e) {
-                ModuleBase::WARNING("Input", "out_mat_xc enable flag must be 0/1, using default 0");
-            }
-        };
+        item.domain.tuple({AvailabilityValueKind::Boolean, AvailabilityValueKind::Integer}, {1, 2}, false);
+        item.defaults.partial(default_value);
         sync_intvec(input.out_mat_xc, 2, 0);
         this->add_item(item);
     }
@@ -1715,21 +1219,8 @@ For binary output, each file uses the same basename as text output with a .dat s
 
         item.unit = "Ry";
         item.set_availability("basis_type==lcao");
-        item.read_value = [](const Input_Item& item, Parameter& para) {
-            const size_t count = item.get_size();
-            if (count < 1) ModuleBase::WARNING_QUIT("ReadInput", "out_mat_xc2 needs at least 1 value");
-            try {
-                para.input.out_mat_xc2[0] = assume_as_boolean(item.str_values[0]);
-                para.input.out_mat_xc2[1] = 8;
-                if (count >= 2) try { para.input.out_mat_xc2[1] = std::stoi(item.str_values[1]); }
-                catch (const std::invalid_argument& e) {
-                    ModuleBase::WARNING("Input", "out_mat_xc2 precision must be an integer, using default 8");
-                }
-            }
-            catch (const std::invalid_argument& e) {
-                ModuleBase::WARNING("Input", "out_mat_xc2 enable flag must be 0/1, using default 0");
-            }
-        };
+        item.domain.tuple({AvailabilityValueKind::Boolean, AvailabilityValueKind::Integer}, {1, 2}, false);
+        item.defaults.partial(default_value);
         sync_intvec(input.out_mat_xc2, 2, 0);
         this->add_item(item);
     }
@@ -1747,15 +1238,8 @@ For binary output, each file uses the same basename as text output with a .dat s
 
         item.unit = "";
         item.set_availability("basis_type==lcao");
-            item.read_value = [](const Input_Item& item, Parameter& para) {
-                const size_t count = item.get_size();
-                if (count < 1) ModuleBase::WARNING_QUIT("ReadInput", "out_mat_l needs at least 1 value");
-                para.input.out_mat_l[0] = assume_as_boolean(item.str_values[0]);
-            para.input.out_mat_l[1] = 8;
-            if (count >= 2) try { para.input.out_mat_l[1] = std::stoi(item.str_values[1]); }
-            catch (const std::invalid_argument&) { /* do nothing */ }
-            catch (const std::out_of_range&) {/* do nothing */}
-        };
+            item.domain.tuple({AvailabilityValueKind::Boolean, AvailabilityValueKind::Integer}, {1, 2}, false);
+        item.defaults.partial(default_value);
         sync_intvec(input.out_mat_l, 2, 0);
         this->add_item(item);
     }
@@ -1773,15 +1257,8 @@ For binary output, each file uses the same basename as text output with a .dat s
 
         item.unit = "";
         item.set_availability("basis_type==lcao");
-        item.read_value = [](const Input_Item& item, Parameter& para) {
-            const size_t count = item.get_size();
-            if (count < 1) ModuleBase::WARNING_QUIT("ReadInput", "out_mat_p needs at least 1 value");
-            para.input.out_mat_p[0] = assume_as_boolean(item.str_values[0]);
-            para.input.out_mat_p[1] = 8;
-            if (count >= 2) try { para.input.out_mat_p[1] = std::stoi(item.str_values[1]); }
-            catch (const std::invalid_argument&) { /* do nothing */ }
-            catch (const std::out_of_range&) {/* do nothing */}
-        };
+        item.domain.tuple({AvailabilityValueKind::Boolean, AvailabilityValueKind::Integer}, {1, 2}, false);
+        item.defaults.partial(default_value);
         sync_intvec(input.out_mat_p, 2, 0);
         this->add_item(item);
     }
@@ -1813,17 +1290,8 @@ The second integer controls the precision of the charge density output, if not g
 The circle order of the charge density on real space grids is: x is the outer loop, then y and finally z (z is moving fastest).)";
 
         item.unit = "";
-        item.read_value = [](const Input_Item& item, Parameter& para) {
-            const size_t count = item.get_size();
-            if (count >= 1)
-            {
-                para.input.out_xc_r[0] = std::stoi(item.str_values[0]);
-            }
-            if (count >= 2)
-            {
-                para.input.out_xc_r[1] = std::stoi(item.str_values[1]);
-            }
-        };
+        item.domain.tuple({AvailabilityValueKind::Integer, AvailabilityValueKind::Integer}, {1, 2}, false);
+        item.defaults.partial(default_value);
         // check value
         item.check_value = [](const Input_Item& item, const Parameter& para) {
             if (para.input.out_xc_r[0] >= 0)
@@ -1893,16 +1361,8 @@ The circle order of the charge density on real space grids is: x is the outer lo
             if (count < 1) ModuleBase::WARNING_QUIT("ReadInput", "out_hsr_npz needs at least 1 value");
             para.input.out_hsr_npz = assume_as_boolean(item.str_values[0]);
         };
-        item.check_value = [](const Input_Item& item, const Parameter& para) {
-            if (para.input.out_hsr_npz)
-            {
-#ifndef __CNPY
-                ModuleBase::WARNING_QUIT("ReadInput",
-                                         "to write in npz format, please "
-                                         "recompile with -DENABLE_CNPY=1");
-#endif
-            }
-        };
+        // Capability checks belong to the effective canonical out_hsr value.
+        // A lower-priority alias remains the original request for provenance.
         item.domain.bind(AvailabilityValueKind::Boolean,
             [](const Parameter& para) { return InputValue(para.input.out_hsr_npz); },
             [](Parameter& para, const InputValue& value) { value.assign_to(para.input.out_hsr_npz); });
@@ -2250,17 +1710,8 @@ In molecular dynamics calculations, the output frequency is controlled by out_fr
 
         item.unit = "";
         item.set_availability("esolver_type in [ksdft, ofdft]");
-        item.read_value = [](const Input_Item& item, Parameter& para) {
-            const size_t count = item.get_size();
-            if (count >= 1)
-            {
-                para.input.out_elf[0] = std::stoi(item.str_values[0]);
-            }
-            if (count >= 2)
-            {
-                para.input.out_elf[1] = std::stoi(item.str_values[1]);
-            }
-        };
+        item.domain.tuple({AvailabilityValueKind::Integer, AvailabilityValueKind::Integer}, {1, 2}, false);
+        item.defaults.partial(default_value);
         item.check_value = [](const Input_Item& item, const Parameter& para) {
             if (para.input.out_elf[0] > 0 && para.input.esolver_type != "ksdft" && para.input.esolver_type != "ofdft" && para.input.esolver_type != "tddft")
             {
@@ -2410,17 +1861,8 @@ These per-spin/k-point files are part of the same RT-TDDFT time series: fixed na
         item.description = "Whether to print the matrix representation of symmetry operation to running log file. If the first value is given as 1, then all matrix representations will be printed. The second optional parameter controls the precision (number of digits) to print, default is 3, which is enough for a quick check.";
 
         item.unit = "";
-        item.read_value = [](const Input_Item& item, Parameter& para) {
-            const size_t count = item.get_size();
-            if (count >= 1)
-            {
-                para.input.cal_symm_repr[0] = std::stoi(item.str_values[0]);
-            }
-            if (count >= 2)
-            {
-                para.input.cal_symm_repr[1] = std::stoi(item.str_values[1]);
-            }
-        };
+        item.domain.tuple({AvailabilityValueKind::Integer, AvailabilityValueKind::Integer}, {1, 2}, false);
+        item.defaults.partial(default_value);
         item.check_value = [](const Input_Item& item, const Parameter& para) {
             if (para.input.cal_symm_repr[0] < 0 || para.input.cal_symm_repr[0] > 1)
             {

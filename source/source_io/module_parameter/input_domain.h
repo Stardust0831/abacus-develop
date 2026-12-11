@@ -59,6 +59,13 @@ class InputDomain
               const std::function<void(Parameter&, const InputValue&)>& setter);
     void assign(Parameter& input, const InputValue& value) const;
     void scalar();
+    void tuple(const std::vector<AvailabilityValueKind>& fields,
+               const std::vector<int>& counts, bool boolean_integer);
+    bool is_tuple() const;
+    InputValue parse_tuple(const std::vector<std::string>& tokens) const;
+    const std::vector<AvailabilityValueKind>& tuple_fields() const;
+    const std::vector<int>& tuple_counts() const;
+    bool tuple_boolean_integer() const;
     void set_choices(const std::vector<std::string>& choices);
     // Predicates use "value", e.g. "value>0 and value<=1".
     void set_rule(const std::string& rule);
@@ -92,6 +99,9 @@ class InputDomain
     std::function<InputValue(const Parameter&)> getter_;
     std::function<void(Parameter&, const InputValue&)> setter_;
     bool scalar_ = false;
+    std::vector<AvailabilityValueKind> tuple_fields_;
+    std::vector<int> tuple_counts_;
+    bool tuple_boolean_integer_ = false;
     std::vector<std::string> choices_;
     AvailabilityExpr rule_;
     AvailabilityExpr active_when_;

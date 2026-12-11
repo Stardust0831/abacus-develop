@@ -55,7 +55,7 @@ class Input_Item
     std::string default_value; ///< default value as string
     std::string unit;          ///< unit of measurement (empty if none)
     InputDomain domain;       ///< shared runtime validation and legal-value metadata
-    InputDefault defaults;    ///< typed omission contract for migrated scalar parameters
+    InputDefault defaults;    ///< authoritative typed omission contract
     bool internal = false;    ///< derived component; not a public INPUT keyword
 
     /// Require a configuration when the condition holds; fill omitted fixed values.
@@ -110,8 +110,8 @@ class Input_Item
     std::function<void(const Input_Item&, Parameter&)> read_value = [](const Input_Item& item, Parameter& param) {};
     /// check value function
     std::function<void(const Input_Item&, const Parameter&)> check_value = nullptr;
-    /// reset this value when some conditions are met
-    /// e.g. should only reset the value of this item
+    /// Retained only to diagnose legacy registrations; ReadInput rejects a
+    /// non-null reset callback. Defaults must be declarative, never callbacks.
     std::function<void(const Input_Item&, Parameter&)> reset_value = nullptr;
     /// get final_value function for output INPUT file
     std::function<void(Input_Item&, const Parameter&)> get_final_value = nullptr;

@@ -792,15 +792,8 @@ Note: It is a system-dependent empirical parameter. An improper choice might lea
 [NOTE] Only works with LCAO basis and molecular dynamics calculations. Requires atomic velocities. Output starts from the second MD step (istep > 0).)";
 
         item.unit = "";
-        item.read_value = [](const Input_Item& item, Parameter& para) {
-            const size_t count = item.get_size();
-            if (count < 1) ModuleBase::WARNING_QUIT("ReadInput", "cal_syns needs at least 1 value");
-            para.input.cal_syns[0] = assume_as_boolean(item.str_values[0]);
-            para.input.cal_syns[1] = 8;
-            if (count >= 2) try { para.input.cal_syns[1] = std::stoi(item.str_values[1]); }
-            catch (const std::invalid_argument&) { /* do nothing */ }
-            catch (const std::out_of_range&) {/* do nothing */}
-        };
+        item.domain.tuple({AvailabilityValueKind::Boolean, AvailabilityValueKind::Integer}, {1, 2}, false);
+        item.defaults.partial(default_value);
 
         sync_intvec(input.cal_syns, 2, 0);
         this->add_item(item);

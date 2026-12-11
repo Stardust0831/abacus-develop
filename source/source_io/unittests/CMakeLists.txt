@@ -8,6 +8,11 @@ addtest(
   LIBS parameter base device io_input_serial
   SOURCES test_input_default.cpp)
 
+addtest(
+  TARGET MODULE_IO_input_default_atomic
+  LIBS input_defaults
+  SOURCES test_input_default_atomic.cpp)
+
 # Keep the existing serial INPUT target and its compile definitions.
 target_sources(MODULE_IO_read_input_serial PRIVATE test_read_input_serial.cpp)
 target_sources(MODULE_IO_read_item_serial PRIVATE test_read_inp_exx_dftu.cpp)
@@ -66,6 +71,9 @@ endif()
 foreach(
   input_case IN
   ITEMS missing_file
+        structure_defaults
+        structure_vector_mismatch
+        structure_type_mismatch
         missing_header
         unknown_parameter
         duplicate_parameter

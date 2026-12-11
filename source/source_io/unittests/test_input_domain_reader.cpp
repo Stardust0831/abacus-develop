@@ -29,7 +29,9 @@ class InputDomainReaderTest : public testing::Test
     void write_input(const std::string& values, const std::string& basis)
     {
         std::ofstream out(filename);
-        out << "INPUT_PARAMETERS\nbasis_type " << basis << "\nntype 1\necutwfc 20\n" << values;
+        out << "INPUT_PARAMETERS\nbasis_type " << basis << "\nntype 1\n";
+        if (values.find("ecutwfc ") == std::string::npos) { out << "ecutwfc 20\n"; }
+        out << values;
         ASSERT_TRUE(out.good());
     }
 
@@ -1068,6 +1070,156 @@ TEST_F(InputDomainReaderTest, RuntimeFactsComeFromTheParameterContext)
     input.set_pal_param(0, 4, 1);
     reader.read_parameters(input, filename);
     EXPECT_EQ(input.inp.diago_proc, 4);
+}
+
+TEST_F(InputDomainReaderTest, EveryOptionalTupleUsesItsDeclaredTail)
+{
+    ModuleIO::ReadInput reader(0);
+    reader.check_ntype_flag = false;
+    std::string fields;
+    int tuples = 0;
+    for (const std::pair<std::string, ModuleIO::Input_Item>& entry : reader.get_input_lists())
+    {
+        if (!entry.second.domain.is_tuple()) { continue; }
+        ++tuples;
+        const ModuleIO::InputValue& defaults = entry.second.defaults.partial();
+        const int required = entry.second.domain.tuple_counts().front();
+        fields += entry.first;
+        for (int index = 0; index < required; ++index)
+        {
+            fields += " " + std::to_string(defaults.numbers.at(index));
+        }
+        fields += "\n";
+    }
+    // Integer tokens must remain integers; values in these tuples are integral.
+    std::size_t suffix = fields.find(".000000");
+    while (suffix != std::string::npos)
+    {
+        fields.erase(suffix, 7);
+        suffix = fields.find(".000000");
+    }
+    EXPECT_EQ(tuples, 45);
+    write_input(fields);
+    Parameter input;
+    reader.read_parameters(input, filename);
+    for (const std::pair<std::string, ModuleIO::Input_Item>& entry : reader.get_input_lists())
+    {
+        if (!entry.second.domain.is_tuple()) { continue; }
+        const ModuleIO::InputValue actual = entry.second.domain.value(input);
+        EXPECT_EQ(actual.format(), entry.second.defaults.partial().format()) << entry.first;
+    }
+    const std::string invalid = reject_input("out_chg 1 8junk\n");
+    EXPECT_NE(invalid.find("out_chg"), std::string::npos);
+}
+
+TEST_F(InputDomainReaderTest, QOAndCorrelatedOrbitalsValidateExplicitConflicts)
+{
+    write_input("qo_switch true\n", "lcao");
+    ModuleIO::ReadInput reader(0);
+    reader.check_ntype_flag = false;
+    Parameter input;
+    reader.read_parameters(input, filename);
+    EXPECT_EQ(input.inp.out_hsk.at(0), 1);
+    const std::string conflict = reject_input("qo_switch true\nout_hsk 0\n");
+    EXPECT_NE(conflict.find("qo_switch requires text out_hsk"), std::string::npos);
+    const std::string no_orbitals = reject_input("dft_plus_u 1\norbital_corr -1\n");
+    EXPECT_NE(no_orbitals.find("requires at least one correlated"), std::string::npos);
+}
+
+TEST_F(InputDomainReaderTest, MigratedFamiliesResolveThroughNormalInput)
+{
+    struct Scenario
+    {
+        std::string fields;
+        std::string basis;
+        std::map<std::string, std::string> expected;
+    };
+    const std::vector<Scenario> scenarios = {
+        {"calculation cell-relax\n", "pw", {{"cell_factor", "2"}, {"relax_nmax", "50"},
+            {"chg_extrap", "first-order"}, {"cal_force", "true"}, {"cal_stress", "true"}}},
+        {"calculation nscf\n", "pw", {{"init_chg", "file"}, {"out_stru", "0 1"}, {"scf_nmax", "1"}}},
+        {"ecutwfc 70\nnx 12\nny 14\nnz 16\n", "pw", {{"bessel_nao_ecut", "70"},
+            {"bessel_descriptor_ecut", "70"}, {"ndx", "0"}, {"ndy", "0"}, {"ndz", "0"}}},
+        {"ecutwfc 70\n", "lcao", {{"lcao_ecut", "70"}, {"ks_solver", "lapack"}}},
+        {"init_wfc file\n", "pw", {{"init_wfc", "file"}, {"init_wfc_file_format", "binary"}}},
+        {"init_wfc file\n", "lcao", {{"init_wfc", "file"}, {"init_wfc_file_format", "txt"}}},
+        {"suffix defaults\n", "pw", {{"read_file_dir", "OUT.defaults/"}}},
+        {"calculation md\nmd_tfirst 300\nmd_dt 0.5\n", "pw", {{"md_tlast", "300"},
+            {"md_tfreq", "0.05"}, {"md_pfreq", "0.005"}, {"chg_extrap", "second-order"}}},
+        {"vdw_method d2\n", "pw", {{"vdw_s6", "0.75"}, {"vdw_cutoff_radius", "56.6918"}}},
+        {"vdw_method d3_bj\n", "pw", {{"vdw_s6", "default"}, {"vdw_s8", "default"},
+            {"vdw_a1", "default"}, {"vdw_a2", "default"}, {"vdw_cutoff_radius", "60"}}},
+        {"dft_functional hf\n", "pw", {{"exx_fock_alpha", "1"}, {"exx_ccp_rmesh_times", "5"},
+            {"exx_singularity_correction", "gygi"}}},
+        {"dft_functional hse\n", "pw", {{"exx_erfc_alpha", "0.25"}, {"exx_erfc_omega", "0.11"},
+            {"exx_ccp_rmesh_times", "1.5"}, {"exx_singularity_correction", "limits"}}},
+        {"dft_plus_u 1\norbital_corr 2\nhubbard_u 3\n", "pw", {{"onsite_radius", "3"}, {"hubbard_u", "3"}}}
+    };
+    for (const Scenario& scenario : scenarios)
+    {
+        SCOPED_TRACE(scenario.fields + scenario.basis);
+        write_input(scenario.fields, scenario.basis);
+        ModuleIO::ReadInput reader(0);
+        reader.check_ntype_flag = false;
+        Parameter input;
+        reader.read_parameters(input, filename);
+        for (const std::pair<std::string, ModuleIO::Input_Item>& entry : reader.get_input_lists())
+        {
+            if (scenario.expected.count(entry.first) != 0)
+            {
+                const ModuleIO::InputValue actual = entry.second.domain.value(input);
+                if (actual.kind == ModuleIO::AvailabilityValueKind::Real)
+                {
+                    EXPECT_DOUBLE_EQ(actual.numbers.at(0), std::stod(scenario.expected.at(entry.first))) << entry.first;
+                }
+                else { EXPECT_EQ(actual.format(), scenario.expected.at(entry.first)) << entry.first; }
+            }
+        }
+    }
+}
+
+TEST_F(InputDomainReaderTest, GammaRequestMaterializesKpointsAfterResolution)
+{
+    const std::string kpoints = filename + ".KPT";
+    write_input("gamma_only true\nkpoint_file " + kpoints + "\n");
+    ModuleIO::ReadInput reader(0);
+    reader.check_ntype_flag = false;
+    Parameter input;
+    reader.read_parameters(input, filename);
+    EXPECT_FALSE(input.inp.gamma_only);
+    std::ifstream file(kpoints);
+    std::string line;
+    std::getline(file, line);
+    EXPECT_EQ(line, "K_POINTS");
+    file.close();
+    std::remove(kpoints.c_str());
+}
+
+TEST_F(InputDomainReaderTest, CanonicalOutputOverridesLegacyCapabilityRequests)
+{
+    for (const std::string& fields : {"out_hsr_npz true\nout_hsr 0\n",
+                                     "out_hsr 0\nout_hsr_npz true\n"})
+    {
+        write_input(fields, "lcao");
+        ModuleIO::ReadInput reader(0);
+        reader.check_ntype_flag = false;
+        Parameter input;
+        reader.read_parameters(input, filename);
+        EXPECT_EQ(input.inp.out_hsr.at(0), 0);
+        EXPECT_TRUE(input.inp.out_hsr_npz);
+    }
+}
+
+TEST_F(InputDomainReaderTest, ExplicitIncompatibleScientificChoicesAreRejected)
+{
+    const std::string symmetry = reject_input("imp_sol 2\nsccs_solvent_mode full\nsccs_corespread 1 2\nsymmetry 1\n");
+    EXPECT_NE(symmetry.find("Per-atom SCCS core widths"), std::string::npos);
+    const std::string wavefunction = reject_input("init_wfc random\n", "lcao_in_pw");
+    EXPECT_NE(wavefunction.find("lcao_in_pw requires init_wfc nao"), std::string::npos);
+    const std::string postprocess = reject_input("calculation get_wf\ninit_wfc atomic\n", "lcao");
+    EXPECT_NE(postprocess.find("get_pchg/get_wf require file initialization"), std::string::npos);
+    const std::string spin = reject_input("nspin 4\nnupdown -1\n");
+    EXPECT_NE(spin.find("Requires nupdown==0"), std::string::npos);
 }
 
 } // namespace

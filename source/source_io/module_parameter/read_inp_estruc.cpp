@@ -1,6 +1,7 @@
 #include "source_base/global_function.h"
 #include "source_base/tool_quit.h"
 #include "read_input.h"
+#include "input_default_atomic.h"
 #include "read_input_tool.h"
 
 namespace ModuleIO
@@ -176,9 +177,7 @@ Then the user has to correct the input file and restart the calculation.)";
     }
     {
         Input_Item item("nbands");
-        const int declared_default = 0;
-        const InputValue default_value(declared_default);
-        item.defaults.set(DefaultStage::Calculation, default_value);
+        item.defaults = band_count_default();
         item.domain.set_rule("value>=0");
         item.annotation = "number of bands";
         item.category = "Electronic structure";
@@ -191,9 +190,7 @@ Then the user has to correct the input file and restart the calculation.)";
     }
     {
         Input_Item item("nelec");
-        const double declared_default = 0.0;
-        const InputValue default_value(declared_default);
-        item.defaults.set(DefaultStage::Calculation, default_value);
+        item.defaults = electron_count_default();
         item.domain.set_rule("value>=0");
         item.annotation = "input number of electrons";
         item.category = "Electronic structure";
@@ -231,10 +228,8 @@ Then the user has to correct the input file and restart the calculation.)";
     }
     {
         Input_Item item("nupdown");
-        const double declared_default = 0.0;
-        const InputValue default_value(declared_default);
-        item.defaults.set(DefaultStage::Calculation, default_value);
-        item.domain.add_requirement("nspin==1", "nupdown==0");
+        item.defaults = spin_imbalance_default();
+        item.domain.add_requirement("nspin!=2", "nupdown==0");
         item.annotation = "the difference number of electrons between spin-up "
                           "and spin-down";
         item.category = "Electronic structure";
@@ -243,13 +238,7 @@ Then the user has to correct the input file and restart the calculation.)";
 * >0.0: The different number of electrons between spin-up and spin-down channels. The range of value must be in [-nelec ~ nelec]. It is one type of constrainted DFT method, two Fermi energies will be calculated.)";
 
         item.unit = "";
-        item.read_value = [](const Input_Item& item, Parameter& para) {
-            para.input.nupdown = doublevalue;
-            para.sys.two_fermi = (doublevalue != 0.0);
-        };
-
-        sync_double(input.nupdown);
-        add_bool_bcast(sys.two_fermi);
+        read_sync_double(input.nupdown);
         this->add_item(item);
     }
     {
@@ -1336,6 +1325,7 @@ Use case: When experimental or high-level theoretical results suggest that the S
 
         item.unit = "";
         item.read_value = [](const Input_Item& item, Parameter& para) {
+            para.input.bessel_nao_rcuts.clear();
             size_t count = item.get_size();
             for (int i = 0; i < count; i++)
             {

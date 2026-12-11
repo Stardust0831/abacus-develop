@@ -371,6 +371,7 @@ Socket mode always computes energy. Force and stress extraction follows cal_forc
         item.defaults.set(DefaultStage::Calculation, default_value);
         const DefaultExpression resolved_default = DefaultExpression::formula("select(esolver_type == 'tddft' or qo_switch or berry_phase, '-1', select(calculation == 'md' or efield_flag, '0', select(lspinorb, '-1', select(gamma_only or calculation == 'nscf' or calculation == 'get_s' or calculation == 'get_pchg' or calculation == 'get_wf' or (imp_sol == 2 and sccs_solvent_mode == 'full' and size(sccs_corespread) > 1), '0', '1'))))");
         item.defaults.set(DefaultStage::Numerical, resolved_default);
+        item.defaults.require("not (imp_sol == 2 and sccs_solvent_mode == 'full' and size(sccs_corespread) > 1) or symmetry != '1'", "Per-atom SCCS core widths require symmetry 0 or -1");
         const std::string automatic_token = "default";
         const InputValue automatic_value(automatic_token);
         item.defaults.automatic(automatic_value);
@@ -689,6 +690,8 @@ Theory: G. Makov and M. C. Payne, Phys. Rev. B 51, 4014 (1995); PCC: O. Andreuss
         item.defaults.set(DefaultStage::Calculation, default_value);
         const DefaultExpression resolved_default = DefaultExpression::formula("select(basis_type == 'lcao_in_pw', 'nao', select(calculation == 'get_pchg' or calculation == 'get_wf', 'file', 'atomic'))");
         item.defaults.set(DefaultStage::Numerical, resolved_default);
+        item.defaults.require("basis_type != 'lcao_in_pw' or init_wfc == 'nao'", "lcao_in_pw requires init_wfc nao");
+        item.defaults.require("basis_type == 'lcao_in_pw' or (calculation != 'get_pchg' and calculation != 'get_wf') or init_wfc == 'file'", "get_pchg/get_wf require file initialization");
         item.annotation = "atomic; atomic+random; random; nao; nao+random; file txt; file binary";
         item.category = "System variables";
         item.type = "Vector of string";
@@ -708,9 +711,9 @@ For `basis_type=lcao`, the file options are:
 
 The selected format is required; ABACUS does not automatically detect or fall back to the other format. The files must use a compatible NAO basis, match the current k-point and spin setup, and contain enough bands. File initialization matches independent files without geometry-step indices. Files accumulated with `out_app_flag` or files under `WFC/` with a `g*` geometry-step index are not supported.
 
-For `basis_type=lcao_in_pw`, `init_wfc` is automatically set to `nao`.
+For `basis_type=lcao_in_pw`, omitted `init_wfc` resolves to `nao`; an incompatible explicit request is rejected.
 
-[NOTE] For `calculation=get_wf` or `calculation=get_pchg`, non-file initialization choices are automatically changed to the file option appropriate for the selected basis. An explicitly selected file format is preserved. If `basis_type=lcao_in_pw` is also used, the final value is `nao`.)";
+[NOTE] For `calculation=get_wf` or `calculation=get_pchg`, omitted initialization resolves to the file option appropriate for the selected basis. An incompatible explicit method is rejected and an explicitly selected file format is preserved. If `basis_type=lcao_in_pw` is also used, `nao` is required.)";
 
         item.unit = "";
         item.read_value = [](const Input_Item& item, Parameter& para) {

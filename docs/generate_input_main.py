@@ -235,6 +235,17 @@ def format_default_resolution(resolution: dict, name_anchors: Dict[str, str]) ->
             notes.append('One supplied value repeats to this length.')
     if resolution.get('context') not in (None, 'input'):
         notes.append(f"Resolved at the {resolution['context']} boundary.")
+    if 'pending' in resolution:
+        notes.append(f"Before that context is available, the automatic marker is `{resolution['pending']}`.")
+    if 'partial' in resolution:
+        counts = ', '.join(str(value) for value in resolution['token_counts'])
+        notes.append(f"Accepts {counts} tokens. Omitted tuple fields use the corresponding components of `[{resolution['partial']}]`.")
+    if resolution.get('normalization'):
+        notes.append(f"Representation conversion after resolution: `{resolution['normalization']}`.")
+    for alias in resolution.get('aliases', []):
+        notes.append(f"Alias `{alias['from']}` resolves to `{alias['to']}`.")
+    for constraint in resolution.get('constraints', []):
+        notes.append(f"Required: `{constraint['formula']}` ({constraint['message']}).")
     if not cases:
         return '- **Default**: ' + result(resolution['fallback']) + '\n\n' + ' '.join(notes)
     lines = ['- **Default**: Selected when omitted or when a declared automatic value is supplied.', '',

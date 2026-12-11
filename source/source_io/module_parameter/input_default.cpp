@@ -243,6 +243,7 @@ InputValue formula_operation(const std::string& op, const std::vector<InputValue
         if (op == "floor") { number = std::floor(number); }
         if (op == "ceil") { number = std::ceil(number); }
         if (op == "abs") { number = std::abs(number); }
+        if (op == "int") { number = std::trunc(number); }
         InputValue result(number);
         if (op == "int") { result.kind = Kind::Integer; }
         return result;
@@ -392,10 +393,10 @@ class Resolver
         for (const DefaultStage stage : {DefaultStage::Calculation, DefaultStage::Method, DefaultStage::Numerical,
                                          DefaultStage::Structure, DefaultStage::Atomic})
         {
-            if (stage > through_) { break; }
             for (const std::pair<const std::string, const DefaultNode*>& entry : nodes_)
             {
-                if (entry.second->defaults.stage() == stage) { resolve(entry.first); }
+                if (entry.second->defaults.stage() == stage
+                    && (stage <= through_ || entry.second->defaults.deferred())) { resolve(entry.first); }
             }
         }
         for (const std::pair<const std::string, const DefaultNode*>& entry : nodes_)
@@ -511,7 +512,14 @@ class Resolver
             throw std::invalid_argument("INPUT default dependency cycle: " + path + name);
         }
         const DefaultNode& node = *nodes_.at(name);
-        if (node.defaults.stage() > through_) { throw std::invalid_argument("Unavailable default context for " + name); }
+        if (node.defaults.stage() > through_)
+        {
+            if (!node.defaults.deferred()) { throw std::invalid_argument("Unavailable default context for " + name); }
+            const InputValue pending = supplied(name) ? supplied_.at(name) : node.defaults.pending();
+            check_value(pending, node.kind);
+            resolved_[name] = pending;
+            return pending;
+        }
         visiting_.push_back(name);
         if (supplied(name))
         {
@@ -572,6 +580,23 @@ class Resolver
 
     void shape(const DefaultNode& node, InputValue& value)
     {
+        const InputValue& partial = node.defaults.partial();
+        if (partial.kind != Kind::Unknown)
+        {
+            if (partial.kind != value.kind) { throw std::invalid_argument("Mistyped tuple default for " + node.name); }
+            const std::size_t count = value_size(value);
+            if (count < value_size(partial))
+            {
+                if (value.kind == Kind::StringVector)
+                {
+                    value.strings.insert(value.strings.end(), partial.strings.begin() + count, partial.strings.end());
+                }
+                else
+                {
+                    value.numbers.insert(value.numbers.end(), partial.numbers.begin() + count, partial.numbers.end());
+                }
+            }
+        }
         if (!node.defaults.has_shape()) { return; }
         const InputValue size = evaluate(node.defaults.length());
         const double count = scalar_number(size);
@@ -597,6 +622,12 @@ InputValues DefaultContext::values() const
     result["context_gpu"] = InputValue(gpu);
     result["context_lcao"] = InputValue(lcao);
     if (structure_ready) { result["context_species"] = InputValue(species); }
+    if (atomic.ready)
+    {
+        result["context_atomic_valence"] = InputValue(atomic.valence_electrons);
+        result["context_atomic_magnetization"] = InputValue(atomic.magnetization);
+        result["context_atomic_nlocal"] = InputValue(atomic.local_orbitals);
+    }
     return result;
 }
 
@@ -770,6 +801,12 @@ void InputDefault::add_requirement(const std::string& owner, const InputRequirem
 }
 
 bool InputDefault::enabled() const { return stage_ != DefaultStage::Unmigrated; }
+void InputDefault::defer(const InputValue& pending) { pending_ = pending; }
+bool InputDefault::deferred() const { return pending_.kind != Kind::Unknown; }
+const InputValue& InputDefault::pending() const { return pending_; }
+void InputDefault::partial(const InputValue& components) { partial_ = components; }
+const InputValue& InputDefault::partial() const { return partial_; }
+const std::vector<std::pair<InputValue, InputValue>>& InputDefault::aliases() const { return aliases_; }
 DefaultStage InputDefault::stage() const { return stage_; }
 bool InputDefault::inactive_fallback() const { return inactive_fallback_; }
 const DefaultExpression& InputDefault::fallback() const { return fallback_; }
@@ -790,10 +827,20 @@ std::string InputDefault::format() const
     if (!text.empty()) { text += "otherwise "; }
     const std::string fallback = inactive_fallback_ ? "inactive (no public default)" : fallback_.format();
     text += fallback;
+    if (deferred()) { text += "; pending " + default_stage_name(stage_) + " context: " + pending_.format(); }
     if (has_shape_) { text += "; length " + length_.format(); }
     if (repeat_single_) { text += "; one value repeats to this length"; }
+    if (partial_.kind != Kind::Unknown) { text += "; omitted tuple fields use corresponding components of [" + partial_.format() + "]"; }
     for (const InputValue& value : automatic_) { text += "; explicit " + value.format() + " selects automatic resolution"; }
+    for (const std::pair<InputValue, InputValue>& alias : aliases_)
+    {
+        text += "; alias " + alias.first.format() + " -> " + alias.second.format();
+    }
     if (!normalizer_.formula_text.empty()) { text += "; representation: " + normalizer_.formula_text; }
+    for (const std::pair<DefaultExpression, std::string>& constraint : constraints_)
+    {
+        text += "; requires " + constraint.first.format() + " (" + constraint.second + ")";
+    }
     return text;
 }
 
@@ -825,6 +872,7 @@ void validate_default_schema(const std::vector<DefaultNode>& nodes)
     }
     DefaultContext schema_context;
     schema_context.structure_ready = true;
+    schema_context.atomic.ready = true;
     const InputValues context_values = schema_context.values();
     for (const InputValues::value_type& value : context_values) { types[value.first] = value.second.kind; }
     for (const DefaultNode& node : nodes)
@@ -890,6 +938,10 @@ void validate_default_schema(const std::vector<DefaultNode>& nodes)
                 if (dependency == "value" && rule.result.formula_text == node.defaults.normalizer().formula_text) { continue; }
                 if (context_values.count(dependency) != 0)
                 {
+                    if (dependency.find("context_atomic_") == 0 && node.defaults.stage() < DefaultStage::Atomic)
+                    {
+                        throw std::invalid_argument("Atomic context used before the atomic stage: " + node.name);
+                    }
                     if (dependency == "context_species" && node.defaults.stage() < DefaultStage::Structure)
                     {
                         throw std::invalid_argument("Structure context used before the structure stage: " + node.name);

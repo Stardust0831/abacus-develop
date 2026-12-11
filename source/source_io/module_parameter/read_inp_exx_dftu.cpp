@@ -638,56 +638,74 @@ For multi-k calculations, D(k) is averaged over the unitary little group of each
     }
     {
         Input_Item item("out_unshrinked_v");
+        item.category = "Compatibility and research options";
+        item.type = "Boolean";
         const bool declared_default = false;
         const InputValue default_value(declared_default);
         item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "whether to output the large Vq matrix in unshrinked auxiliary basis";
         read_sync_bool(input.out_unshrinked_v);
+        item.description = item.annotation;
         this->add_item(item);
     }
     {
         Input_Item item("exx_coul_moment");
+        item.category = "Compatibility and research options";
+        item.type = "Boolean";
         const bool declared_default = false;
         const InputValue default_value(declared_default);
         item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "whether to use moment method for Coulomb calculation";
         read_sync_bool(input.exx_coul_moment);
+        item.description = item.annotation;
         this->add_item(item);
     }
     {
         Input_Item item("exx_rotate_abfs");
+        item.category = "Compatibility and research options";
+        item.type = "Boolean";
         const bool declared_default = false;
         const InputValue default_value(declared_default);
         item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "whether to rotate auxiliary basis for Coulomb calculation";
         read_sync_bool(input.exx_rotate_abfs);
+        item.description = item.annotation;
         this->add_item(item);
     }
     {
         Input_Item item("exx_multip_moments_threshold");
+        item.category = "Compatibility and research options";
+        item.type = "Real";
         const double declared_default = 1e-10;
         const InputValue default_value(declared_default);
         item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "threshold to screen multipole moments in Coulomb calculation";
         read_sync_double(input.exx_multip_moments_threshold);
+        item.description = item.annotation;
         this->add_item(item);
     }
     {
         Input_Item item("shrink_abfs_pca_thr");
+        item.category = "Compatibility and research options";
+        item.type = "Real";
         const double declared_default = -1;
         const InputValue default_value(declared_default);
         item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "threshold to shrink auxiliary basis for GW/RPA";
         read_sync_double(input.shrink_abfs_pca_thr);
+        item.description = item.annotation;
         this->add_item(item);
     }
     {
         Input_Item item("shrink_lu_inv_thr");
+        item.category = "Compatibility and research options";
+        item.type = "Real";
         const double declared_default = 1e-6;
         const InputValue default_value(declared_default);
         item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "threshold to get inverse of overlap matrix by LU decomposition in auxiliary basis representation";
         read_sync_double(input.shrink_LU_inv_thr);
+        item.description = item.annotation;
         this->add_item(item);
     }
 }
@@ -750,7 +768,9 @@ SOC, spin constraints, force/stress, restart, EXX, U ramping, Yukawa U, occupati
         Input_Item item("dftu_alpha");
         const double declared_default = 1.0;
         const InputValue default_value(declared_default);
-        item.defaults.set(DefaultStage::Calculation, default_value);
+        item.defaults.set_inactive(DefaultStage::Calculation, default_value);
+        item.defaults.require("dftu_dc != 'mixed' or supplied(dftu_alpha)",
+                              "dftu_dc mixed requires an explicit finite dftu_alpha");
         item.set_availability("dftu_dc==mixed");
         item.annotation = "fixed FLL weight for mixed Full DFT+U";
         item.category = "DFT+U correction";
@@ -808,6 +828,8 @@ SOC, spin constraints, force/stress, restart, EXX, U ramping, Yukawa U, occupati
         item.defaults.set(DefaultStage::Calculation, default_value);
         const DefaultExpression resolved_default = DefaultExpression::formula("repeat(-1, ntype)");
         item.defaults.set(DefaultStage::Structure, resolved_default);
+        item.defaults.require("dft_plus_u == 0 or count(orbital_corr, -1) < size(orbital_corr)",
+                              "dft_plus_u requires at least one correlated orbital_corr channel");
         const DefaultExpression vector_length = DefaultExpression::formula("ntype");
         item.defaults.shape(vector_length, false);
         item.annotation = "which correlated orbitals need corrected ; d:2 "
@@ -822,6 +844,7 @@ SOC, spin constraints, force/stress, restart, EXX, U ramping, Yukawa U, occupati
 
         item.unit = "";
         item.read_value = [](const Input_Item& item, Parameter& para) {
+            para.input.l_channel.clear();
             size_t count = item.get_size();
             for (int i = 0; i < count; i++)
             {
@@ -869,11 +892,11 @@ SOC, spin constraints, force/stress, restart, EXX, U ramping, Yukawa U, occupati
 
         item.unit = "";
         item.read_value = [](const Input_Item& item, Parameter& para) {
+            para.input.hubbard_u_eV.clear();
             size_t count = item.get_size();
             for (int i = 0; i < count; i++)
             {
                 para.input.hubbard_u_eV.push_back(std::stod(item.str_values[i]));
-                para.sys.hubbard_u.push_back(para.input.hubbard_u_eV[i] / ModuleBase::Ry_to_eV);
             }
         };
         item.check_value = [](const Input_Item& item, const Parameter& para) {
