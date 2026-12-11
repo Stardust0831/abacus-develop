@@ -344,7 +344,11 @@ std::string yaml_quote_if_needed(const std::string& value) {
 
 void emit_default_expression(std::ostream& os, const DefaultExpression& expression, const std::string& indent)
 {
-    if (expression.reference.empty())
+    if (!expression.formula_text.empty())
+    {
+        os << indent << "formula: " << yaml_quote_if_needed(expression.formula_text) << "\n";
+    }
+    else if (expression.reference.empty())
     {
         const std::string value = expression.literal.format();
         os << indent << "value: " << yaml_quote_if_needed(value) << "\n";
@@ -360,7 +364,7 @@ void emit_default_cases(std::ostream& os, const std::vector<DefaultCase>& cases,
 {
     for (const DefaultCase& rule : cases)
     {
-        const std::string when = rule.when.to_string();
+        const std::string when = rule.predicate.formula_text.empty() ? rule.when.to_string() : rule.predicate.formula_text;
         os << "        - role: " << role << "\n";
         os << "          when: " << yaml_quote_if_needed(when) << "\n";
         if (!rule.supplied.empty()) { os << "          supplied: " << rule.supplied << "\n"; }
@@ -579,7 +583,23 @@ void ParameterHelp::generate_yaml(std::ostream& os) {
         if (item.defaults.enabled())
         {
             const std::string stage = default_stage_name(item.defaults.stage());
-            os << "    default_resolution:\n      context: input\n      stage: " << stage << "\n";
+            const std::string context = item.defaults.stage() >= DefaultStage::Structure ? stage : "input";
+            os << "    default_resolution:\n      context: " << context << "\n      stage: " << stage << "\n";
+            if (item.defaults.has_shape())
+            {
+                const std::string length = item.defaults.length().format();
+                os << "      length: " << yaml_quote_if_needed(length) << "\n";
+                os << "      repeat_single: " << item.defaults.repeat_single() << "\n";
+            }
+            if (!item.defaults.automatic_values().empty())
+            {
+                os << "      automatic:\n";
+                for (const InputValue& marker : item.defaults.automatic_values())
+                {
+                    const std::string value = marker.format();
+                    os << "        - " << yaml_quote_if_needed(value) << "\n";
+                }
+            }
             os << "      fallback:\n";
             if (item.defaults.inactive_fallback()) { os << "        inactive: true\n"; }
             else { emit_default_expression(os, item.defaults.fallback(), "        "); }

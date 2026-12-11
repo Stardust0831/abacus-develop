@@ -70,7 +70,7 @@ std::vector<DefaultNode> default_nodes(const std::vector<std::pair<std::string, 
     std::vector<DefaultNode> nodes;
     for (const std::pair<std::string, Input_Item>& entry : items)
     {
-        if (!entry.second.defaults.enabled()) { continue; }
+        if (!entry.second.defaults.enabled()) { throw std::invalid_argument("Missing default declaration: " + entry.first); }
         DefaultNode node;
         node.name = entry.first;
         node.kind = entry.second.domain.kind();
@@ -122,7 +122,7 @@ std::string to_dir(const std::string& str)
     {
         str_dir += "/";
     }
-    
+
     return str_dir;
 }
 
@@ -148,7 +148,7 @@ bool ReadInput::check_mode = false;
 bool filter_nonascii_and_comment(std::ifstream& ifs,
                        std::stringstream& out_ascii_stream)
 {
-    if (!ifs.is_open()) 
+    if (!ifs.is_open())
     {
         if (!ifs) return false;
     }
@@ -158,21 +158,21 @@ bool filter_nonascii_and_comment(std::ifstream& ifs,
     ifs.seekg(0, std::ios::beg);
 
     char c = '\0';
-    while (ifs.get(c)) 
+    while (ifs.get(c))
     {
         // If comment start, skip until end of line (but keep the newline)
-        if (c == '#') 
+        if (c == '#')
         {
             char d = '\0';
             bool newline_found = false;
-            while (ifs.get(d)) 
+            while (ifs.get(d))
             {
-                if (d == '\n' || d == '\r') 
+                if (d == '\n' || d == '\r')
                 {
                     // preserve line break in output
                     out_ascii_stream.put('\n');
                     // If CRLF, consume the LF after CR (already wrote a single '\n')
-                    if (d == '\r' && ifs.peek() == '\n') 
+                    if (d == '\r' && ifs.peek() == '\n')
                     {
                         ifs.get(d); // consume '\n'
                     }
@@ -180,7 +180,7 @@ bool filter_nonascii_and_comment(std::ifstream& ifs,
                     break;
                 }
             }
-            if (!newline_found) 
+            if (!newline_found)
             {
                 // reached EOF while skipping comment
                 break;
@@ -189,12 +189,12 @@ bool filter_nonascii_and_comment(std::ifstream& ifs,
         }
 
         unsigned char uc = static_cast<unsigned char>(c);
-        if (uc <= 0x7F) 
+        if (uc <= 0x7F)
         {
             // ASCII character
             out_ascii_stream.put(c);
         }
-        else 
+        else
         {
             // replace non-ASCII with space character
             out_ascii_stream.put(' ');
@@ -284,11 +284,46 @@ void ReadInput::read_parameters(Parameter& param, const std::string& filename_in
     // The first migration does not resolve structure/pseudopotential defaults.
     // Check the number of atom types from STRU file.
     // set the global directories
-    this->set_global_dir(param.inp, param.sys); 
+    this->set_global_dir(param.inp, param.sys);
+    DefaultContext structure_context = default_context(param);
+    structure_context.structure_ready = true;
+    if (!is_explicit("ntype")) { structure_context.species = 0; }
     if (this->check_ntype_flag && this->rank == 0)
     {
-        check_ntype(param.globalv.global_in_stru, param.input.ntype);
+        try { check_ntype(param.globalv.global_in_stru, structure_context.species); }
+        catch (const std::exception& error) { input_error = error.what(); }
     }
+
+    if (this->rank == 0)
+    {
+        InputValues structure_values;
+        if (input_error.empty())
+        {
+            input_error = resolve_defaults(param, structure_values, structure_context, DefaultStage::Structure);
+        }
+    }
+#ifdef __MPI
+    Parallel_Common::bcast_string(input_error);
+#endif
+    if (!input_error.empty()) { ModuleBase::WARNING_QUIT("ReadInput", input_error); }
+
+    if (this->rank == 0)
+    {
+        InputValues complete_values;
+        for (const std::pair<std::string, Input_Item>& entry : input_lists)
+        {
+            complete_values[entry.first] = entry.second.domain.value(param);
+        }
+        for (const std::pair<std::string, Input_Item>& entry : input_lists)
+        {
+            input_error += entry.second.domain.validate_resolved(entry.first, complete_values);
+            input_error += entry.second.domain.validate_requirements(entry.first, complete_values);
+        }
+    }
+#ifdef __MPI
+    Parallel_Common::bcast_string(input_error);
+#endif
+    if (!input_error.empty()) { ModuleBase::WARNING_QUIT("ReadInput", input_error); }
 
     // 3. broadcast input parameters
     // It must be after the check_ntype, because some parameters need to be filled due to ntype
@@ -416,6 +451,9 @@ std::string ReadInput::read_txt_input(Parameter& param, const std::string& filen
     {
         return "Cannot open the INPUT file. Check the file path and read permissions.\n";
     }
+    const std::string input_path = ModuleBase::absolute_path_for_log(filename);
+    std::cout << "Read file: " << input_path << std::endl;
+    GlobalV::ofs_running << "Read file: " << input_path << std::endl;
 
     ifs.clear();
     ifs.seekg(0);
@@ -452,7 +490,7 @@ std::string ReadInput::read_txt_input(Parameter& param, const std::string& filen
         if (!(ascii_stream >> word)) { break; }
         word = FmtCore::lower(word); // the lowercase of the keyword
         std::vector<std::pair<std::string, ModuleIO::Input_Item>>::iterator it = std::find_if(input_lists.begin(), input_lists.end(),
-            [&word](const std::pair<std::string, Input_Item>& item) { return item.first == word; });
+            [&word](const std::pair<std::string, Input_Item>& item) { return item.first == word && !item.second.internal; });
         if (it != this->input_lists.end()) // find the keyword
         {
             Input_Item* p_item = &(it->second);
@@ -512,7 +550,11 @@ void ReadInput::initialize_defaults()
 {
     for (std::pair<std::string, Input_Item>& target : input_lists)
     {
-        if (!target.second.defaults.enabled()) { continue; }
+        if (!target.second.domain.bound() || !target.second.domain.assignable())
+        {
+            throw std::invalid_argument("Missing typed default storage binding: " + target.first);
+        }
+        if (target.second.reset_value) { throw std::invalid_argument("Legacy INPUT reset callback: " + target.first); }
         const AvailabilityValueKind kind = target.second.domain.kind();
         for (const std::pair<std::string, Input_Item>& owner : input_lists)
         {
@@ -527,45 +569,41 @@ void ReadInput::initialize_defaults()
     validate_default_schema(nodes);
 }
 
-std::string ReadInput::resolve_defaults(Parameter& param, InputValues& resolved)
+DefaultContext ReadInput::default_context(const Parameter& param) const
+{
+    DefaultContext context;
+    context.processes = param.globalv.nproc;
+#ifdef __MPI
+    context.mpi = true;
+#endif
+#ifdef __ELPA
+    context.elpa = true;
+#endif
+#if defined(__CUDA) || defined(__ROCM)
+    context.gpu = true;
+#endif
+#ifdef __LCAO
+    context.lcao = true;
+#endif
+    context.structure_ready = false;
+    context.species = param.inp.ntype;
+    return context;
+}
+
+std::string ReadInput::resolve_defaults(Parameter& param, InputValues& resolved, const DefaultContext& context, const DefaultStage through)
 {
     const std::vector<DefaultNode> nodes = default_nodes(input_lists);
-    InputValues supplied;
-    InputValues values;
-    for (const std::pair<std::string, Input_Item>& entry : input_lists)
-    {
-        if (entry.second.domain.bound()) { values[entry.first] = entry.second.domain.value(param); }
-        if (entry.second.defaults.enabled() && is_explicit(entry.first))
-        {
-            supplied[entry.first] = values.at(entry.first);
-        }
-    }
     try
     {
-        resolved = resolve_input_defaults(nodes, supplied);
+        resolved = resolve_input_defaults(nodes, supplied_values_, context, through);
+        for (const std::pair<std::string, Input_Item>& entry : input_lists)
+        {
+            if (resolved.count(entry.first) != 0) { entry.second.domain.assign(param, resolved.at(entry.first)); }
+        }
     }
     catch (const std::exception& error)
     {
-        return std::string("Cannot resolve INPUT defaults: ") + error.what()
-               + "\nSee https://abacus.deepmodeling.com/en/latest/developers_guide/input_default_layers.html\n";
-    }
-    for (const InputValues::value_type& value : resolved) { values[value.first] = value.second; }
-    std::string errors;
-    for (const std::pair<std::string, Input_Item>& entry : input_lists)
-    {
-        if (!entry.second.defaults.enabled()) { continue; }
-        errors += entry.second.domain.validate_resolved(entry.first, values);
-    }
-    if (!errors.empty()) { return errors; }
-    for (const std::pair<std::string, Input_Item>& entry : input_lists)
-    {
-        if (!entry.second.defaults.enabled() || is_explicit(entry.first)) { continue; }
-        // Migrated registrations have single-target scalar readers. Keep the
-        // existing typed storage/broadcast bindings; no reset callback runs here.
-        Input_Item default_input(entry.second);
-        const std::string value = resolved.at(entry.first).format();
-        default_input.str_values = {value};
-        default_input.read_value(default_input, param);
+        return std::string("Cannot resolve INPUT defaults: ") + error.what() + "\n";
     }
     return "";
 }
@@ -636,6 +674,11 @@ std::string ReadInput::prepare_input(Parameter& param)
     for (ModuleIO::Input_Item*& readvalue_item: this->readvalue_items)
     {
         readvalue_item->read_value(*readvalue_item, param);
+        supplied_values_[readvalue_item->label] = readvalue_item->domain.value(param);
+        if (readvalue_item->label == "init_wfc" && !param.inp.init_wfc_file_format.empty())
+        {
+            supplied_values_["init_wfc_file_format"] = InputValue(param.inp.init_wfc_file_format);
+        }
     }
 
 #if !defined(ABACUS_LIBXC_CUDA) || !defined(__CUDA)
@@ -647,20 +690,12 @@ std::string ReadInput::prepare_input(Parameter& param)
     }
 #endif
 
-    InputValues supplied_values;
-    for (const Input_Item* item : this->readvalue_items)
-    {
-        if (item->domain.bound()) { supplied_values[item->label] = item->domain.value(param); }
-    }
-
-    // Preserve the existing Wannier representation normalization before the
-    // calculation layer becomes immutable. It is not an omission default.
-    if (param.inp.towannier90 && param.inp.basis_type == "lcao_in_pw")
-    {
-        param.input.basis_type = "lcao";
-    }
+    // Independent snapshots were captured immediately after each reader, before
+    // another alias can write shared storage.
+    const InputValues supplied_values = supplied_values_;
     InputValues layered_values;
-    errors = resolve_defaults(param, layered_values);
+    const DefaultContext input_context = default_context(param);
+    errors = resolve_defaults(param, layered_values, input_context, DefaultStage::Numerical);
     if (!errors.empty()) { return errors; }
 
     InputValues values;
@@ -672,41 +707,8 @@ std::string ReadInput::prepare_input(Parameter& param)
     };
     snapshot_values();
 
-    // Temporary legacy boundary. Migrated targets are already complete; old
-    // callbacks may consume them but must not write them. Unconverted defaults
-    // retain their existing ordering until their entire dependency closure moves.
-    for (std::pair<std::string, ModuleIO::Input_Item>& input_item: this->input_lists)
-    {
-        Input_Item* resetvalue_item = &(input_item.second);
-        if (resetvalue_item->reset_value != nullptr) 
-        {
-            resetvalue_item->reset_value(*resetvalue_item, param);
-            snapshot_values();
-        }
-        const std::vector<AvailabilityCondition> defaults = resetvalue_item->domain.choice_defaults(values);
-        for (const AvailabilityCondition& required : defaults)
-        {
-            if (is_explicit(required.param)) { continue; }
-            const std::vector<std::pair<std::string, Input_Item>>::const_iterator target = std::find_if(
-                input_lists.begin(), input_lists.end(),
-                [&required](const std::pair<std::string, Input_Item>& entry) { return entry.first == required.param; });
-            if (target->second.defaults.enabled()) { continue; }
-            Input_Item default_input(target->second);
-            default_input.str_values = required.values;
-            default_input.read_value(default_input, param);
-            const InputValue resolved = default_input.domain.value(param);
-            values[required.param] = resolved;
-            const std::string rendered = resolved.format();
-            ModuleBase::GlobalFunc::AUTO_SET(required.param, rendered);
-        }
-    }
-
-    this->normalize_hs_output_options(param);
-    this->normalize_occ_mat_options(param);
-    this->normalize_out_eband_alias(param);
-    this->normalize_td_output_frequency(param);
-    this->normalize_dm_output_options(param);
-
+    // Registered INPUT values are complete for this phase. There is no reset
+    // or fallback-to-storage execution path.
     // The CSR angular-momentum writer indexes the scalar real-harmonic basis.
     // In nspin = 4 the spinor basis doubles nlocal and uses a different
     // magnetic-quantum-number ordering, so only the spin-up block could be
@@ -756,248 +758,18 @@ std::string ReadInput::prepare_input(Parameter& param)
         }
     }
 
-    // Evaluate requirements with explicit values taking precedence over defaults,
-    // so a reset cannot hide a conflicting user request.
-    InputValues requested_values = values;
-    for (const InputValues::value_type& supplied : supplied_values)
-    {
-        requested_values[supplied.first] = supplied.second;
-    }
+    // Domain validation is performed after the structure phase, using the
+    // complete resolved registry and preserved original requests.
 
-    // Legacy validation-only rules still inspect the original request. New rules
-    // preserve explicit targets above and validate the effective configuration below,
-    // allowing documented automatic values and aliases to finish normalizing.
-    for (const std::pair<std::string, Input_Item>& entry : this->input_lists)
-    {
-        errors += entry.second.domain.validate_requirements(entry.first, requested_values, false);
-    }
-    if (!errors.empty()) { return errors; }
-
-    // Check effective values, including defaults, through the same domains.
-    for (const std::pair<std::string, Input_Item>& entry : this->input_lists)
-    {
-        errors += entry.second.domain.validate_resolved(entry.first, values);
-    }
-    if (!errors.empty()) { return errors; }
-    for (const std::pair<std::string, Input_Item>& entry : this->input_lists)
-    {
-        errors += entry.second.domain.validate_requirements(entry.first, values);
-    }
     return errors;
-}
-
-void ReadInput::normalize_occ_mat_options(Parameter& param)
-{
-    // init_occ_mat is the current name of the former omc parameter; keep
-    // accepting omc so that INPUT files written by older versions still work.
-    const auto item_is_read = [this](const std::string& label) {
-        const std::vector<std::pair<std::string, ModuleIO::Input_Item>>::iterator item = std::find_if(
-            this->input_lists.begin(),
-            this->input_lists.end(),
-            [&label](const std::pair<std::string, Input_Item>& entry) { return entry.first == label; });
-        return item != this->input_lists.end() && item->second.is_read();
-    };
-
-    const bool init_occ_mat_is_read = item_is_read("init_occ_mat");
-    const bool omc_is_read = item_is_read("omc");
-    if (init_occ_mat_is_read)
-    {
-        if (omc_is_read)
-        {
-            ModuleBase::WARNING("ReadInput", "both init_occ_mat and omc are set; init_occ_mat takes precedence");
-        }
-    }
-    else
-    {
-        param.input.init_occ_mat = param.input.omc;
-    }
-}
-
-void ReadInput::normalize_hs_output_options(Parameter& param)
-{
-    const auto item_is_read = [this](const std::string& label) {
-        const std::vector<std::pair<std::string, ModuleIO::Input_Item>>::iterator item = std::find_if(
-            this->input_lists.begin(),
-            this->input_lists.end(),
-            [&label](const std::pair<std::string, Input_Item>& entry) { return entry.first == label; });
-        return item != this->input_lists.end() && item->second.is_read();
-    };
-
-    const bool out_hsk_is_read = item_is_read("out_hsk");
-    const bool out_mat_hs_is_read = item_is_read("out_mat_hs");
-    if (out_hsk_is_read)
-    {
-        if (out_mat_hs_is_read)
-        {
-            ModuleBase::WARNING("ReadInput", "both out_hsk and out_mat_hs are set; out_hsk takes precedence");
-        }
-    }
-    else
-    {
-        param.input.out_hsk = param.input.out_mat_hs;
-    }
-
-    const bool out_hsr_is_read = item_is_read("out_hsr");
-    const bool out_mat_hs2_is_read = item_is_read("out_mat_hs2");
-    const bool out_hsr_npz_is_read = item_is_read("out_hsr_npz");
-    if (out_hsr_is_read)
-    {
-        if (out_mat_hs2_is_read || out_hsr_npz_is_read)
-        {
-            ModuleBase::WARNING(
-                "ReadInput",
-                "out_hsr is set together with out_mat_hs2 or out_hsr_npz; out_hsr takes precedence");
-        }
-        param.input.out_hsr_npz = false;
-    }
-    else if (param.input.out_mat_hs2[0] != 0)
-    {
-        param.input.out_hsr = param.input.out_mat_hs2;
-    }
-    else if (param.input.out_hsr_npz)
-    {
-        param.input.out_hsr[0] = 3;
-        param.input.out_hsr[1] = 8;
-    }
-
-    if (param.input.qo_switch)
-    {
-        param.input.out_hsk[0] = 1;
-    }
-
-    // Merge the legacy out_mat_h_* aliases into their canonical k-space names.
-    // Each alias is accepted for backward compatibility; when both names are
-    // present the canonical new name takes precedence. out_mat_h_t is an alias
-    // for out_mat_tk because both produce the T(k) NAO text matrices (the
-    // former via the redundant write_h_t path, now removed).
-    const auto merge_alias = [&](const char* new_label, const char* old_label,
-                                 std::vector<int>& new_val, const std::vector<int>& old_val) {
-        const bool new_is_read = item_is_read(new_label);
-        const bool old_is_read = item_is_read(old_label);
-        if (new_is_read)
-        {
-            if (old_is_read)
-            {
-                ModuleBase::WARNING("ReadInput",
-                                    std::string("both ") + new_label + " and " + old_label
-                                        + " are set; " + new_label + " takes precedence");
-            }
-        }
-        else if (old_is_read)
-        {
-            new_val = old_val;
-        }
-    };
-
-    merge_alias("out_mat_tk", "out_mat_h_t", param.input.out_mat_tk, param.input.out_mat_h_t);
-    merge_alias("out_mat_vnlk", "out_mat_h_vnl", param.input.out_mat_vnlk, param.input.out_mat_h_vnl);
-    merge_alias("out_mat_vlk", "out_mat_h_vl", param.input.out_mat_vlk, param.input.out_mat_h_vl);
-    merge_alias("out_mat_vhk", "out_mat_h_vh", param.input.out_mat_vhk, param.input.out_mat_h_vh);
-    merge_alias("out_mat_vxck", "out_mat_h_vxc", param.input.out_mat_vxck, param.input.out_mat_h_vxc);
-    merge_alias("out_mat_exxk", "out_mat_h_exx", param.input.out_mat_exxk, param.input.out_mat_h_exx);
-}
-
-void ReadInput::normalize_out_eband_alias(Parameter& param)
-{
-    const auto item_is_read = [this](const std::string& label) {
-        const std::vector<std::pair<std::string, ModuleIO::Input_Item>>::iterator item = std::find_if(
-            this->input_lists.begin(),
-            this->input_lists.end(),
-            [&label](const std::pair<std::string, Input_Item>& entry) { return entry.first == label; });
-        return item != this->input_lists.end() && item->second.is_read();
-    };
-
-    // out_eband_terms is the legacy spelling of out_eband. Accepting it keeps
-    // existing INPUT files working instead of aborting on an unknown keyword;
-    // the canonical out_eband wins when both are present.
-    const bool out_eband_is_read = item_is_read("out_eband");
-    const bool out_eband_terms_is_read = item_is_read("out_eband_terms");
-    if (out_eband_is_read)
-    {
-        if (out_eband_terms_is_read)
-        {
-            ModuleBase::WARNING("ReadInput", "both out_eband and out_eband_terms are set; out_eband takes precedence");
-        }
-    }
-    else if (out_eband_terms_is_read)
-    {
-        param.input.out_eband = param.input.out_eband_terms_compat;
-    }
-}
-
-void ReadInput::normalize_td_output_frequency(Parameter& param)
-{
-    const auto item_is_read = [this](const std::string& label) {
-        const std::vector<std::pair<std::string, ModuleIO::Input_Item>>::iterator item = std::find_if(
-            this->input_lists.begin(),
-            this->input_lists.end(),
-            [&label](const std::pair<std::string, Input_Item>& entry) { return entry.first == label; });
-        return item != this->input_lists.end() && item->second.is_read();
-    };
-
-    // out_freq_td is the legacy RT-TDDFT spelling of out_freq_ion. Both counted
-    // completed electronic evolution steps, so the value can be forwarded
-    // unchanged. The canonical out_freq_ion wins when both are present.
-    if (!item_is_read("out_freq_td"))
-    {
-        return;
-    }
-    if (param.input.esolver_type != "tddft")
-    {
-        ModuleBase::WARNING("ReadInput", "out_freq_td is only available in RT-TDDFT and is ignored");
-        return;
-    }
-    ModuleBase::WARNING("ReadInput", "out_freq_td is deprecated; use out_freq_ion instead");
-    if (item_is_read("out_freq_ion"))
-    {
-        ModuleBase::WARNING("ReadInput", "both out_freq_ion and out_freq_td are set; out_freq_ion takes precedence");
-        return;
-    }
-    if (param.input.out_freq_td_compat > 0)
-    {
-        param.input.out_freq_ion = param.input.out_freq_td_compat;
-    }
-}
-
-void ReadInput::normalize_dm_output_options(Parameter& param)
-{
-    const auto item_is_read = [this](const std::string& label) {
-        const std::vector<std::pair<std::string, ModuleIO::Input_Item>>::iterator item = std::find_if(
-            this->input_lists.begin(),
-            this->input_lists.end(),
-            [&label](const std::pair<std::string, Input_Item>& entry) { return entry.first == label; });
-        return item != this->input_lists.end() && item->second.is_read();
-    };
-
-    // out_dm_npz is the legacy spelling of out_dmr with format 2. It is mapped
-    // to the canonical parameter so that a single code path writes the npz
-    // matrices; the canonical out_dmr wins when both are present.
-    if (!item_is_read("out_dm_npz"))
-    {
-        return;
-    }
-    ModuleBase::WARNING("ReadInput", "out_dm_npz is deprecated; use out_dmr 2 instead");
-    if (item_is_read("out_dmr"))
-    {
-        ModuleBase::WARNING("ReadInput", "both out_dmr and out_dm_npz are set; out_dmr takes precedence");
-        return;
-    }
-    // Match the out_dmr reset rule: wavefunction/partial-charge runs do not
-    // write DM(R), so the alias must not turn it back on.
-    if (param.input.calculation == "get_wf" || param.input.calculation == "get_pchg")
-    {
-        return;
-    }
-    if (param.input.out_dm_npz_compat)
-    {
-        param.input.out_dmr[0] = 2;
-    }
 }
 
 void ReadInput::write_txt_input(const Parameter& param, const std::string& filename)
 {
     ModuleBase::TITLE("ReadInput", "write_txt_input");
     std::ofstream ofs(filename.c_str(), std::ios::out);
+    const std::string output_path = ModuleBase::absolute_path_for_log(filename);
+    GlobalV::ofs_running << "Write file: " << output_path << std::endl;
     ofs << "INPUT_PARAMETERS" << std::endl;
     ofs << std::setiosflags(std::ios::left);
 
@@ -1005,6 +777,7 @@ void ReadInput::write_txt_input(const Parameter& param, const std::string& filen
     for (std::pair<std::string, ModuleIO::Input_Item>& item: this->input_lists)
     {
         Input_Item* p_item = &(item.second);
+        if (p_item->internal) { continue; }
         // An inactive mixed-only weight must not become explicit INPUT on reread.
         if (p_item->label == "dftu_alpha" && param.inp.dftu_dc != "mixed")
         {
@@ -1020,6 +793,9 @@ void ReadInput::write_txt_input(const Parameter& param, const std::string& filen
         if (p_item->get_final_value == nullptr) {
             continue;
 }
+        p_item->final_value.str("");
+        p_item->final_value.clear();
+        p_item->final_value << std::setprecision(std::numeric_limits<double>::max_digits10);
         p_item->get_final_value(*p_item, param);
         if (p_item->label == "ks_solver")
         {
@@ -1108,8 +884,11 @@ void ReadInput::check_ntype(const std::string& fn, int& param_ntype)
     if (!ifa)
     {
         GlobalV::ofs_warning << fn;
-        ModuleBase::WARNING_QUIT("ReadInput::check_ntype", "Can not find the file: " + fn);
+        throw std::invalid_argument("Can not find the file: " + fn);
     }
+    const std::string structure_path = ModuleBase::absolute_path_for_log(fn);
+    std::cout << "Read file: " << structure_path << std::endl;
+    GlobalV::ofs_running << "Read file: " << structure_path << std::endl;
 
     int ntype_stru = 0;
     std::string temp;
@@ -1132,19 +911,16 @@ void ReadInput::check_ntype(const std::string& fn, int& param_ntype)
 
     if (ntype_stru <= 0)
     {
-        ModuleBase::WARNING_QUIT("ReadInput::check_ntype",
-                                 "Failed to detect valid ntype from STRU: no valid ATOMIC_SPECIES entries were found.");
+        throw std::invalid_argument("Failed to detect valid ntype from STRU: no valid ATOMIC_SPECIES entries were found.");
     }
 
     if (param_ntype < 0)
     {
-        ModuleBase::WARNING_QUIT("ReadInput::check_ntype", "The ntype in INPUT should not be less than 0.");
+        throw std::invalid_argument("The ntype in INPUT should not be less than 0.");
     }
     else if (param_ntype != 0 && param_ntype != ntype_stru)
     {
-        ModuleBase::WARNING_QUIT("ReadInput::check_ntype",
-                                 "The ntype in INPUT is not equal to the ntype "
-                                 "counted in STRU, check it.");
+        throw std::invalid_argument("The ntype in INPUT is not equal to the ntype counted in STRU, check it.");
     }
     else if (param_ntype == 0)
     {

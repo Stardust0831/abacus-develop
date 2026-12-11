@@ -165,7 +165,8 @@ void formula_references(const DefaultFormula& formula, std::set<std::string>& na
         const std::map<std::string, std::size_t> arities = {{"select", 3}, {"and", 2}, {"or", 2},
             {"+", 2}, {"-", 2}, {"*", 2}, {"/", 2}, {"==", 2}, {"!=", 2}, {"<", 2}, {">", 2}, {"<=", 2}, {">=", 2},
             {"size", 1}, {"lower", 1}, {"dir", 1}, {"str", 1}, {"not", 1}, {"negate", 1},
-            {"floor", 1}, {"ceil", 1}, {"int", 1}, {"real", 1}, {"repeat", 2}, {"at", 2}, {"count", 2}, {"min", 2}, {"max", 2}};
+            {"floor", 1}, {"ceil", 1}, {"abs", 1}, {"int", 1}, {"real", 1}, {"repeat", 2}, {"at", 2}, {"count", 2}, {"min", 2}, {"max", 2},
+            {"supplied", 1}, {"requested", 1}, {"replace", 3}};
         if (arities.count(formula.operation) == 0 || arities.at(formula.operation) != formula.arguments.size())
         {
             throw std::invalid_argument("Unknown default formula operation or wrong argument count: " + formula.operation);
@@ -236,16 +237,34 @@ InputValue formula_operation(const std::string& op, const std::vector<InputValue
         result.kind = first.kind;
         return result;
     }
-    if (op == "floor" || op == "ceil" || op == "int" || op == "real")
+    if (op == "floor" || op == "ceil" || op == "abs" || op == "int" || op == "real")
     {
         double number = scalar_number(first);
         if (op == "floor") { number = std::floor(number); }
         if (op == "ceil") { number = std::ceil(number); }
+        if (op == "abs") { number = std::abs(number); }
         InputValue result(number);
         if (op == "int") { result.kind = Kind::Integer; }
         return result;
     }
     const InputValue& second = args.at(1);
+    if (op == "replace")
+    {
+        InputValue result = first;
+        const InputValue& replacement = args.at(2);
+        if (result.kind == Kind::StringVector)
+        {
+            std::replace(result.strings.begin(), result.strings.end(), second.strings.at(0), replacement.strings.at(0));
+        }
+        else if (result.kind == Kind::IntegerVector || result.kind == Kind::RealVector)
+        {
+            const double marker = scalar_number(second);
+            const double value = scalar_number(replacement);
+            std::replace(result.numbers.begin(), result.numbers.end(), marker, value);
+        }
+        else { throw std::invalid_argument("replace requires a vector."); }
+        return result;
+    }
     if (op == "repeat") { const double count = scalar_number(second); return repeat_value(first, count); }
     if (op == "at")
     {
@@ -379,6 +398,15 @@ class Resolver
                 if (entry.second->defaults.stage() == stage) { resolve(entry.first); }
             }
         }
+        for (const std::pair<const std::string, const DefaultNode*>& entry : nodes_)
+        {
+            if (entry.second->defaults.stage() > through_) { continue; }
+            for (const std::pair<DefaultExpression, std::string>& constraint : entry.second->defaults.constraints())
+            {
+                const InputValue valid = evaluate(constraint.first);
+                if (!scalar_boolean(valid)) { throw std::invalid_argument(entry.first + ": " + constraint.second); }
+            }
+        }
         return resolved_;
     }
 
@@ -395,27 +423,36 @@ class Resolver
         return supplied_.count(name) != 0 && !nodes_.at(name)->defaults.is_automatic(supplied_.at(name));
     }
 
-    InputValue formula(const DefaultFormula& node)
+    InputValue formula(const DefaultFormula& node, const InputValue* current)
     {
+        if (node.reference == "value" && current != nullptr) { return *current; }
         if (!node.reference.empty()) { return resolve(node.reference); }
         if (node.operation.empty()) { return node.literal; }
+        if (node.operation == "supplied" || node.operation == "requested")
+        {
+            const std::string& name = node.arguments.at(0).reference;
+            if (nodes_.count(name) == 0) { throw std::invalid_argument("Presence operation requires a registered name."); }
+            if (node.operation == "supplied") { const bool present = supplied(name); return InputValue(present); }
+            if (supplied_.count(name) != 0) { return supplied_.at(name); }
+            return resolve(name);
+        }
         if (node.operation == "select")
         {
-            const InputValue test = formula(node.arguments.at(0));
+            const InputValue test = formula(node.arguments.at(0), current);
             const std::size_t selected = scalar_boolean(test) ? 1 : 2;
-            return formula(node.arguments.at(selected));
+            return formula(node.arguments.at(selected), current);
         }
         if (node.operation == "and" || node.operation == "or")
         {
-            const InputValue first = formula(node.arguments.at(0));
+            const InputValue first = formula(node.arguments.at(0), current);
             const bool test = scalar_boolean(first);
             if ((node.operation == "and" && !test) || (node.operation == "or" && test)) { return first; }
-            const InputValue second = formula(node.arguments.at(1));
+            const InputValue second = formula(node.arguments.at(1), current);
             scalar_boolean(second);
             return second;
         }
         std::vector<InputValue> arguments;
-        for (const DefaultFormula& child : node.arguments) { arguments.push_back(formula(child)); }
+        for (const DefaultFormula& child : node.arguments) { arguments.push_back(formula(child, current)); }
         return formula_operation(node.operation, arguments);
     }
 
@@ -449,7 +486,7 @@ class Resolver
 
     InputValue evaluate(const DefaultExpression& expression)
     {
-        if (!expression.formula_text.empty()) { return formula(expression.formula_tree); }
+        if (!expression.formula_text.empty()) { return formula(expression.formula_tree, nullptr); }
         if (expression.reference.empty()) { return expression.literal; }
         InputValue value = resolve(expression.reference);
         if (expression.factor != 1.0)
@@ -480,6 +517,12 @@ class Resolver
         {
             InputValue value = supplied_.at(name);
             check_value(value, node.kind);
+            value = node.defaults.canonicalize(value);
+            if (!node.defaults.normalizer().formula_text.empty())
+            {
+                value = formula(node.defaults.normalizer().formula_tree, &value);
+                check_value(value, node.kind);
+            }
             shape(node, value);
             resolved_[name] = value;
             visiting_.pop_back();
@@ -515,6 +558,12 @@ class Resolver
         if ((result.kind == Kind::Integer && node.kind == Kind::Real)
             || (result.kind == Kind::Real && node.kind == Kind::Integer)) { result.kind = node.kind; }
         check_value(result, node.kind);
+        result = node.defaults.canonicalize(result);
+        if (!node.defaults.normalizer().formula_text.empty())
+        {
+            result = formula(node.defaults.normalizer().formula_tree, &result);
+            check_value(result, node.kind);
+        }
         shape(node, result);
         resolved_[name] = result;
         visiting_.pop_back();
@@ -644,6 +693,24 @@ bool InputDefault::is_automatic(const InputValue& value) const
     return false;
 }
 const std::vector<InputValue>& InputDefault::automatic_values() const { return automatic_; }
+void InputDefault::add_alias(const InputValue& spelling, const InputValue& canonical)
+{
+    if (spelling.kind != canonical.kind) { throw std::invalid_argument("Alias type mismatch."); }
+    aliases_.push_back(std::make_pair(spelling, canonical));
+}
+InputValue InputDefault::canonicalize(const InputValue& value) const
+{
+    for (const std::pair<InputValue, InputValue>& alias : aliases_)
+    {
+        if (value.kind == alias.first.kind && value.numbers == alias.first.numbers && value.strings == alias.first.strings)
+        {
+            return alias.second;
+        }
+    }
+    return value;
+}
+void InputDefault::normalize(const std::string& formula) { normalizer_ = DefaultExpression::formula(formula); }
+const DefaultExpression& InputDefault::normalizer() const { return normalizer_; }
 void InputDefault::shape(const DefaultExpression& length, const bool repeat_single)
 {
     length_ = length;
@@ -653,6 +720,12 @@ void InputDefault::shape(const DefaultExpression& length, const bool repeat_sing
 const DefaultExpression& InputDefault::length() const { return length_; }
 bool InputDefault::repeat_single() const { return repeat_single_; }
 bool InputDefault::has_shape() const { return has_shape_; }
+void InputDefault::require(const std::string& formula, const std::string& diagnostic)
+{
+    const DefaultExpression expression = DefaultExpression::formula(formula);
+    constraints_.push_back(std::make_pair(expression, diagnostic));
+}
+const std::vector<std::pair<DefaultExpression, std::string>>& InputDefault::constraints() const { return constraints_; }
 
 void InputDefault::add_omitted_case(const std::string& omitted, const std::string& when,
                                    const DefaultExpression& result)
@@ -720,6 +793,7 @@ std::string InputDefault::format() const
     if (has_shape_) { text += "; length " + length_.format(); }
     if (repeat_single_) { text += "; one value repeats to this length"; }
     for (const InputValue& value : automatic_) { text += "; explicit " + value.format() + " selects automatic resolution"; }
+    if (!normalizer_.formula_text.empty()) { text += "; representation: " + normalizer_.formula_text; }
     return text;
 }
 
@@ -767,6 +841,18 @@ void validate_default_schema(const std::vector<DefaultNode>& nodes)
             length.result = node.defaults.length();
             cases.push_back(length);
         }
+        for (const std::pair<DefaultExpression, std::string>& constraint : node.defaults.constraints())
+        {
+            DefaultCase check;
+            check.result = constraint.first;
+            cases.push_back(check);
+        }
+        if (!node.defaults.normalizer().formula_text.empty())
+        {
+            DefaultCase normalize;
+            normalize.result = node.defaults.normalizer();
+            cases.push_back(normalize);
+        }
         for (const DefaultCase& rule : cases)
         {
             validate_availability_expr(node.name, rule.when, types);
@@ -782,7 +868,14 @@ void validate_default_schema(const std::vector<DefaultNode>& nodes)
                     throw std::invalid_argument("Missing or mistyped default reference: " + node.name);
                 }
             }
-            else { check_value(rule.result.literal, node.kind); }
+            else
+            {
+                try { check_value(rule.result.literal, node.kind); }
+                catch (const std::exception& error)
+                {
+                    throw std::invalid_argument(node.name + ": " + error.what());
+                }
+            }
             if (!std::isfinite(rule.result.factor)) { throw std::invalid_argument("Nonfinite default factor."); }
             if (!rule.supplied.empty() && registry.count(rule.supplied) == 0)
             {
@@ -794,6 +887,7 @@ void validate_default_schema(const std::vector<DefaultNode>& nodes)
             }
             for (const std::string& dependency : dependencies)
             {
+                if (dependency == "value" && rule.result.formula_text == node.defaults.normalizer().formula_text) { continue; }
                 if (context_values.count(dependency) != 0)
                 {
                     if (dependency == "context_species" && node.defaults.stage() < DefaultStage::Structure)

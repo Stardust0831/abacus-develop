@@ -9,11 +9,14 @@ void ReadInput::item_sccs()
 {
     {
         Input_Item item("sccs_preset");
+        const std::string declared_default = "custom";
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "SCCS parameter preset";
         item.category = "Implicit solvation model";
         item.type = "String";
         item.description = "SCCS parameter preset. Allowed values: custom, vacuum, water-neutral, water-cation, water-anion. Non-custom presets override sccs_epsilon, sccs_rho_min, sccs_rho_max, sccs_gamma and sccs_pressure; solver controls and surface regularization remain user-controlled.";
-        item.default_value = "custom";
+
         item.unit = "";
         item.set_availability("imp_sol==2");
         read_sync_string(input.sccs_preset);
@@ -21,11 +24,23 @@ void ReadInput::item_sccs()
     }
     {
         Input_Item item("sccs_epsilon");
+        const double declared_default = 1.0;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
+        item.defaults.set(DefaultStage::Numerical, default_value);
+        const DefaultExpression conditional_1 = DefaultExpression::formula("1.0");
+        item.defaults.add_formula_case("sccs_preset == 'vacuum'", conditional_1);
+        const DefaultExpression conditional_2 = DefaultExpression::formula("78.3");
+        item.defaults.add_formula_case("sccs_preset == 'water-neutral'", conditional_2);
+        const DefaultExpression conditional_3 = DefaultExpression::formula("78.3");
+        item.defaults.add_formula_case("sccs_preset == 'water-cation'", conditional_3);
+        const DefaultExpression conditional_4 = DefaultExpression::formula("78.3");
+        item.defaults.add_formula_case("sccs_preset == 'water-anion'", conditional_4);
         item.annotation = "Bulk dielectric constant >= 1 for the custom preset";
         item.category = "Implicit solvation model";
         item.type = "Real";
         item.description = "Bulk dielectric constant >= 1 for the custom preset. The default 1 (no dielectric) follows the Environ env_static_permittivity default for environ_type input. Water presets use 78.3 and vacuum uses 1.";
-        item.default_value = "1.0";
+
         item.unit = "";
         item.set_availability("imp_sol==2");
         read_sync_double(input.sccs_epsilon);
@@ -33,11 +48,23 @@ void ReadInput::item_sccs()
     }
     {
         Input_Item item("sccs_rho_min");
+        const double declared_default = 1e-4;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
+        item.defaults.set(DefaultStage::Numerical, default_value);
+        const DefaultExpression conditional_1 = DefaultExpression::formula("0.0001");
+        item.defaults.add_formula_case("sccs_preset == 'vacuum'", conditional_1);
+        const DefaultExpression conditional_2 = DefaultExpression::formula("0.0001");
+        item.defaults.add_formula_case("sccs_preset == 'water-neutral'", conditional_2);
+        const DefaultExpression conditional_3 = DefaultExpression::formula("0.0002");
+        item.defaults.add_formula_case("sccs_preset == 'water-cation'", conditional_3);
+        const DefaultExpression conditional_4 = DefaultExpression::formula("0.0024");
+        item.defaults.add_formula_case("sccs_preset == 'water-anion'", conditional_4);
         item.annotation = "Lower electronic-density cavity threshold for the custom preset";
         item.category = "Implicit solvation model";
         item.type = "Real";
         item.description = "Lower electronic-density cavity threshold for the custom preset. Water-neutral/vacuum: 1e-4; water-cation: 2e-4; water-anion: 2.4e-3.";
-        item.default_value = "1e-4";
+
         item.unit = "e/bohr^3";
         item.set_availability("imp_sol==2");
         read_sync_double(input.sccs_rho_min);
@@ -45,11 +72,23 @@ void ReadInput::item_sccs()
     }
     {
         Input_Item item("sccs_rho_max");
+        const double declared_default = 5e-3;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
+        item.defaults.set(DefaultStage::Numerical, default_value);
+        const DefaultExpression conditional_1 = DefaultExpression::formula("0.005");
+        item.defaults.add_formula_case("sccs_preset == 'vacuum'", conditional_1);
+        const DefaultExpression conditional_2 = DefaultExpression::formula("0.005");
+        item.defaults.add_formula_case("sccs_preset == 'water-neutral'", conditional_2);
+        const DefaultExpression conditional_3 = DefaultExpression::formula("0.0035");
+        item.defaults.add_formula_case("sccs_preset == 'water-cation'", conditional_3);
+        const DefaultExpression conditional_4 = DefaultExpression::formula("0.0155");
+        item.defaults.add_formula_case("sccs_preset == 'water-anion'", conditional_4);
         item.annotation = "Upper electronic-density cavity threshold for the custom preset";
         item.category = "Implicit solvation model";
         item.type = "Real";
         item.description = "Upper electronic-density cavity threshold for the custom preset. Water-neutral/vacuum: 5e-3; water-cation: 3.5e-3; water-anion: 1.55e-2.";
-        item.default_value = "5e-3";
+
         item.unit = "e/bohr^3";
         item.set_availability("imp_sol==2");
         read_sync_double(input.sccs_rho_max);
@@ -57,11 +96,23 @@ void ReadInput::item_sccs()
     }
     {
         Input_Item item("sccs_gamma");
+        const double declared_default = 0.0;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
+        item.defaults.set(DefaultStage::Numerical, default_value);
+        const DefaultExpression conditional_1 = DefaultExpression::formula("0.0");
+        item.defaults.add_formula_case("sccs_preset == 'vacuum'", conditional_1);
+        const DefaultExpression conditional_2 = DefaultExpression::formula("47.9");
+        item.defaults.add_formula_case("sccs_preset == 'water-neutral'", conditional_2);
+        const DefaultExpression conditional_3 = DefaultExpression::formula("5.0");
+        item.defaults.add_formula_case("sccs_preset == 'water-cation'", conditional_3);
+        const DefaultExpression conditional_4 = DefaultExpression::formula("0.0");
+        item.defaults.add_formula_case("sccs_preset == 'water-anion'", conditional_4);
         item.annotation = "Surface coefficient for the custom preset";
         item.category = "Implicit solvation model";
         item.type = "Real";
         item.description = "Surface coefficient for the custom preset. Water-neutral: 47.9; water-cation: 5; water-anion/vacuum: 0.";
-        item.default_value = "0.0";
+
         item.unit = "dyn/cm";
         item.set_availability("imp_sol==2");
         read_sync_double(input.sccs_gamma);
@@ -69,11 +120,23 @@ void ReadInput::item_sccs()
     }
     {
         Input_Item item("sccs_pressure");
+        const double declared_default = 0.0;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
+        item.defaults.set(DefaultStage::Numerical, default_value);
+        const DefaultExpression conditional_1 = DefaultExpression::formula("0.0");
+        item.defaults.add_formula_case("sccs_preset == 'vacuum'", conditional_1);
+        const DefaultExpression conditional_2 = DefaultExpression::formula("-0.36");
+        item.defaults.add_formula_case("sccs_preset == 'water-neutral'", conditional_2);
+        const DefaultExpression conditional_3 = DefaultExpression::formula("0.125");
+        item.defaults.add_formula_case("sccs_preset == 'water-cation'", conditional_3);
+        const DefaultExpression conditional_4 = DefaultExpression::formula("0.45");
+        item.defaults.add_formula_case("sccs_preset == 'water-anion'", conditional_4);
         item.annotation = "Volume coefficient for the custom preset";
         item.category = "Implicit solvation model";
         item.type = "Real";
         item.description = "Volume coefficient for the custom preset. Water-neutral: -0.36; water-cation: 0.125; water-anion: 0.45; vacuum: 0.";
-        item.default_value = "0.0";
+
         item.unit = "GPa";
         item.set_availability("imp_sol==2");
         read_sync_double(input.sccs_pressure);
@@ -81,11 +144,14 @@ void ReadInput::item_sccs()
     }
     {
         Input_Item item("sccs_maxiter");
+        const int declared_default = 200;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "Positive maximum number of SCCS sqrt-CG iterations";
         item.category = "Implicit solvation model";
         item.type = "Integer";
         item.description = "Positive maximum number of SCCS sqrt-CG iterations. Failure to satisfy both residual tolerances terminates the calculation.";
-        item.default_value = "200";
+
         item.unit = "";
         item.set_availability("imp_sol==2");
         read_sync_int(input.sccs_maxiter);
@@ -93,11 +159,14 @@ void ReadInput::item_sccs()
     }
     {
         Input_Item item("sccs_tol_rms");
+        const double declared_default = 1e-10;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "Positive RMS charge-residual tolerance for the SCCS sqrt-CG solver";
         item.category = "Implicit solvation model";
         item.type = "Real";
         item.description = "Positive RMS charge-residual tolerance for the SCCS sqrt-CG solver.";
-        item.default_value = "1e-10";
+
         item.unit = "e/bohr^3";
         item.set_availability("imp_sol==2");
         read_sync_double(input.sccs_tol_rms);
@@ -105,11 +174,14 @@ void ReadInput::item_sccs()
     }
     {
         Input_Item item("sccs_tol_max");
+        const double declared_default = 1e-8;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "Positive maximum charge-residual tolerance for the SCCS sqrt-CG solver";
         item.category = "Implicit solvation model";
         item.type = "Real";
         item.description = "Positive maximum charge-residual tolerance for the SCCS sqrt-CG solver.";
-        item.default_value = "1e-8";
+
         item.unit = "e/bohr^3";
         item.set_availability("imp_sol==2");
         read_sync_double(input.sccs_tol_max);
@@ -117,11 +189,14 @@ void ReadInput::item_sccs()
     }
     {
         Input_Item item("sccs_surface_eta");
+        const double declared_default = 1e-8;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "Positive regularization of the SCCS surface gradient norm";
         item.category = "Implicit solvation model";
         item.type = "Real";
         item.description = "Positive regularization of the SCCS surface gradient norm.";
-        item.default_value = "1e-8";
+
         item.unit = "bohr^-1";
         item.set_availability("imp_sol==2");
         read_sync_double(input.sccs_surface_eta);
@@ -129,11 +204,14 @@ void ReadInput::item_sccs()
     }
     {
         Input_Item item("sccs_lowpass_p1");
+        const double declared_default = -1.0;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "SCCS switching-derivative low-pass slope";
         item.category = "Implicit solvation model";
         item.type = "Real";
         item.description = "Low-pass filter of the SCCS switching-function derivatives, as Environ deriv_lowpass_p1 with deriv_method fft. Only with assume_isolated pcc_0d or pcc_2d. The default -1 turns it off, which reproduces Environ deriv_method fft (continuum cavity potential) for the plain cavity; the solvent-aware cavity then differentiates the filling analytically on the FFT derivatives of the local cavity. With lowpass disabled (the default), analytical forces may differ from finite differences of the self-consistent energy. For geometry optimization with PCC, consider enabling lowpass and check force accuracy against finite differences. With lowpass disabled, the cavity potential uses the FFT gradient of the PCC-corrected potential, which oscillates around the potential step at the cell boundary half a cell from the system center; keep the dielectric transition region several bohr away from that boundary. Typical values are sccs_lowpass_p1 10 and sccs_lowpass_p2 5. The filter changes the model energy, so compare only results computed with the same values.";
-        item.default_value = "-1";
+
         item.unit = "";
         item.set_availability("imp_sol==2");
         read_sync_double(input.sccs_lowpass_p1);
@@ -141,11 +219,14 @@ void ReadInput::item_sccs()
     }
     {
         Input_Item item("sccs_lowpass_p2");
+        const double declared_default = -1.0;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "SCCS switching-derivative low-pass offset";
         item.category = "Implicit solvation model";
         item.type = "Real";
         item.description = "Offset of the SCCS switching-function low-pass filter, as Environ deriv_lowpass_p2; see sccs_lowpass_p1. Both must be positive or both non-positive. Default -1 (off).";
-        item.default_value = "-1";
+
         item.unit = "";
         item.set_availability("imp_sol==2");
         read_sync_double(input.sccs_lowpass_p2);
@@ -153,11 +234,14 @@ void ReadInput::item_sccs()
     }
     {
         Input_Item item("sccs_solvent_mode");
+        const std::string declared_default = "electronic";
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "density that defines the SCCS cavity";
         item.category = "Implicit solvation model";
         item.type = "String";
         item.description = "Allowed values: electronic (default) and full, as Environ solvent_mode. electronic builds the dielectric cavity from the valence electron density. full adds valence-charge Gaussians selected by sccs_corespread.";
-        item.default_value = "electronic";
+
         item.unit = "";
         item.set_availability("imp_sol==2");
         read_sync_string(input.sccs_solvent_mode);
@@ -165,11 +249,14 @@ void ReadInput::item_sccs()
     }
     {
         Input_Item item("sccs_corespread");
+        const std::vector<double> declared_default = {0.5};
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "Widths of the full-cavity Gaussians";
         item.category = "Implicit solvation model";
         item.type = "Vector of Real";
         item.description = "Widths of the valence-charge Gaussians used only with sccs_solvent_mode full. One value applies to every atom except those whose known atomic number equals the pseudopotential valence charge (within 1e-8). More than one value requires exactly nat values in STRU atom order (grouped by atom type), and overrides this automatic exclusion. A value <= 0 disables the cavity Gaussian on that atom. A per-atom list sets symmetry 1 to 0, because the symmetry analysis does not distinguish equivalent atoms by their widths.";
-        item.default_value = "0.5";
+
         item.unit = "bohr";
         item.set_availability("imp_sol==2");
         item.read_value = [](const Input_Item& item, Parameter& para) {
@@ -185,11 +272,14 @@ void ReadInput::item_sccs()
     }
     {
         Input_Item item("sccs_solvent_radius");
+        const double declared_default = 0.0;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "solvent radius of the solvent-aware SCCS cavity";
         item.category = "Implicit solvation model";
         item.type = "Real";
         item.description = "Solvent radius in bohr of the solvent-aware SCCS cavity, as Environ solvent_radius (Andreussi et al., J. Chem. Theory Comput. 15, 1996 (2019)). A positive value fills the parts of the cavity that a probe sphere of radius sccs_radial_scale * sccs_solvent_radius cannot reach, for example small voids between atoms. Unlike Environ, the probe sums all periodic images within its cutoff, so cells narrower than the probe are not truncated. With PCC, see also sccs_lowpass_p1. Non-negative; default 0 (off).";
-        item.default_value = "0.0";
+
         item.unit = "bohr";
         item.set_availability("imp_sol==2");
         read_sync_double(input.sccs_solvent_radius);
@@ -197,11 +287,14 @@ void ReadInput::item_sccs()
     }
     {
         Input_Item item("sccs_radial_scale");
+        const double declared_default = 2.0;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "solvent-aware probe radius over sccs_solvent_radius";
         item.category = "Implicit solvation model";
         item.type = "Real";
         item.description = "Probe radius of the solvent-aware SCCS cavity in units of sccs_solvent_radius, as Environ radial_scale; at least 1, default 2. Used only when sccs_solvent_radius is positive.";
-        item.default_value = "2.0";
+
         item.unit = "";
         item.set_availability("imp_sol==2");
         read_sync_double(input.sccs_radial_scale);
@@ -209,11 +302,14 @@ void ReadInput::item_sccs()
     }
     {
         Input_Item item("sccs_radial_spread");
+        const double declared_default = 0.5;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "erfc spread of the solvent-aware probe";
         item.category = "Implicit solvation model";
         item.type = "Real";
         item.description = "erfc spread of the solvent-aware probe sphere, as Environ radial_spread; positive, default 0.5 bohr. Used only when sccs_solvent_radius is positive.";
-        item.default_value = "0.5";
+
         item.unit = "bohr";
         item.set_availability("imp_sol==2");
         read_sync_double(input.sccs_radial_spread);
@@ -221,11 +317,14 @@ void ReadInput::item_sccs()
     }
     {
         Input_Item item("sccs_filling_thr");
+        const double declared_default = 0.825;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "probe solute fraction that fills a point";
         item.category = "Implicit solvation model";
         item.type = "Real";
         item.description = "Solute fraction of the solvent-aware probe sphere above which a point is filled, as Environ filling_threshold; between 0 and 1 (exclusive), default 0.825. Used only when sccs_solvent_radius is positive.";
-        item.default_value = "0.825";
+
         item.unit = "";
         item.set_availability("imp_sol==2");
         read_sync_double(input.sccs_filling_thr);
@@ -233,11 +332,14 @@ void ReadInput::item_sccs()
     }
     {
         Input_Item item("sccs_filling_spread");
+        const double declared_default = 0.02;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "erfc width of the solvent-aware filling";
         item.category = "Implicit solvation model";
         item.type = "Real";
         item.description = "Width of the erfc step of the solvent-aware filling in the probe solute fraction, as Environ filling_spread; positive, default 0.02. Used only when sccs_solvent_radius is positive. As in Environ, open solvent is filled by erfc(sccs_filling_thr / sccs_filling_spread) / 2, which lowers the bulk permittivity: below 1e-17 up to a spread of sccs_filling_thr / 6, but 1e-2 at 0.5.";
-        item.default_value = "0.02";
+
         item.unit = "";
         item.set_availability("imp_sol==2");
         read_sync_double(input.sccs_filling_spread);
@@ -245,11 +347,14 @@ void ReadInput::item_sccs()
     }
     {
         Input_Item item("sccs_start_drho");
+        const double declared_default = 0.0;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "SCCS delayed-start density threshold";
         item.category = "Implicit solvation model";
         item.type = "Real";
         item.description = "Delays the start of SCCS until DRHO is at or below this value; until then the SCF runs without the solvent, while PCC, if set, stays on. 0 (default) starts SCCS immediately. A positive value must be larger than scf_thr, so that the SCF cannot converge before SCCS starts. When SCCS starts, the charge mixing restarts, that iteration does not count as converged, and the iteration is printed on the screen. SCCS then stays on for the rest of the run, including later ionic steps. Not set by sccs_preset.";
-        item.default_value = "0.0";
+
         item.unit = "";
         item.set_availability("imp_sol==2");
         read_sync_double(input.sccs_start_drho);
@@ -257,11 +362,14 @@ void ReadInput::item_sccs()
     }
     {
         Input_Item item("sccs_start_nmax");
+        const int declared_default = 30;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "SCCS delayed-start iteration limit";
         item.category = "Implicit solvation model";
         item.type = "Integer";
         item.description = "With sccs_start_drho > 0, starts SCCS at this electronic iteration at the latest, if DRHO has not yet reached sccs_start_drho. Must be positive, and smaller than scf_nmax when sccs_start_drho > 0. Default 30. Not set by sccs_preset.";
-        item.default_value = "30";
+
         item.unit = "";
         item.set_availability("imp_sol==2");
         read_sync_int(input.sccs_start_nmax);
@@ -269,11 +377,14 @@ void ReadInput::item_sccs()
     }
     {
         Input_Item item("sccs_debug");
+        const int declared_default = 0;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "SCCS report level";
         item.category = "Implicit solvation model";
         item.type = "Integer";
         item.description = "Level of the SCCS reports, written to the running log (running_*.log in OUT.{suffix}): 0 (default) writes none; 1 writes the sqrt-CG iteration count and the correction energies of every SCF iteration; 2 also writes the residuals, warm start, cavity volume and surface (with the solvent-aware filled volume), the FFT counts of the Coulomb operator in the sqrt-CG solve and the count of reused fixed sources, and with PCC the Gauss-law check (far-field polarization charge and its expected value), the charge moments and the energy components.";
-        item.default_value = "0";
+
         item.unit = "";
         read_sync_int(input.sccs_debug);
         item.check_value = [](const Input_Item&, const Parameter& para) {

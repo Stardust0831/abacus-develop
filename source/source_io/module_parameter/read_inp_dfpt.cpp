@@ -11,6 +11,11 @@ void ReadInput::item_dfpt()
     const std::string category = "Density functional perturbation theory";
     {
         Input_Item item("dfpt_qmesh");
+        const std::vector<int> declared_default = {1, 1, 1};
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
+        const DefaultExpression vector_length = DefaultExpression::formula("3");
+        item.defaults.shape(vector_length, false);
         item.annotation = "Monkhorst-Pack q mesh for DFPT, should be >= 1";
         item.category = category;
         item.type = "Vector of Int (1 or 3 values)";
@@ -20,7 +25,7 @@ void ReadInput::item_dfpt()
                            "states are obtained by an nscf diagonalization). For example, a "
                            "4x4x4 KPT mesh admits dfpt_qmesh values of 1, 2, 3, or 4 along "
                            "each direction. This parameter is ignored when dfpt_qfile is set.";
-        item.default_value = "1 1 1";
+
         item.read_value = [](const Input_Item &item, Parameter &para)
         {
             size_t count = item.get_size();
@@ -54,6 +59,9 @@ void ReadInput::item_dfpt()
     }
     {
         Input_Item item("dfpt_qfile");
+        const std::string declared_default = "";
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "file containing the DFPT q points; empty means the "
                           "dfpt_qmesh Monkhorst-Pack mesh";
         item.category = category;
@@ -68,7 +76,7 @@ void ReadInput::item_dfpt()
                            "[X, Gamma] and [Gamma, X, Gamma] orderings at input time, "
                            "regardless of dfpt_out_dyn); arbitrary orderings are allowed "
                            "when dfpt_compute_q0 is false.";
-        item.default_value = "\"\"";
+
         item.read_value = [](const Input_Item &item, Parameter &para)
         {
             if (item.get_size() == 0)
@@ -85,6 +93,9 @@ void ReadInput::item_dfpt()
     }
     {
         Input_Item item("dfpt_compute_q0");
+        const bool declared_default = false;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "whether to compute epsilon_inf and Born effective "
                           "charges at q = 0";
         item.category = category;
@@ -96,12 +107,15 @@ void ReadInput::item_dfpt()
                            "satisfies this); orderings such as [X, Gamma] or "
                            "[Gamma, X, Gamma] are rejected at input time, "
                            "independently of dfpt_out_dyn.";
-        item.default_value = "false";
+
         read_sync_bool(input.dfpt_compute_q0);
         this->add_item(item);
     }
     {
         Input_Item item("dfpt_loto");
+        const bool declared_default = false;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "whether to apply the LO-TO non-analytic correction "
                           "at q = 0";
         item.category = category;
@@ -111,7 +125,7 @@ void ReadInput::item_dfpt()
                            "and transverse optical modes. Requires dfpt_compute_q0 to be true, "
                            "since the correction is built from epsilon_inf and the Born "
                            "effective charges.";
-        item.default_value = "false";
+
         read_sync_bool(input.dfpt_loto);
         item.check_value = [](const Input_Item &item, const Parameter &para)
         {
@@ -124,6 +138,9 @@ void ReadInput::item_dfpt()
     }
     {
         Input_Item item("dfpt_out_dyn");
+        const bool declared_default = false;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "write the raw dynamical matrix in QE dyn format "
                           "(pre-ASR, pre-LO-TO, unreduced force constants)";
         item.category = category;
@@ -136,12 +153,15 @@ void ReadInput::item_dfpt()
                            "against QE references or post-processed by external tools. "
                            "At Gamma with dfpt_compute_q0 the Born effective charges and "
                            "dielectric tensor are appended in the QE convention.";
-        item.default_value = "false";
+
         read_sync_bool(input.dfpt_out_dyn);
         this->add_item(item);
     }
     {
         Input_Item item("dfpt_conv_thr");
+        const double declared_default = 1.0e-8;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "convergence threshold of the DFPT response SCF";
         item.category = category;
         item.type = "Real";
@@ -159,7 +179,7 @@ void ReadInput::item_dfpt()
                            "electric-field solve always mixes the density; the joint Gamma "
                            "electric-field solve follows the selected mixing space "
                            "(potential mixing is permitted).";
-        item.default_value = "1.0e-8";
+
         read_sync_double(input.dfpt_conv_thr);
         item.check_value = [](const Input_Item &item, const Parameter &para)
         {
@@ -172,6 +192,9 @@ void ReadInput::item_dfpt()
     }
     {
         Input_Item item("dfpt_max_iter");
+        const int declared_default = 100;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.domain.set_rule("value>=1");
         item.annotation = "max number of the DFPT first-order density mixing iterations";
         item.category = category;
@@ -181,12 +204,15 @@ void ReadInput::item_dfpt()
                            "displacement; with the joint symmetry-1 Gamma solver the 3N "
                            "displacement family (or the three field directions) share one "
                            "joint history and one limit.";
-        item.default_value = "100";
+
         read_sync_int(input.dfpt_max_iter);
         this->add_item(item);
     }
     {
         Input_Item item("dfpt_lin_conv_thr");
+        const double declared_default = -1.0;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "convergence threshold of the inner Sternheimer linear solve";
         item.category = category;
         item.type = "Real";
@@ -209,12 +235,15 @@ void ReadInput::item_dfpt()
                            "outer mixing stable: the shifted operator is then near-singular "
                            "and a very deep inner solve amplifies the response beyond what "
                            "the outer mixing can damp.";
-        item.default_value = "-1.0 (inherit dfpt_conv_thr)";
+
         read_sync_double(input.dfpt_lin_conv_thr);
         this->add_item(item);
     }
     {
         Input_Item item("dfpt_lin_max_iter");
+        const int declared_default = 0;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "iteration cap of the inner Sternheimer linear solve";
         item.category = category;
         item.type = "Integer";
@@ -230,12 +259,15 @@ void ReadInput::item_dfpt()
                            "one-shot Gamma position response shares the cap, and truncated "
                            "inner solves should be validated against tighter settings on the "
                            "phonons, dielectric tensor and Born charges.";
-        item.default_value = "0 (inherit dfpt_max_iter)";
+
         read_sync_int(input.dfpt_lin_max_iter);
         this->add_item(item);
     }
     {
         Input_Item item("dfpt_mix_beta");
+        const double declared_default = 0.4;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "mixing coefficient of the DFPT first-order density";
         item.category = category;
         item.type = "Real";
@@ -247,7 +279,7 @@ void ReadInput::item_dfpt()
                            "below 2 / (1 + |lambda_min|); the default 0.4 keeps margin up to "
                            "|lambda_min| ~ 3. A larger value accelerates convergence for "
                            "weakly screened systems but may diverge.";
-        item.default_value = "0.4";
+
         read_sync_double(input.dfpt_mix_beta);
         item.check_value = [](const Input_Item &item, const Parameter &para)
         {
@@ -260,6 +292,9 @@ void ReadInput::item_dfpt()
     }
     {
         Input_Item item("dfpt_asr");
+        const std::string declared_default = "no";
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "acoustic sum rule on the Gamma dynamical matrix: no, simple or crystal";
         item.category = category;
         item.type = "String";
@@ -274,7 +309,7 @@ void ReadInput::item_dfpt()
                            "minimal-norm symmetric projection (keeps Hermiticity and "
                            "symmetry-equivalent atoms equivalent). no: leave the matrix as "
                            "computed.";
-        item.default_value = "no";
+
         item.read_value = [](const Input_Item &item, Parameter &para)
         {
             if (item.get_size() == 0)
@@ -298,6 +333,9 @@ void ReadInput::item_dfpt()
     }
     {
         Input_Item item("dfpt_mix_type");
+        const std::string declared_default = "v_sc_broyden";
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation =
             "mixing scheme of the DFPT response SCF: rho_plain, rho_kerker, rho_broyden, v_sc_plain or v_sc_broyden";
         item.category = category;
@@ -315,7 +353,7 @@ void ReadInput::item_dfpt()
                            "v_sc_broyden is the default (the metric the Broyden least "
                            "squares works in is K-weighted, which stabilizes the "
                            "Coulomb-stiff shells that destabilize plain density mixing).";
-        item.default_value = "v_sc_broyden";
+
         item.domain.set_choices({"rho_plain", "rho_kerker", "rho_broyden", "v_sc_plain", "v_sc_broyden"});
         // Contract: the line may be omitted (default_value v_sc_broyden
         // applies) or supply exactly one of the five choices. An
@@ -328,6 +366,9 @@ void ReadInput::item_dfpt()
     }
     {
         Input_Item item("dfpt_kerker_a2");
+        const double declared_default = 1.0;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "Kerker screening parameter a^2 in 1/lat0^2 (dfpt_mix_type rho_kerker only)";
         item.category = category;
         item.type = "Real";
@@ -335,13 +376,16 @@ void ReadInput::item_dfpt()
                            "by dfpt_mix_type = rho_kerker. The screen f_g = |G+q|^2 / "
                            "(|G+q|^2 + a^2) freezes the stiff long-wavelength shells; "
                            "larger a^2 damps more shells. Ignored by the other schemes.";
-        item.default_value = "1.0";
+
         item.domain.set_rule("value>0");
         read_sync_double(input.dfpt_kerker_a2);
         this->add_item(item);
     }
     {
         Input_Item item("dfpt_broyden_ndim");
+        const int declared_default = 8;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "Broyden history depth for dfpt_mix_type = rho_broyden or v_sc_broyden";
         item.category = category;
         item.type = "Integer";
@@ -353,7 +397,7 @@ void ReadInput::item_dfpt()
                            "and the density mixer of the electric-field "
                            "(LO-TO) loop. More history generally accelerates "
                            "convergence at the cost of memory.";
-        item.default_value = "8";
+
         item.domain.set_rule("value>=1");
         read_sync_int(input.dfpt_broyden_ndim);
         this->add_item(item);

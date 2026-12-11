@@ -12,6 +12,19 @@ void ReadInput::item_ofdft()
     // Please preserve this ordering when adding new parameters.
     {
         Input_Item item("of_kinetic");
+        const std::string declared_default = "wt";
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
+        const std::string spelling_0 = "mpn";
+        const std::string canonical_0 = "ml";
+        const InputValue alias_0(spelling_0);
+        const InputValue canonical_value_0(canonical_0);
+        item.defaults.add_alias(alias_0, canonical_value_0);
+        const std::string spelling_1 = "cpn5";
+        const std::string canonical_1 = "ml";
+        const InputValue alias_1(spelling_1);
+        const InputValue canonical_value_1(canonical_1);
+        item.defaults.add_alias(alias_1, canonical_value_1);
         item.add_requirement("of_kinetic!=wt", "of_read_kernel==false");
         item.annotation = "kinetic energy functional, such as tf, vw, wt";
         item.category = "OFDFT: orbital free density functional theory";
@@ -27,7 +40,7 @@ void ReadInput::item_ofdft()
 * ml: Machine learning KEDF
 * mpn: MPN KEDF (automatically sets ml parameters)
 * cpn5: CPN5 KEDF (automatically sets ml parameters))";
-        item.default_value = "wt";
+
         item.unit = "";
         item.set_availability("esolver_type==ofdft");
         item.check_value = [](const Input_Item& item, const Parameter& para) {
@@ -40,81 +53,21 @@ void ReadInput::item_ofdft()
 #endif
             if (para.input.of_kinetic != "tf" && para.input.of_kinetic != "vw" && para.input.of_kinetic != "wt"
                 && para.input.of_kinetic != "ext-wt"
-                && para.input.of_kinetic != "xwm" && para.input.of_kinetic != "lkt" && para.input.of_kinetic != "tf+" 
+                && para.input.of_kinetic != "xwm" && para.input.of_kinetic != "lkt" && para.input.of_kinetic != "tf+"
                 && para.input.of_kinetic != "ml" && para.input.of_kinetic != "mpn" && para.input.of_kinetic != "cpn5")
             {
                 ModuleBase::WARNING_QUIT("ReadInput", "of_kinetic must be tf, vw, tf+, wt, ext-wt, xwm, lkt, ml, mpn, or cpn5");
             }
         };
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            // Set the default parameters for MPN or CPN5 KEDF
-            if (para.input.of_kinetic == "mpn")
-            {
-                para.input.of_kinetic = "ml";
 
-                para.input.of_ml_feg = 3;
-                para.input.of_ml_nkernel = 1;
-                para.input.of_ml_kernel = {1};
-                para.input.of_ml_kernel_scaling = {1.0};
-                para.input.of_ml_yukawa_alpha = {1.0};
-                para.input.of_ml_gamma = false;
-                para.input.of_ml_p = false;
-                para.input.of_ml_q = false;
-                para.input.of_ml_tanhp = true;
-                para.input.of_ml_tanhq = false;
-                para.input.of_ml_chi_p = 0.2;
-                para.input.of_ml_chi_q = 0.1;
-                para.input.of_ml_gammanl = {0};
-                para.input.of_ml_pnl = {0};
-                para.input.of_ml_qnl = {0};
-                para.input.of_ml_xi = {0};
-                para.input.of_ml_tanhxi = {1};
-                para.input.of_ml_tanhxi_nl = {1};
-                para.input.of_ml_tanh_pnl = {0};
-                para.input.of_ml_tanh_qnl = {0};
-                para.input.of_ml_tanhp_nl = {1};
-                para.input.of_ml_tanhq_nl = {0};
-                para.input.of_ml_chi_xi = {1.0};
-                para.input.of_ml_chi_pnl = {0.2};
-                para.input.of_ml_chi_qnl = {0.1};
-            }
-
-            if (para.input.of_kinetic == "cpn5")
-            {
-                para.input.of_kinetic = "ml";
-
-                para.input.of_ml_feg = 3;
-                para.input.of_ml_nkernel = 5;
-                para.input.of_ml_kernel = {1, 1, 1, 1, 1};
-                para.input.of_ml_kernel_scaling = {2.0, 1.5, 1.0, 0.75, 0.5};
-                para.input.of_ml_yukawa_alpha = {1.0, 1.0, 1.0, 1.0, 1.0};
-                para.input.of_ml_gamma = false;
-                para.input.of_ml_p = false;
-                para.input.of_ml_q = false;
-                para.input.of_ml_tanhp = true;
-                para.input.of_ml_tanhq = false;
-                para.input.of_ml_chi_p = 0.2;
-                para.input.of_ml_chi_q = 0.1;
-                para.input.of_ml_gammanl = {0, 0, 0, 0, 0};
-                para.input.of_ml_pnl = {0, 0, 0, 0, 0};
-                para.input.of_ml_qnl = {0, 0, 0, 0, 0};
-                para.input.of_ml_xi = {0, 0, 0, 0, 0};
-                para.input.of_ml_tanhxi = {1, 1, 1, 1, 1};
-                para.input.of_ml_tanhxi_nl = {1, 1, 1, 1, 1};
-                para.input.of_ml_tanh_pnl = {0, 0, 0, 0, 0};
-                para.input.of_ml_tanh_qnl = {0, 0, 0, 0, 0};
-                para.input.of_ml_tanhp_nl = {1, 1, 1, 1, 1};
-                para.input.of_ml_tanhq_nl = {0, 0, 0, 0, 0};
-                para.input.of_ml_chi_xi = {0.6, 0.8, 1.0, 1.5, 3.0};
-                para.input.of_ml_chi_pnl = {0.2, 0.2, 0.2, 0.2, 0.2};
-                para.input.of_ml_chi_qnl = {0.1, 0.1, 0.1, 0.1, 0.1};
-            }
-        };
         read_sync_string(input.of_kinetic);
         this->add_item(item);
     }
     {
         Input_Item item("of_method");
+        const std::string declared_default = "tn";
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "optimization method used in OFDFT, including cg1, "
                           "cg2, tn (default)";
         item.category = "OFDFT: orbital free density functional theory";
@@ -123,7 +76,7 @@ void ReadInput::item_ofdft()
 * cg1: Polak-Ribiere. Standard CG algorithm.
 * cg2: Hager-Zhang (generally faster than cg1).
 * tn: Truncated Newton algorithm.)";
-        item.default_value = "tn";
+
         item.unit = "";
         item.set_availability("esolver_type==ofdft");
         read_sync_string(input.of_method);
@@ -131,6 +84,9 @@ void ReadInput::item_ofdft()
     }
     {
         Input_Item item("of_conv");
+        const std::string declared_default = "energy";
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "the convergence criterion, potential, energy (default), or both";
         item.category = "OFDFT: orbital free density functional theory";
         item.type = "String";
@@ -138,7 +94,7 @@ void ReadInput::item_ofdft()
 * energy: Total energy changes less than of_tole.
 * potential: The norm of potential is less than of_tolp.
 * both: Both energy and potential must satisfy the convergence criterion.)";
-        item.default_value = "energy";
+
         item.unit = "";
         item.set_availability("esolver_type==ofdft");
         read_sync_string(input.of_conv);
@@ -146,12 +102,15 @@ void ReadInput::item_ofdft()
     }
     {
         Input_Item item("of_tole");
+        const double declared_default = 1e-06;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "tolerance of the energy change (in Ry) for "
                           "determining the convergence, default=2e-6 Ry";
         item.category = "OFDFT: orbital free density functional theory";
         item.type = "Real";
         item.description = "Tolerance of the energy change for determining the convergence.";
-        item.default_value = "2e-6";
+
         item.unit = "Ry";
         item.set_availability("esolver_type==ofdft");
         read_sync_double(input.of_tole);
@@ -159,12 +118,15 @@ void ReadInput::item_ofdft()
     }
     {
         Input_Item item("of_tolp");
+        const double declared_default = 1e-05;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "tolerance of potential for determining the "
                           "convergence, default=1e-5 in a.u.";
         item.category = "OFDFT: orbital free density functional theory";
         item.type = "Real";
         item.description = "Tolerance of potential for determining the convergence.";
-        item.default_value = "1e-5";
+
         item.unit = "Ry";
         item.set_availability("esolver_type==ofdft");
         read_sync_double(input.of_tolp);
@@ -172,11 +134,14 @@ void ReadInput::item_ofdft()
     }
     {
         Input_Item item("of_tf_weight");
+        const double declared_default = 1.0;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "weight of TF KEDF";
         item.category = "OFDFT: orbital free density functional theory";
         item.type = "Real";
         item.description = "Weight of TF KEDF (kinetic energy density functional).";
-        item.default_value = "1.0";
+
         item.unit = "";
         item.set_availability("esolver_type==ofdft and of_kinetic in [tf, tf+, wt, ext-wt, xwm]");
         read_sync_double(input.of_tf_weight);
@@ -184,11 +149,14 @@ void ReadInput::item_ofdft()
     }
     {
         Input_Item item("of_vw_weight");
+        const double declared_default = 1.0;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "weight of vW KEDF";
         item.category = "OFDFT: orbital free density functional theory";
         item.type = "Real";
         item.description = "Weight of vW KEDF (kinetic energy density functional).";
-        item.default_value = "1.0";
+
         item.unit = "";
         item.set_availability("esolver_type==ofdft and of_kinetic in [vw, tf+, wt, ext-wt, lkt, xwm]");
         read_sync_double(input.of_vw_weight);
@@ -196,11 +164,14 @@ void ReadInput::item_ofdft()
     }
     {
         Input_Item item("of_wt_alpha");
+        const double declared_default = 5. / 6.;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "parameter alpha of WT KEDF";
         item.category = "OFDFT: orbital free density functional theory";
         item.type = "Real";
         item.description = "Parameter alpha of WT KEDF (kinetic energy density functional).";
-        item.default_value = "";
+
         item.unit = "";
         item.set_availability("esolver_type==ofdft and of_kinetic in [wt, ext-wt]");
         read_sync_double(input.of_wt_alpha);
@@ -208,11 +179,14 @@ void ReadInput::item_ofdft()
     }
     {
         Input_Item item("of_wt_beta");
+        const double declared_default = 5. / 6.;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "parameter beta of WT KEDF";
         item.category = "OFDFT: orbital free density functional theory";
         item.type = "Real";
         item.description = "Parameter beta of WT KEDF (kinetic energy density functional).";
-        item.default_value = "";
+
         item.unit = "";
         item.set_availability("esolver_type==ofdft and of_kinetic in [wt, ext-wt]");
         read_sync_double(input.of_wt_beta);
@@ -220,11 +194,14 @@ void ReadInput::item_ofdft()
     }
     {
         Input_Item item("of_extwt_kappa");
+        const double declared_default = 1.0 / (2.0 * std::pow(4. / 3., 1. / 3.) - 1.0);
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "parameter kappa of EXT-WT KEDF";
         item.category = "OFDFT: orbital free density functional theory";
         item.type = "Real";
         item.description = "Parameter kappa for EXT-WT KEDF.";
-        item.default_value = "1.0 / (2.0 * std::pow(4./3., 1./3.) - 1.0)";
+
         item.unit = "";
         item.set_availability("esolver_type==ofdft and of_kinetic==ext-wt");
         read_sync_double(input.of_extwt_kappa);
@@ -232,12 +209,15 @@ void ReadInput::item_ofdft()
     }
     {
         Input_Item item("of_wt_rho0");
+        const double declared_default = 0.0;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.add_requirement("of_wt_rho0!=0", "of_hold_rho0==true");
         item.annotation = "the average density of system, used in WT KEDF, in Bohr^-3";
         item.category = "OFDFT: orbital free density functional theory";
         item.type = "Real";
         item.description = "The average density of system.";
-        item.default_value = "0.0";
+
         item.unit = "Bohr^-3";
         item.set_availability("esolver_type==ofdft and of_kinetic==wt");
         read_sync_double(input.of_wt_rho0);
@@ -245,6 +225,9 @@ void ReadInput::item_ofdft()
     }
     {
         Input_Item item("of_hold_rho0");
+        const bool declared_default = false;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "If set to 1, the rho0 will be fixed even if the "
                           "volume of system has changed, it will be "
                           "set to 1 automaticly if of_wt_rho0 is not zero";
@@ -253,7 +236,7 @@ void ReadInput::item_ofdft()
         item.description = R"(Whether to fix the average density rho0.
 * True: rho0 will be fixed even if the volume of system has changed, it will be set to True automatically if of_wt_rho0 is not zero.
 * False: rho0 will change if volume of system has changed.)";
-        item.default_value = "False";
+
         item.unit = "";
         item.set_availability("esolver_type==ofdft and of_kinetic==wt");
         read_sync_bool(input.of_hold_rho0);
@@ -261,11 +244,14 @@ void ReadInput::item_ofdft()
     }
     {
         Input_Item item("of_lkt_a");
+        const double declared_default = 1.3;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "parameter a of LKT KEDF";
         item.category = "OFDFT: orbital free density functional theory";
         item.type = "Real";
         item.description = "Parameter a of LKT KEDF (kinetic energy density functional).";
-        item.default_value = "1.3";
+
         item.unit = "";
         item.set_availability("esolver_type==ofdft and of_kinetic==lkt");
         read_sync_double(input.of_lkt_a);
@@ -273,11 +259,14 @@ void ReadInput::item_ofdft()
     }
     {
         Input_Item item("of_xwm_rho_ref");
+        const double declared_default = 0.0;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "The reference density of XWM KEDF";
         item.category = "OFDFT: orbital free density functional theory";
         item.type = "Real";
         item.description = "Reference charge density for XWM kinetic energy functional. If set to 0, the program will use average charge density.";
-        item.default_value = "0.0";
+
         item.unit = "";
         item.set_availability("esolver_type==ofdft and of_kinetic==xwm");
         read_sync_double(input.of_xwm_rho_ref);
@@ -285,11 +274,14 @@ void ReadInput::item_ofdft()
     }
     {
         Input_Item item("of_xwm_kappa");
+        const double declared_default = 0.0;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "The parameter kappa of XWM KEDF";
         item.category = "OFDFT: orbital free density functional theory";
         item.type = "Real";
         item.description = "Parameter for XWM kinetic energy functional. See PHYSICAL REVIEW B 100, 205132 (2019) for optimal values.";
-        item.default_value = "0.0";
+
         item.unit = "";
         item.set_availability("esolver_type==ofdft and of_kinetic==xwm");
         read_sync_double(input.of_xwm_kappa);
@@ -297,6 +289,9 @@ void ReadInput::item_ofdft()
     }
     {
         Input_Item item("of_read_kernel");
+        const bool declared_default = false;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "If set to 1, the kernel of WT KEDF will be filled "
                           "from file of_kernel_file, not from "
                           "formula. Only usable for WT KEDF";
@@ -305,7 +300,7 @@ void ReadInput::item_ofdft()
         item.description = R"(Whether to read in the kernel file.
 * True: The kernel of WT KEDF (kinetic energy density functional) will be filled from the file specified by of_kernel_file.
 * False: The kernel of WT KEDF (kinetic energy density functional) will be filled from formula.)";
-        item.default_value = "False";
+
         item.unit = "";
         item.set_availability("esolver_type==ofdft and of_kinetic==wt");
         read_sync_bool(input.of_read_kernel);
@@ -313,11 +308,14 @@ void ReadInput::item_ofdft()
     }
     {
         Input_Item item("of_kernel_file");
+        const std::string declared_default = "WTkernel.txt";
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "The name of WT kernel file.";
         item.category = "OFDFT: orbital free density functional theory";
         item.type = "String";
         item.description = "The name of WT kernel file.";
-        item.default_value = "WTkernel.txt";
+
         item.unit = "";
         item.set_availability("esolver_type==ofdft and of_kinetic==wt and of_read_kernel==true");
         read_sync_string(input.of_kernel_file);
@@ -325,6 +323,9 @@ void ReadInput::item_ofdft()
     }
     {
         Input_Item item("of_full_pw");
+        const bool declared_default = true;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.add_choice_requirement({"false"}, "of_full_pw_dim==0");
         item.annotation = "If set to 1, ecut will be ignored when collect "
                           "planewaves, so that all planewaves will be used";
@@ -333,7 +334,7 @@ void ReadInput::item_ofdft()
         item.description = R"(Whether to use full planewaves.
 * True: Ecut will be ignored while collecting planewaves, so that all planewaves will be used in FFT.
 * False: Only use the planewaves inside ecut, the same as KSDFT.)";
-        item.default_value = "True";
+
         item.unit = "";
         item.set_availability("esolver_type==ofdft");
         read_sync_bool(input.of_full_pw);
@@ -341,6 +342,9 @@ void ReadInput::item_ofdft()
     }
     {
         Input_Item item("of_full_pw_dim");
+        const int declared_default = 0;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "If of_full_pw = true, dimention of FFT is "
                           "testricted to be (0) either odd or even; (1) odd "
                           "only; (2) even only";
@@ -352,7 +356,7 @@ void ReadInput::item_ofdft()
 * 2: even only.
 
 Note: Even dimensions may cause slight errors in FFT. It should be ignorable in ofdft calculation, but it may make Cardinal B-spline interpolation unstable, so please set of_full_pw_dim = 1 if nbspline != -1.)";
-        item.default_value = "0";
+
         item.unit = "";
         item.set_availability("esolver_type==ofdft and of_full_pw==true");
         read_sync_int(input.of_full_pw_dim);
@@ -360,11 +364,14 @@ Note: Even dimensions may cause slight errors in FFT. It should be ignorable in 
     }
     {
         Input_Item item("of_ml_gene_data");
+        const bool declared_default = false;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "Generate training data or not";
         item.category = "ML-KEDF: machine learning based kinetic energy density functional for OFDFT";
         item.type = "Boolean";
         item.description = "Controls the generation of machine learning training data. When enabled, training data in .npy format will be saved in the directory OUT.${suffix}/.";
-        item.default_value = "False";
+
         item.unit = "";
         item.set_availability("esolver_type==ksdft and basis_type==pw");
         item.check_value = [](const Input_Item& item, const Parameter& para) {
@@ -381,13 +388,16 @@ Note: Even dimensions may cause slight errors in FFT. It should be ignorable in 
     }
     {
         Input_Item item("of_ml_device");
+        const std::string declared_default = "cpu";
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "Run NN on GPU or CPU";
         item.category = "ML-KEDF: machine learning based kinetic energy density functional for OFDFT";
         item.type = "String";
         item.description = R"(Run Neural Network on GPU or CPU.
 * cpu: CPU
 * gpu: GPU)";
-        item.default_value = "cpu";
+
         item.unit = "";
         item.set_availability("esolver_type==ofdft");
         read_sync_string(input.of_ml_device);
@@ -395,6 +405,19 @@ Note: Even dimensions may cause slight errors in FFT. It should be ignorable in 
     }
     {
         Input_Item item("of_ml_feg");
+        const int declared_default = 0;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
+        const int preset_0 = 3;
+        const InputValue preset_value_0(preset_0);
+        const DefaultExpression preset_expression_0 = DefaultExpression::value(preset_value_0);
+        item.defaults.add_formula_case("supplied(of_kinetic) and requested(of_kinetic) == 'mpn'", preset_expression_0);
+        item.defaults.set(DefaultStage::Numerical, default_value);
+        const int preset_2 = 3;
+        const InputValue preset_value_2(preset_2);
+        const DefaultExpression preset_expression_2 = DefaultExpression::value(preset_value_2);
+        item.defaults.add_formula_case("supplied(of_kinetic) and requested(of_kinetic) == 'cpn5'", preset_expression_2);
+        item.defaults.set(DefaultStage::Numerical, default_value);
         item.annotation = "The Free Electron Gas limit: 0: no, 3: yes";
         item.category = "ML-KEDF: machine learning based kinetic energy density functional for OFDFT";
         item.type = "Integer";
@@ -402,7 +425,7 @@ Note: Even dimensions may cause slight errors in FFT. It should be ignorable in 
 * 0: Do not incorporate the FEG limit.
 * 1: Incorporate the FEG limit by translation.
 * 3: Incorporate the FEG limit by nonlinear transformation using softplus function.)";
-        item.default_value = "0";
+
         item.unit = "";
         item.set_availability("esolver_type==ofdft");
         read_sync_int(input.of_ml_feg);
@@ -410,41 +433,49 @@ Note: Even dimensions may cause slight errors in FFT. It should be ignorable in 
     }
     {
         Input_Item item("of_ml_nkernel");
+        const int declared_default = 1;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
+        const int preset_0 = 1;
+        const InputValue preset_value_0(preset_0);
+        const DefaultExpression preset_expression_0 = DefaultExpression::value(preset_value_0);
+        item.defaults.add_formula_case("supplied(of_kinetic) and requested(of_kinetic) == 'mpn'", preset_expression_0);
+        item.defaults.set(DefaultStage::Numerical, default_value);
+        const int preset_2 = 5;
+        const InputValue preset_value_2(preset_2);
+        const DefaultExpression preset_expression_2 = DefaultExpression::value(preset_value_2);
+        item.defaults.add_formula_case("supplied(of_kinetic) and requested(of_kinetic) == 'cpn5'", preset_expression_2);
+        item.defaults.set(DefaultStage::Numerical, default_value);
         item.annotation = "Number of kernels";
         item.category = "ML-KEDF: machine learning based kinetic energy density functional for OFDFT";
         item.type = "Integer";
         item.description = "Number of kernel functions.";
-        item.default_value = "1";
+
         item.unit = "";
         item.set_availability("esolver_type==ofdft");
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            if (para.input.of_ml_nkernel > 0)
-            {
-                reset_vector(para.input.of_ml_gammanl, para.input.of_ml_nkernel, 0);
-                reset_vector(para.input.of_ml_pnl, para.input.of_ml_nkernel, 0);
-                reset_vector(para.input.of_ml_qnl, para.input.of_ml_nkernel, 0);
-                reset_vector(para.input.of_ml_xi, para.input.of_ml_nkernel, 0);
-                reset_vector(para.input.of_ml_tanhxi, para.input.of_ml_nkernel, 0);
-                reset_vector(para.input.of_ml_tanhxi_nl, para.input.of_ml_nkernel, 0);
-                reset_vector(para.input.of_ml_tanh_pnl, para.input.of_ml_nkernel, 0);
-                reset_vector(para.input.of_ml_tanh_qnl, para.input.of_ml_nkernel, 0);
-                reset_vector(para.input.of_ml_tanhp_nl, para.input.of_ml_nkernel, 0);
-                reset_vector(para.input.of_ml_tanhq_nl, para.input.of_ml_nkernel, 0);
-                reset_vector(para.input.of_ml_chi_xi, para.input.of_ml_nkernel, 1.0);
-                reset_vector(para.input.of_ml_chi_pnl, para.input.of_ml_nkernel, 1.0);
-                reset_vector(para.input.of_ml_chi_qnl, para.input.of_ml_nkernel, 1.0);
-                reset_vector(para.input.of_ml_kernel, para.input.of_ml_nkernel, 1);
-                reset_vector(para.input.of_ml_kernel_scaling, para.input.of_ml_nkernel, 1.0);
-                reset_vector(para.input.of_ml_yukawa_alpha, para.input.of_ml_nkernel, 1.0);
-                std::string none = "none";
-                reset_vector(para.input.of_ml_kernel_file, para.input.of_ml_nkernel, none);
-            }
-        };
+
         read_sync_int(input.of_ml_nkernel);
         this->add_item(item);
     }
     {
         Input_Item item("of_ml_kernel");
+        const std::vector<int> declared_default = {1};
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
+        const std::vector<int> preset_0 = {1};
+        const InputValue preset_value_0(preset_0);
+        const DefaultExpression preset_expression_0 = DefaultExpression::value(preset_value_0);
+        item.defaults.add_formula_case("supplied(of_kinetic) and requested(of_kinetic) == 'mpn'", preset_expression_0);
+        item.defaults.set(DefaultStage::Numerical, default_value);
+        const std::vector<int> preset_2 = {1, 1, 1, 1, 1};
+        const InputValue preset_value_2(preset_2);
+        const DefaultExpression preset_expression_2 = DefaultExpression::value(preset_value_2);
+        item.defaults.add_formula_case("supplied(of_kinetic) and requested(of_kinetic) == 'cpn5'", preset_expression_2);
+        item.defaults.set(DefaultStage::Numerical, default_value);
+        const DefaultExpression resolved_default = DefaultExpression::formula("repeat(1, of_ml_nkernel)");
+        item.defaults.set(DefaultStage::Numerical, resolved_default);
+        const DefaultExpression vector_length = DefaultExpression::formula("of_ml_nkernel");
+        item.defaults.shape(vector_length, false);
         item.annotation = "Type of kernel, 1 for wt, 2 for yukawa, and 3 for TKK";
         item.category = "ML-KEDF: machine learning based kinetic energy density functional for OFDFT";
         item.type = "Vector of Integer";
@@ -452,7 +483,7 @@ Note: Even dimensions may cause slight errors in FFT. It should be ignorable in 
 * 1: Wang-Teter kernel function.
 * 2: Modified Yukawa function, and alpha is specified by of_ml_yukawa_alpha.
 * 3: Truncated kinetic kernel (TKK), the file containing TKK is specified by of_ml_kernel_file.)";
-        item.default_value = "1";
+
         item.unit = "";
         item.set_availability("esolver_type==ofdft");
         item.read_value = [](const Input_Item& item, Parameter& para) {
@@ -463,11 +494,29 @@ Note: Even dimensions may cause slight errors in FFT. It should be ignorable in 
     }
     {
         Input_Item item("of_ml_kernel_scaling");
+        const std::vector<double> declared_default = {
+        1.0};
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
+        const std::vector<double> preset_0 = {1.0};
+        const InputValue preset_value_0(preset_0);
+        const DefaultExpression preset_expression_0 = DefaultExpression::value(preset_value_0);
+        item.defaults.add_formula_case("supplied(of_kinetic) and requested(of_kinetic) == 'mpn'", preset_expression_0);
+        item.defaults.set(DefaultStage::Numerical, default_value);
+        const std::vector<double> preset_2 = {2.0, 1.5, 1.0, 0.75, 0.5};
+        const InputValue preset_value_2(preset_2);
+        const DefaultExpression preset_expression_2 = DefaultExpression::value(preset_value_2);
+        item.defaults.add_formula_case("supplied(of_kinetic) and requested(of_kinetic) == 'cpn5'", preset_expression_2);
+        item.defaults.set(DefaultStage::Numerical, default_value);
+        const DefaultExpression resolved_default = DefaultExpression::formula("repeat(1.0, of_ml_nkernel)");
+        item.defaults.set(DefaultStage::Numerical, resolved_default);
+        const DefaultExpression vector_length = DefaultExpression::formula("of_ml_nkernel");
+        item.defaults.shape(vector_length, false);
         item.annotation = "Scaling parameter of kernel, w(r-r') = scaling^3 * w(scaling (r-r'))";
         item.category = "ML-KEDF: machine learning based kinetic energy density functional for OFDFT";
         item.type = "Vector of Real";
         item.description = "Containing nkernel (see of_ml_nkernel) elements. The i-th element specifies the RECIPROCAL of scaling parameter of the i-th kernel function.";
-        item.default_value = "1.0";
+
         item.unit = "";
         item.set_availability("esolver_type==ofdft");
         item.read_value = [](const Input_Item& item, Parameter& para) {
@@ -478,11 +527,28 @@ Note: Even dimensions may cause slight errors in FFT. It should be ignorable in 
     }
     {
         Input_Item item("of_ml_yukawa_alpha");
+        const std::vector<double> declared_default = {1.0};
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
+        const std::vector<double> preset_0 = {1.0};
+        const InputValue preset_value_0(preset_0);
+        const DefaultExpression preset_expression_0 = DefaultExpression::value(preset_value_0);
+        item.defaults.add_formula_case("supplied(of_kinetic) and requested(of_kinetic) == 'mpn'", preset_expression_0);
+        item.defaults.set(DefaultStage::Numerical, default_value);
+        const std::vector<double> preset_2 = {1.0, 1.0, 1.0, 1.0, 1.0};
+        const InputValue preset_value_2(preset_2);
+        const DefaultExpression preset_expression_2 = DefaultExpression::value(preset_value_2);
+        item.defaults.add_formula_case("supplied(of_kinetic) and requested(of_kinetic) == 'cpn5'", preset_expression_2);
+        item.defaults.set(DefaultStage::Numerical, default_value);
+        const DefaultExpression resolved_default = DefaultExpression::formula("repeat(1.0, of_ml_nkernel)");
+        item.defaults.set(DefaultStage::Numerical, resolved_default);
+        const DefaultExpression vector_length = DefaultExpression::formula("of_ml_nkernel");
+        item.defaults.shape(vector_length, false);
         item.annotation = "Parameter alpha of yukawa kernel";
         item.category = "ML-KEDF: machine learning based kinetic energy density functional for OFDFT";
         item.type = "Vector of Real";
         item.description = "Containing nkernel (see of_ml_nkernel) elements. The i-th element specifies the parameter alpha of i-th kernel function. ONLY used for Yukawa kernel function.";
-        item.default_value = "1.0";
+
         item.unit = "";
         item.set_availability("esolver_type==ofdft");
         item.read_value = [](const Input_Item& item, Parameter& para) {
@@ -493,17 +559,25 @@ Note: Even dimensions may cause slight errors in FFT. It should be ignorable in 
     }
     {
         Input_Item item("of_ml_kernel_file");
+        const std::vector<std::string> declared_default = {"none"};
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
+        const DefaultExpression resolved_default = DefaultExpression::formula("repeat('none', of_ml_nkernel)");
+        item.defaults.set(DefaultStage::Numerical, resolved_default);
+        const DefaultExpression vector_length = DefaultExpression::formula("of_ml_nkernel");
+        item.defaults.shape(vector_length, false);
         item.annotation = "The file of TKK";
         item.category = "ML-KEDF: machine learning based kinetic energy density functional for OFDFT";
         item.type = "Vector of String";
         item.description = "Containing nkernel (see of_ml_nkernel) elements. The i-th element specifies the file containing the i-th kernel function. ONLY used for TKK.";
-        item.default_value = "none";
+
         item.unit = "";
         item.set_availability("esolver_type==ofdft");
         item.read_value = [](const Input_Item& item, Parameter& para) {
+            para.input.of_ml_kernel_file.clear();
             size_t count = item.get_size();
             for (int i = 0; i < count; i++)
-            { 
+            {
                 para.input.of_ml_kernel_file.push_back(item.str_values[i]);
             }
         };
@@ -512,11 +586,24 @@ Note: Even dimensions may cause slight errors in FFT. It should be ignorable in 
     }
     {
         Input_Item item("of_ml_gamma");
+        const bool declared_default = false;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
+        const bool preset_0 = false;
+        const InputValue preset_value_0(preset_0);
+        const DefaultExpression preset_expression_0 = DefaultExpression::value(preset_value_0);
+        item.defaults.add_formula_case("supplied(of_kinetic) and requested(of_kinetic) == 'mpn'", preset_expression_0);
+        item.defaults.set(DefaultStage::Numerical, default_value);
+        const bool preset_2 = false;
+        const InputValue preset_value_2(preset_2);
+        const DefaultExpression preset_expression_2 = DefaultExpression::value(preset_value_2);
+        item.defaults.add_formula_case("supplied(of_kinetic) and requested(of_kinetic) == 'cpn5'", preset_expression_2);
+        item.defaults.set(DefaultStage::Numerical, default_value);
         item.annotation = "Descriptor: gamma = (rho / rho0)^(1/3)";
         item.category = "ML-KEDF: machine learning based kinetic energy density functional for OFDFT";
         item.type = "Boolean";
         item.description = "Local descriptor: gamma = (rho / rho0)^(1/3).";
-        item.default_value = "False";
+
         item.unit = "";
         item.set_availability("esolver_type==ofdft");
         read_sync_bool(input.of_ml_gamma);
@@ -524,11 +611,24 @@ Note: Even dimensions may cause slight errors in FFT. It should be ignorable in 
     }
     {
         Input_Item item("of_ml_p");
+        const bool declared_default = false;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
+        const bool preset_0 = false;
+        const InputValue preset_value_0(preset_0);
+        const DefaultExpression preset_expression_0 = DefaultExpression::value(preset_value_0);
+        item.defaults.add_formula_case("supplied(of_kinetic) and requested(of_kinetic) == 'mpn'", preset_expression_0);
+        item.defaults.set(DefaultStage::Numerical, default_value);
+        const bool preset_2 = false;
+        const InputValue preset_value_2(preset_2);
+        const DefaultExpression preset_expression_2 = DefaultExpression::value(preset_value_2);
+        item.defaults.add_formula_case("supplied(of_kinetic) and requested(of_kinetic) == 'cpn5'", preset_expression_2);
+        item.defaults.set(DefaultStage::Numerical, default_value);
         item.annotation = "Descriptor: p = |nabla rho|^2 / [2 (3 pi^2)^(1/3) rho^(4/3)]^2";
         item.category = "ML-KEDF: machine learning based kinetic energy density functional for OFDFT";
         item.type = "Boolean";
         item.description = "Semi-local descriptor: p = |nabla rho|^2 / [2 (3 pi^2)^(1/3) rho^(4/3)]^2.";
-        item.default_value = "False";
+
         item.unit = "";
         item.set_availability("esolver_type==ofdft");
         read_sync_bool(input.of_ml_p);
@@ -536,11 +636,24 @@ Note: Even dimensions may cause slight errors in FFT. It should be ignorable in 
     }
     {
         Input_Item item("of_ml_q");
+        const bool declared_default = false;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
+        const bool preset_0 = false;
+        const InputValue preset_value_0(preset_0);
+        const DefaultExpression preset_expression_0 = DefaultExpression::value(preset_value_0);
+        item.defaults.add_formula_case("supplied(of_kinetic) and requested(of_kinetic) == 'mpn'", preset_expression_0);
+        item.defaults.set(DefaultStage::Numerical, default_value);
+        const bool preset_2 = false;
+        const InputValue preset_value_2(preset_2);
+        const DefaultExpression preset_expression_2 = DefaultExpression::value(preset_value_2);
+        item.defaults.add_formula_case("supplied(of_kinetic) and requested(of_kinetic) == 'cpn5'", preset_expression_2);
+        item.defaults.set(DefaultStage::Numerical, default_value);
         item.annotation = "Descriptor: q = nabla^2 rho / [4 (3 pi^2)^(2/3) rho^(5/3)]";
         item.category = "ML-KEDF: machine learning based kinetic energy density functional for OFDFT";
         item.type = "Boolean";
         item.description = "Semi-local descriptor: q = nabla^2 rho / [4 (3 pi^2)^(2/3) rho^(5/3)].";
-        item.default_value = "False";
+
         item.unit = "";
         item.set_availability("esolver_type==ofdft");
         read_sync_bool(input.of_ml_q);
@@ -548,11 +661,24 @@ Note: Even dimensions may cause slight errors in FFT. It should be ignorable in 
     }
     {
         Input_Item item("of_ml_tanhp");
+        const bool declared_default = false;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
+        const bool preset_0 = true;
+        const InputValue preset_value_0(preset_0);
+        const DefaultExpression preset_expression_0 = DefaultExpression::value(preset_value_0);
+        item.defaults.add_formula_case("supplied(of_kinetic) and requested(of_kinetic) == 'mpn'", preset_expression_0);
+        item.defaults.set(DefaultStage::Numerical, default_value);
+        const bool preset_2 = true;
+        const InputValue preset_value_2(preset_2);
+        const DefaultExpression preset_expression_2 = DefaultExpression::value(preset_value_2);
+        item.defaults.add_formula_case("supplied(of_kinetic) and requested(of_kinetic) == 'cpn5'", preset_expression_2);
+        item.defaults.set(DefaultStage::Numerical, default_value);
         item.annotation = "Descriptor: tanhp = tanh(chi_p * p)";
         item.category = "ML-KEDF: machine learning based kinetic energy density functional for OFDFT";
         item.type = "Boolean";
         item.description = "Semi-local descriptor: tanhp = tanh(chi_p * p).";
-        item.default_value = "False";
+
         item.unit = "";
         item.set_availability("esolver_type==ofdft");
         read_sync_bool(input.of_ml_tanhp);
@@ -560,11 +686,24 @@ Note: Even dimensions may cause slight errors in FFT. It should be ignorable in 
     }
     {
         Input_Item item("of_ml_tanhq");
+        const bool declared_default = false;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
+        const bool preset_0 = false;
+        const InputValue preset_value_0(preset_0);
+        const DefaultExpression preset_expression_0 = DefaultExpression::value(preset_value_0);
+        item.defaults.add_formula_case("supplied(of_kinetic) and requested(of_kinetic) == 'mpn'", preset_expression_0);
+        item.defaults.set(DefaultStage::Numerical, default_value);
+        const bool preset_2 = false;
+        const InputValue preset_value_2(preset_2);
+        const DefaultExpression preset_expression_2 = DefaultExpression::value(preset_value_2);
+        item.defaults.add_formula_case("supplied(of_kinetic) and requested(of_kinetic) == 'cpn5'", preset_expression_2);
+        item.defaults.set(DefaultStage::Numerical, default_value);
         item.annotation = "Descriptor: tanhq = tanh(chi_q * q)";
         item.category = "ML-KEDF: machine learning based kinetic energy density functional for OFDFT";
         item.type = "Boolean";
         item.description = "Semi-local descriptor: tanhq = tanh(chi_q * q).";
-        item.default_value = "False";
+
         item.unit = "";
         item.set_availability("esolver_type==ofdft");
         read_sync_bool(input.of_ml_tanhq);
@@ -572,11 +711,24 @@ Note: Even dimensions may cause slight errors in FFT. It should be ignorable in 
     }
     {
         Input_Item item("of_ml_chi_p");
+        const double declared_default = 1.0;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
+        const double preset_0 = 0.2;
+        const InputValue preset_value_0(preset_0);
+        const DefaultExpression preset_expression_0 = DefaultExpression::value(preset_value_0);
+        item.defaults.add_formula_case("supplied(of_kinetic) and requested(of_kinetic) == 'mpn'", preset_expression_0);
+        item.defaults.set(DefaultStage::Numerical, default_value);
+        const double preset_2 = 0.2;
+        const InputValue preset_value_2(preset_2);
+        const DefaultExpression preset_expression_2 = DefaultExpression::value(preset_value_2);
+        item.defaults.add_formula_case("supplied(of_kinetic) and requested(of_kinetic) == 'cpn5'", preset_expression_2);
+        item.defaults.set(DefaultStage::Numerical, default_value);
         item.annotation = "Hyperparameter: tanhp = tanh(chi_p * p)";
         item.category = "ML-KEDF: machine learning based kinetic energy density functional for OFDFT";
         item.type = "Real";
         item.description = "Hyperparameter chi_p: tanhp = tanh(chi_p * p).";
-        item.default_value = "1.0";
+
         item.unit = "";
         item.set_availability("esolver_type==ofdft");
         read_sync_double(input.of_ml_chi_p);
@@ -584,11 +736,24 @@ Note: Even dimensions may cause slight errors in FFT. It should be ignorable in 
     }
     {
         Input_Item item("of_ml_chi_q");
+        const double declared_default = 1.0;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
+        const double preset_0 = 0.1;
+        const InputValue preset_value_0(preset_0);
+        const DefaultExpression preset_expression_0 = DefaultExpression::value(preset_value_0);
+        item.defaults.add_formula_case("supplied(of_kinetic) and requested(of_kinetic) == 'mpn'", preset_expression_0);
+        item.defaults.set(DefaultStage::Numerical, default_value);
+        const double preset_2 = 0.1;
+        const InputValue preset_value_2(preset_2);
+        const DefaultExpression preset_expression_2 = DefaultExpression::value(preset_value_2);
+        item.defaults.add_formula_case("supplied(of_kinetic) and requested(of_kinetic) == 'cpn5'", preset_expression_2);
+        item.defaults.set(DefaultStage::Numerical, default_value);
         item.annotation = "Hyperparameter: tanhq = tanh(chi_q * q)";
         item.category = "ML-KEDF: machine learning based kinetic energy density functional for OFDFT";
         item.type = "Real";
         item.description = "Hyperparameter chi_q: tanhq = tanh(chi_q * q).";
-        item.default_value = "1.0";
+
         item.unit = "";
         item.set_availability("esolver_type==ofdft");
         read_sync_double(input.of_ml_chi_q);
@@ -596,11 +761,28 @@ Note: Even dimensions may cause slight errors in FFT. It should be ignorable in 
     }
     {
         Input_Item item("of_ml_gammanl");
+        const std::vector<int> declared_default = {0};
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
+        const std::vector<int> preset_0 = {0};
+        const InputValue preset_value_0(preset_0);
+        const DefaultExpression preset_expression_0 = DefaultExpression::value(preset_value_0);
+        item.defaults.add_formula_case("supplied(of_kinetic) and requested(of_kinetic) == 'mpn'", preset_expression_0);
+        item.defaults.set(DefaultStage::Numerical, default_value);
+        const std::vector<int> preset_2 = {0, 0, 0, 0, 0};
+        const InputValue preset_value_2(preset_2);
+        const DefaultExpression preset_expression_2 = DefaultExpression::value(preset_value_2);
+        item.defaults.add_formula_case("supplied(of_kinetic) and requested(of_kinetic) == 'cpn5'", preset_expression_2);
+        item.defaults.set(DefaultStage::Numerical, default_value);
+        const DefaultExpression resolved_default = DefaultExpression::formula("repeat(0, of_ml_nkernel)");
+        item.defaults.set(DefaultStage::Numerical, resolved_default);
+        const DefaultExpression vector_length = DefaultExpression::formula("of_ml_nkernel");
+        item.defaults.shape(vector_length, false);
         item.annotation = "Descriptor: gammanl = int{gamma(r') * w(r-r') dr'}";
         item.category = "ML-KEDF: machine learning based kinetic energy density functional for OFDFT";
         item.type = "Vector of Integer";
         item.description = "Containing nkernel (see of_ml_nkernel) elements. The i-th element controls the non-local descriptor gammanl defined by the i-th kernel function.";
-        item.default_value = "0";
+
         item.unit = "";
         item.set_availability("esolver_type==ofdft");
         item.read_value = [](const Input_Item& item, Parameter& para) {
@@ -611,11 +793,28 @@ Note: Even dimensions may cause slight errors in FFT. It should be ignorable in 
     }
     {
         Input_Item item("of_ml_pnl");
+        const std::vector<int> declared_default = {0};
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
+        const std::vector<int> preset_0 = {0};
+        const InputValue preset_value_0(preset_0);
+        const DefaultExpression preset_expression_0 = DefaultExpression::value(preset_value_0);
+        item.defaults.add_formula_case("supplied(of_kinetic) and requested(of_kinetic) == 'mpn'", preset_expression_0);
+        item.defaults.set(DefaultStage::Numerical, default_value);
+        const std::vector<int> preset_2 = {0, 0, 0, 0, 0};
+        const InputValue preset_value_2(preset_2);
+        const DefaultExpression preset_expression_2 = DefaultExpression::value(preset_value_2);
+        item.defaults.add_formula_case("supplied(of_kinetic) and requested(of_kinetic) == 'cpn5'", preset_expression_2);
+        item.defaults.set(DefaultStage::Numerical, default_value);
+        const DefaultExpression resolved_default = DefaultExpression::formula("repeat(0, of_ml_nkernel)");
+        item.defaults.set(DefaultStage::Numerical, resolved_default);
+        const DefaultExpression vector_length = DefaultExpression::formula("of_ml_nkernel");
+        item.defaults.shape(vector_length, false);
         item.annotation = "Descriptor: pnl = int{p(r') * w(r-r') dr'}";
         item.category = "ML-KEDF: machine learning based kinetic energy density functional for OFDFT";
         item.type = "Vector of Integer";
         item.description = "Containing nkernel (see of_ml_nkernel) elements. The i-th element controls the non-local descriptor pnl defined by the i-th kernel function.";
-        item.default_value = "0";
+
         item.unit = "";
         item.set_availability("esolver_type==ofdft");
         item.read_value = [](const Input_Item& item, Parameter& para) {
@@ -626,11 +825,28 @@ Note: Even dimensions may cause slight errors in FFT. It should be ignorable in 
     }
     {
         Input_Item item("of_ml_qnl");
+        const std::vector<int> declared_default = {0};
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
+        const std::vector<int> preset_0 = {0};
+        const InputValue preset_value_0(preset_0);
+        const DefaultExpression preset_expression_0 = DefaultExpression::value(preset_value_0);
+        item.defaults.add_formula_case("supplied(of_kinetic) and requested(of_kinetic) == 'mpn'", preset_expression_0);
+        item.defaults.set(DefaultStage::Numerical, default_value);
+        const std::vector<int> preset_2 = {0, 0, 0, 0, 0};
+        const InputValue preset_value_2(preset_2);
+        const DefaultExpression preset_expression_2 = DefaultExpression::value(preset_value_2);
+        item.defaults.add_formula_case("supplied(of_kinetic) and requested(of_kinetic) == 'cpn5'", preset_expression_2);
+        item.defaults.set(DefaultStage::Numerical, default_value);
+        const DefaultExpression resolved_default = DefaultExpression::formula("repeat(0, of_ml_nkernel)");
+        item.defaults.set(DefaultStage::Numerical, resolved_default);
+        const DefaultExpression vector_length = DefaultExpression::formula("of_ml_nkernel");
+        item.defaults.shape(vector_length, false);
         item.annotation = "Descriptor: qnl = int{q(r') * w(r-r') dr'}";
         item.category = "ML-KEDF: machine learning based kinetic energy density functional for OFDFT";
         item.type = "Vector of Integer";
         item.description = "Containing nkernel (see of_ml_nkernel) elements. The i-th element controls the non-local descriptor qnl defined by the i-th kernel function.";
-        item.default_value = "0";
+
         item.unit = "";
         item.set_availability("esolver_type==ofdft");
         item.read_value = [](const Input_Item& item, Parameter& para) {
@@ -641,11 +857,28 @@ Note: Even dimensions may cause slight errors in FFT. It should be ignorable in 
     }
     {
         Input_Item item("of_ml_xi");
+        const std::vector<int> declared_default = {0};
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
+        const std::vector<int> preset_0 = {0};
+        const InputValue preset_value_0(preset_0);
+        const DefaultExpression preset_expression_0 = DefaultExpression::value(preset_value_0);
+        item.defaults.add_formula_case("supplied(of_kinetic) and requested(of_kinetic) == 'mpn'", preset_expression_0);
+        item.defaults.set(DefaultStage::Numerical, default_value);
+        const std::vector<int> preset_2 = {0, 0, 0, 0, 0};
+        const InputValue preset_value_2(preset_2);
+        const DefaultExpression preset_expression_2 = DefaultExpression::value(preset_value_2);
+        item.defaults.add_formula_case("supplied(of_kinetic) and requested(of_kinetic) == 'cpn5'", preset_expression_2);
+        item.defaults.set(DefaultStage::Numerical, default_value);
+        const DefaultExpression resolved_default = DefaultExpression::formula("repeat(0, of_ml_nkernel)");
+        item.defaults.set(DefaultStage::Numerical, resolved_default);
+        const DefaultExpression vector_length = DefaultExpression::formula("of_ml_nkernel");
+        item.defaults.shape(vector_length, false);
         item.annotation = "Descriptor: xi = int{rho(r')^(1/3) * w(r-r') dr'} / rho^(1/3)";
         item.category = "ML-KEDF: machine learning based kinetic energy density functional for OFDFT";
         item.type = "Vector of Integer";
         item.description = "Containing nkernel (see of_ml_nkernel) elements. The i-th element controls the non-local descriptor xi defined by the i-th kernel function.";
-        item.default_value = "0";
+
         item.unit = "";
         item.set_availability("esolver_type==ofdft");
         item.read_value = [](const Input_Item& item, Parameter& para) {
@@ -656,11 +889,28 @@ Note: Even dimensions may cause slight errors in FFT. It should be ignorable in 
     }
     {
         Input_Item item("of_ml_tanhxi");
+        const std::vector<int> declared_default = {0};
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
+        const std::vector<int> preset_0 = {1};
+        const InputValue preset_value_0(preset_0);
+        const DefaultExpression preset_expression_0 = DefaultExpression::value(preset_value_0);
+        item.defaults.add_formula_case("supplied(of_kinetic) and requested(of_kinetic) == 'mpn'", preset_expression_0);
+        item.defaults.set(DefaultStage::Numerical, default_value);
+        const std::vector<int> preset_2 = {1, 1, 1, 1, 1};
+        const InputValue preset_value_2(preset_2);
+        const DefaultExpression preset_expression_2 = DefaultExpression::value(preset_value_2);
+        item.defaults.add_formula_case("supplied(of_kinetic) and requested(of_kinetic) == 'cpn5'", preset_expression_2);
+        item.defaults.set(DefaultStage::Numerical, default_value);
+        const DefaultExpression resolved_default = DefaultExpression::formula("repeat(0, of_ml_nkernel)");
+        item.defaults.set(DefaultStage::Numerical, resolved_default);
+        const DefaultExpression vector_length = DefaultExpression::formula("of_ml_nkernel");
+        item.defaults.shape(vector_length, false);
         item.annotation = "Descriptor: tanhxi = tanh(chi_xi * xi)";
         item.category = "ML-KEDF: machine learning based kinetic energy density functional for OFDFT";
         item.type = "Vector of Integer";
         item.description = "Containing nkernel (see of_ml_nkernel) elements. The i-th element controls the non-local descriptor tanhxi defined by the i-th kernel function.";
-        item.default_value = "0";
+
         item.unit = "";
         item.set_availability("esolver_type==ofdft");
         item.read_value = [](const Input_Item& item, Parameter& para) {
@@ -671,11 +921,28 @@ Note: Even dimensions may cause slight errors in FFT. It should be ignorable in 
     }
     {
         Input_Item item("of_ml_tanhxi_nl");
+        const std::vector<int> declared_default = {0};
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
+        const std::vector<int> preset_0 = {1};
+        const InputValue preset_value_0(preset_0);
+        const DefaultExpression preset_expression_0 = DefaultExpression::value(preset_value_0);
+        item.defaults.add_formula_case("supplied(of_kinetic) and requested(of_kinetic) == 'mpn'", preset_expression_0);
+        item.defaults.set(DefaultStage::Numerical, default_value);
+        const std::vector<int> preset_2 = {1, 1, 1, 1, 1};
+        const InputValue preset_value_2(preset_2);
+        const DefaultExpression preset_expression_2 = DefaultExpression::value(preset_value_2);
+        item.defaults.add_formula_case("supplied(of_kinetic) and requested(of_kinetic) == 'cpn5'", preset_expression_2);
+        item.defaults.set(DefaultStage::Numerical, default_value);
+        const DefaultExpression resolved_default = DefaultExpression::formula("repeat(0, of_ml_nkernel)");
+        item.defaults.set(DefaultStage::Numerical, resolved_default);
+        const DefaultExpression vector_length = DefaultExpression::formula("of_ml_nkernel");
+        item.defaults.shape(vector_length, false);
         item.annotation = "Descriptor: tanhxi_nl = int{tanhxi(r') * w(r-r') dr'}";
         item.category = "ML-KEDF: machine learning based kinetic energy density functional for OFDFT";
         item.type = "Vector of Integer";
         item.description = "Containing nkernel (see of_ml_nkernel) elements. The i-th element controls the non-local descriptor tanhxi_nl defined by the i-th kernel function.";
-        item.default_value = "0";
+
         item.unit = "";
         item.set_availability("esolver_type==ofdft");
         item.read_value = [](const Input_Item& item, Parameter& para) {
@@ -686,11 +953,28 @@ Note: Even dimensions may cause slight errors in FFT. It should be ignorable in 
     }
     {
         Input_Item item("of_ml_tanh_pnl");
+        const std::vector<int> declared_default = {0};
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
+        const std::vector<int> preset_0 = {0};
+        const InputValue preset_value_0(preset_0);
+        const DefaultExpression preset_expression_0 = DefaultExpression::value(preset_value_0);
+        item.defaults.add_formula_case("supplied(of_kinetic) and requested(of_kinetic) == 'mpn'", preset_expression_0);
+        item.defaults.set(DefaultStage::Numerical, default_value);
+        const std::vector<int> preset_2 = {0, 0, 0, 0, 0};
+        const InputValue preset_value_2(preset_2);
+        const DefaultExpression preset_expression_2 = DefaultExpression::value(preset_value_2);
+        item.defaults.add_formula_case("supplied(of_kinetic) and requested(of_kinetic) == 'cpn5'", preset_expression_2);
+        item.defaults.set(DefaultStage::Numerical, default_value);
+        const DefaultExpression resolved_default = DefaultExpression::formula("repeat(0, of_ml_nkernel)");
+        item.defaults.set(DefaultStage::Numerical, resolved_default);
+        const DefaultExpression vector_length = DefaultExpression::formula("of_ml_nkernel");
+        item.defaults.shape(vector_length, false);
         item.annotation = "Descriptor: tanh_pnl = tanh(chi_pnl * pnl)";
         item.category = "ML-KEDF: machine learning based kinetic energy density functional for OFDFT";
         item.type = "Vector of Integer";
         item.description = "Containing nkernel (see of_ml_nkernel) elements. The i-th element controls the non-local descriptor tanh_pnl defined by the i-th kernel function.";
-        item.default_value = "0";
+
         item.unit = "";
         item.set_availability("esolver_type==ofdft");
         item.read_value = [](const Input_Item& item, Parameter& para) {
@@ -701,11 +985,28 @@ Note: Even dimensions may cause slight errors in FFT. It should be ignorable in 
     }
     {
         Input_Item item("of_ml_tanh_qnl");
+        const std::vector<int> declared_default = {0};
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
+        const std::vector<int> preset_0 = {0};
+        const InputValue preset_value_0(preset_0);
+        const DefaultExpression preset_expression_0 = DefaultExpression::value(preset_value_0);
+        item.defaults.add_formula_case("supplied(of_kinetic) and requested(of_kinetic) == 'mpn'", preset_expression_0);
+        item.defaults.set(DefaultStage::Numerical, default_value);
+        const std::vector<int> preset_2 = {0, 0, 0, 0, 0};
+        const InputValue preset_value_2(preset_2);
+        const DefaultExpression preset_expression_2 = DefaultExpression::value(preset_value_2);
+        item.defaults.add_formula_case("supplied(of_kinetic) and requested(of_kinetic) == 'cpn5'", preset_expression_2);
+        item.defaults.set(DefaultStage::Numerical, default_value);
+        const DefaultExpression resolved_default = DefaultExpression::formula("repeat(0, of_ml_nkernel)");
+        item.defaults.set(DefaultStage::Numerical, resolved_default);
+        const DefaultExpression vector_length = DefaultExpression::formula("of_ml_nkernel");
+        item.defaults.shape(vector_length, false);
         item.annotation = "Descriptor: tanh_qnl = tanh(chi_qnl * qnl)";
         item.category = "ML-KEDF: machine learning based kinetic energy density functional for OFDFT";
         item.type = "Vector of Integer";
         item.description = "Containing nkernel (see of_ml_nkernel) elements. The i-th element controls the non-local descriptor tanh_qnl defined by the i-th kernel function.";
-        item.default_value = "0";
+
         item.unit = "";
         item.set_availability("esolver_type==ofdft");
         item.read_value = [](const Input_Item& item, Parameter& para) {
@@ -716,11 +1017,28 @@ Note: Even dimensions may cause slight errors in FFT. It should be ignorable in 
     }
     {
         Input_Item item("of_ml_tanhp_nl");
+        const std::vector<int> declared_default = {0};
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
+        const std::vector<int> preset_0 = {1};
+        const InputValue preset_value_0(preset_0);
+        const DefaultExpression preset_expression_0 = DefaultExpression::value(preset_value_0);
+        item.defaults.add_formula_case("supplied(of_kinetic) and requested(of_kinetic) == 'mpn'", preset_expression_0);
+        item.defaults.set(DefaultStage::Numerical, default_value);
+        const std::vector<int> preset_2 = {1, 1, 1, 1, 1};
+        const InputValue preset_value_2(preset_2);
+        const DefaultExpression preset_expression_2 = DefaultExpression::value(preset_value_2);
+        item.defaults.add_formula_case("supplied(of_kinetic) and requested(of_kinetic) == 'cpn5'", preset_expression_2);
+        item.defaults.set(DefaultStage::Numerical, default_value);
+        const DefaultExpression resolved_default = DefaultExpression::formula("repeat(0, of_ml_nkernel)");
+        item.defaults.set(DefaultStage::Numerical, resolved_default);
+        const DefaultExpression vector_length = DefaultExpression::formula("of_ml_nkernel");
+        item.defaults.shape(vector_length, false);
         item.annotation = "Descriptor: tanhp_nl = int{tanhp(r') * w(r-r') dr'}";
         item.category = "ML-KEDF: machine learning based kinetic energy density functional for OFDFT";
         item.type = "Vector of Integer";
         item.description = "Containing nkernel (see of_ml_nkernel) elements. The i-th element controls the non-local descriptor tanhp_nl defined by the i-th kernel function.";
-        item.default_value = "0";
+
         item.unit = "";
         item.set_availability("esolver_type==ofdft");
         item.read_value = [](const Input_Item& item, Parameter& para) {
@@ -731,11 +1049,28 @@ Note: Even dimensions may cause slight errors in FFT. It should be ignorable in 
     }
     {
         Input_Item item("of_ml_tanhq_nl");
+        const std::vector<int> declared_default = {0};
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
+        const std::vector<int> preset_0 = {0};
+        const InputValue preset_value_0(preset_0);
+        const DefaultExpression preset_expression_0 = DefaultExpression::value(preset_value_0);
+        item.defaults.add_formula_case("supplied(of_kinetic) and requested(of_kinetic) == 'mpn'", preset_expression_0);
+        item.defaults.set(DefaultStage::Numerical, default_value);
+        const std::vector<int> preset_2 = {0, 0, 0, 0, 0};
+        const InputValue preset_value_2(preset_2);
+        const DefaultExpression preset_expression_2 = DefaultExpression::value(preset_value_2);
+        item.defaults.add_formula_case("supplied(of_kinetic) and requested(of_kinetic) == 'cpn5'", preset_expression_2);
+        item.defaults.set(DefaultStage::Numerical, default_value);
+        const DefaultExpression resolved_default = DefaultExpression::formula("repeat(0, of_ml_nkernel)");
+        item.defaults.set(DefaultStage::Numerical, resolved_default);
+        const DefaultExpression vector_length = DefaultExpression::formula("of_ml_nkernel");
+        item.defaults.shape(vector_length, false);
         item.annotation = "Descriptor: tanhq_nl = int{tanhq(r') * w(r-r') dr'}";
         item.category = "ML-KEDF: machine learning based kinetic energy density functional for OFDFT";
         item.type = "Vector of Integer";
         item.description = "Containing nkernel (see of_ml_nkernel) elements. The i-th element controls the non-local descriptor tanhq_nl defined by the i-th kernel function.";
-        item.default_value = "0";
+
         item.unit = "";
         item.set_availability("esolver_type==ofdft");
         item.read_value = [](const Input_Item& item, Parameter& para) {
@@ -746,11 +1081,28 @@ Note: Even dimensions may cause slight errors in FFT. It should be ignorable in 
     }
     {
         Input_Item item("of_ml_chi_xi");
+        const std::vector<double> declared_default = {1.0};
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
+        const std::vector<double> preset_0 = {1.0};
+        const InputValue preset_value_0(preset_0);
+        const DefaultExpression preset_expression_0 = DefaultExpression::value(preset_value_0);
+        item.defaults.add_formula_case("supplied(of_kinetic) and requested(of_kinetic) == 'mpn'", preset_expression_0);
+        item.defaults.set(DefaultStage::Numerical, default_value);
+        const std::vector<double> preset_2 = {0.6, 0.8, 1.0, 1.5, 3.0};
+        const InputValue preset_value_2(preset_2);
+        const DefaultExpression preset_expression_2 = DefaultExpression::value(preset_value_2);
+        item.defaults.add_formula_case("supplied(of_kinetic) and requested(of_kinetic) == 'cpn5'", preset_expression_2);
+        item.defaults.set(DefaultStage::Numerical, default_value);
+        const DefaultExpression resolved_default = DefaultExpression::formula("repeat(1.0, of_ml_nkernel)");
+        item.defaults.set(DefaultStage::Numerical, resolved_default);
+        const DefaultExpression vector_length = DefaultExpression::formula("of_ml_nkernel");
+        item.defaults.shape(vector_length, false);
         item.annotation = "Hyperparameter: tanhpxi = tanh(chi_xi * xi)";
         item.category = "ML-KEDF: machine learning based kinetic energy density functional for OFDFT";
         item.type = "Vector of Real";
         item.description = "Containing nkernel (see of_ml_nkernel) elements. The i-th element specifies the hyperparameter chi_xi of non-local descriptor tanhxi defined by the i-th kernel function.";
-        item.default_value = "1.0";
+
         item.unit = "";
         item.set_availability("esolver_type==ofdft");
         item.read_value = [](const Input_Item& item, Parameter& para) {
@@ -761,11 +1113,28 @@ Note: Even dimensions may cause slight errors in FFT. It should be ignorable in 
     }
     {
         Input_Item item("of_ml_chi_pnl");
+        const std::vector<double> declared_default = {1.0};
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
+        const std::vector<double> preset_0 = {0.2};
+        const InputValue preset_value_0(preset_0);
+        const DefaultExpression preset_expression_0 = DefaultExpression::value(preset_value_0);
+        item.defaults.add_formula_case("supplied(of_kinetic) and requested(of_kinetic) == 'mpn'", preset_expression_0);
+        item.defaults.set(DefaultStage::Numerical, default_value);
+        const std::vector<double> preset_2 = {0.2, 0.2, 0.2, 0.2, 0.2};
+        const InputValue preset_value_2(preset_2);
+        const DefaultExpression preset_expression_2 = DefaultExpression::value(preset_value_2);
+        item.defaults.add_formula_case("supplied(of_kinetic) and requested(of_kinetic) == 'cpn5'", preset_expression_2);
+        item.defaults.set(DefaultStage::Numerical, default_value);
+        const DefaultExpression resolved_default = DefaultExpression::formula("repeat(1.0, of_ml_nkernel)");
+        item.defaults.set(DefaultStage::Numerical, resolved_default);
+        const DefaultExpression vector_length = DefaultExpression::formula("of_ml_nkernel");
+        item.defaults.shape(vector_length, false);
         item.annotation = "Hyperparameter: tanh_pnl = tanh(chi_pnl * pnl)";
         item.category = "ML-KEDF: machine learning based kinetic energy density functional for OFDFT";
         item.type = "Vector of Real";
         item.description = "Containing nkernel (see of_ml_nkernel) elements. The i-th element specifies the hyperparameter chi_pnl of non-local descriptor tanh_pnl defined by the i-th kernel function.";
-        item.default_value = "1.0";
+
         item.unit = "";
         item.set_availability("esolver_type==ofdft");
         item.read_value = [](const Input_Item& item, Parameter& para) {
@@ -776,11 +1145,28 @@ Note: Even dimensions may cause slight errors in FFT. It should be ignorable in 
     }
     {
         Input_Item item("of_ml_chi_qnl");
+        const std::vector<double> declared_default = {1.0};
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
+        const std::vector<double> preset_0 = {0.1};
+        const InputValue preset_value_0(preset_0);
+        const DefaultExpression preset_expression_0 = DefaultExpression::value(preset_value_0);
+        item.defaults.add_formula_case("supplied(of_kinetic) and requested(of_kinetic) == 'mpn'", preset_expression_0);
+        item.defaults.set(DefaultStage::Numerical, default_value);
+        const std::vector<double> preset_2 = {0.1, 0.1, 0.1, 0.1, 0.1};
+        const InputValue preset_value_2(preset_2);
+        const DefaultExpression preset_expression_2 = DefaultExpression::value(preset_value_2);
+        item.defaults.add_formula_case("supplied(of_kinetic) and requested(of_kinetic) == 'cpn5'", preset_expression_2);
+        item.defaults.set(DefaultStage::Numerical, default_value);
+        const DefaultExpression resolved_default = DefaultExpression::formula("repeat(1.0, of_ml_nkernel)");
+        item.defaults.set(DefaultStage::Numerical, resolved_default);
+        const DefaultExpression vector_length = DefaultExpression::formula("of_ml_nkernel");
+        item.defaults.shape(vector_length, false);
         item.annotation = "Hyperparameter: tanh_qnl = tanh(chi_qnl * qnl)";
         item.category = "ML-KEDF: machine learning based kinetic energy density functional for OFDFT";
         item.type = "Vector of Real";
         item.description = "Containing nkernel (see of_ml_nkernel) elements. The i-th element specifies the hyperparameter chi_qnl of non-local descriptor tanh_qnl defined by the i-th kernel function.";
-        item.default_value = "1.0";
+
         item.unit = "";
         item.set_availability("esolver_type==ofdft");
         item.read_value = [](const Input_Item& item, Parameter& para) {
@@ -791,11 +1177,14 @@ Note: Even dimensions may cause slight errors in FFT. It should be ignorable in 
     }
     {
         Input_Item item("of_ml_local_test");
+        const bool declared_default = false;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "Test: read in the density, and output the F and Pauli potential";
         item.category = "ML-KEDF: machine learning based kinetic energy density functional for OFDFT";
         item.type = "Boolean";
         item.description = "FOR TEST. Read in the density, and output the F and Pauli potential.";
-        item.default_value = "False";
+
         item.unit = "";
         item.set_availability("esolver_type==ofdft");
         read_sync_bool(input.of_ml_local_test);
@@ -803,11 +1192,14 @@ Note: Even dimensions may cause slight errors in FFT. It should be ignorable in 
     }
     {
         Input_Item item("ml_exx");
+        const bool declared_default = false;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "Use ML EXX or not";
         item.category = "ML-KEDF: machine learning based kinetic energy density functional for OFDFT";
         item.type = "Boolean";
         item.description = "Whether to use machine learning based exact exchange (ML-EXX).";
-        item.default_value = "False";
+
         item.unit = "";
         read_sync_bool(input.ml_exx);
         this->add_item(item);

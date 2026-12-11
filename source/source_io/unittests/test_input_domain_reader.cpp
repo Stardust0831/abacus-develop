@@ -81,7 +81,7 @@ TEST_F(InputDomainReaderTest, SelectsDipoleMomentForPeriodicSources)
     reader.check_ntype_flag = false;
     Parameter param;
     reader.read_parameters(param, filename);
-    EXPECT_TRUE(param.inp.td_efield_amp.empty());
+    EXPECT_EQ(param.inp.td_efield_amp, std::vector<double>{9.0});
     EXPECT_EQ(param.inp.td_dipole_moment, std::vector<double>{-0.5});
 }
 
@@ -261,7 +261,7 @@ TEST_F(InputDomainReaderTest, SymmetryRequirementUsesResolvedValue)
 {
     for (const bool md : {false, true})
     {
-        const std::string fields = md ? "calculation md\nmd_tfirst 300\nsymmetry 1\n" : "";
+        const std::string fields = md ? "calculation md\nmd_tfirst 300\n" : "";
         write_input(fields);
         ModuleIO::ReadInput reader(0);
         reader.check_ntype_flag = false;
@@ -273,6 +273,8 @@ TEST_F(InputDomainReaderTest, SymmetryRequirementUsesResolvedValue)
     }
     const std::string error = reject_input("symmetry default\n");
     EXPECT_NE(error.find("Expected one String from {-1, 0, 1}"), std::string::npos);
+    const std::string explicit_conflict = reject_input("calculation md\nmd_tfirst 300\nsymmetry 1\n");
+    EXPECT_NE(explicit_conflict.find("symmetry in [-1, 0]"), std::string::npos);
 }
 
 TEST_F(InputDomainReaderTest, ExxRequirementFollowsAutomaticCorrectionSelection)
@@ -934,6 +936,138 @@ TEST_F(InputDomainReaderTest, DefaultMetadataComesFromExecutableDeclarations)
     EXPECT_NE(dump.find("supplied: ecutrho"), std::string::npos);
     EXPECT_NE(dump.find("required_by: md_type"), std::string::npos);
     EXPECT_NE(dump.find("inactive: true"), std::string::npos);
+}
+
+TEST_F(InputDomainReaderTest, EveryRegistrationResolvesIndependentlyOfStorageInitializers)
+{
+    write_input("");
+    ModuleIO::ReadInput baseline_reader(0);
+    baseline_reader.check_ntype_flag = false;
+    Parameter baseline;
+    baseline_reader.read_parameters(baseline, filename);
+    ModuleIO::ReadInput changed_reader(0);
+    changed_reader.check_ntype_flag = false;
+    Parameter changed;
+    const std::vector<std::pair<std::string, ModuleIO::Input_Item>>& registry = changed_reader.get_input_lists();
+    EXPECT_EQ(registry.size(), 641u);
+    for (const std::pair<std::string, ModuleIO::Input_Item>& entry : registry)
+    {
+        ASSERT_TRUE(entry.second.defaults.enabled()) << entry.first;
+        ASSERT_TRUE(entry.second.domain.assignable()) << entry.first;
+        EXPECT_FALSE(static_cast<bool>(entry.second.reset_value)) << entry.first;
+        ModuleIO::InputValue poisoned = entry.second.domain.value(changed);
+        for (double& value : poisoned.numbers) { value = 7; }
+        for (std::string& value : poisoned.strings) { value = "storage-is-not-a-default"; }
+        entry.second.domain.assign(changed, poisoned);
+    }
+    changed_reader.read_parameters(changed, filename);
+    for (const std::pair<std::string, ModuleIO::Input_Item>& entry : registry)
+    {
+        const ModuleIO::InputValue expected = entry.second.domain.value(baseline);
+        const ModuleIO::InputValue actual = entry.second.domain.value(changed);
+        EXPECT_EQ(actual.format(), expected.format()) << entry.first;
+    }
+}
+
+TEST_F(InputDomainReaderTest, CoupledTimeStepsFollowPresenceAndRejectConflicts)
+{
+    const std::string setup = "calculation md\nesolver_type tddft\nmd_tfirst 300\nestep_per_md 4\n";
+    for (const std::string& fields : {"", "md_dt 1\n", "td_dt 0.25\n", "td_dt 0.25\nmd_dt 1\n"})
+    {
+        write_input(setup + fields);
+        ModuleIO::ReadInput reader(0);
+        reader.check_ntype_flag = false;
+        Parameter input;
+        reader.read_parameters(input, filename);
+        EXPECT_DOUBLE_EQ(input.mdp.md_dt, 1.0);
+        EXPECT_DOUBLE_EQ(input.inp.td_dt, 0.25);
+        EXPECT_DOUBLE_EQ(input.mdp.md_tfreq, 0.025);
+        EXPECT_DOUBLE_EQ(input.mdp.md_pfreq, 0.0025);
+    }
+    const std::string conflict = reject_input(setup + "md_dt 1\ntd_dt 0.2\n");
+    EXPECT_NE(conflict.find("md_dt must equal td_dt * estep_per_md"), std::string::npos);
+}
+
+TEST_F(InputDomainReaderTest, UnitAliasesAreIndependentOfLineOrder)
+{
+    for (const std::string& fields : {"smearing_sigma_temp 300\nforce_thr_ev 0.03\n",
+                                     "force_thr_ev 0.03\nsmearing_sigma_temp 300\n"})
+    {
+        write_input(fields);
+        ModuleIO::ReadInput reader(0);
+        reader.check_ntype_flag = false;
+        Parameter input;
+        reader.read_parameters(input, filename);
+        EXPECT_DOUBLE_EQ(input.inp.smearing_sigma, 300 * 3.166815e-6);
+        EXPECT_NEAR(input.inp.force_thr, 0.03 / 13.6058 * 0.529177, 1e-16);
+    }
+    const std::string sigma_error = reject_input("smearing_sigma 0\nsmearing_sigma_temp 300\n");
+    EXPECT_NE(sigma_error.find("inconsistent widths"), std::string::npos);
+    const std::string force_error = reject_input("force_thr 0.1\nforce_thr_ev 0.2\n");
+    EXPECT_NE(force_error.find("inconsistent thresholds"), std::string::npos);
+}
+
+TEST_F(InputDomainReaderTest, PresetsPreserveExplicitZeroFalseAndVectorValues)
+{
+    write_input("of_ml_tanhp false\nof_ml_chi_p 0\n"
+                "of_ml_kernel_scaling 0.5\nof_ml_kernel_file custom.kernel\n");
+    ModuleIO::ReadInput reader(0);
+    reader.check_ntype_flag = false;
+    Parameter input;
+    reader.read_parameters(input, filename);
+    EXPECT_FALSE(input.inp.of_ml_tanhp);
+    EXPECT_DOUBLE_EQ(input.inp.of_ml_chi_p, 0);
+    EXPECT_EQ(input.inp.of_ml_kernel_scaling, std::vector<double>{0.5});
+    EXPECT_EQ(input.inp.of_ml_kernel_file, std::vector<std::string>{"custom.kernel"});
+
+    // ML execution is deliberately unavailable in this serial reader target.
+    // Exercise the same registered declarations, with no capability bypass.
+    std::vector<ModuleIO::DefaultNode> nodes;
+    for (const std::pair<std::string, ModuleIO::Input_Item>& entry : reader.get_input_lists())
+    {
+        ModuleIO::DefaultNode node;
+        node.name = entry.first;
+        node.kind = entry.second.domain.kind();
+        node.defaults = entry.second.defaults;
+        nodes.push_back(node);
+    }
+    ModuleIO::InputValues supplied;
+    const std::string preset = "mpn";
+    supplied["of_kinetic"] = ModuleIO::InputValue(preset);
+    supplied["of_ml_tanhp"] = ModuleIO::InputValue(false);
+    supplied["of_ml_chi_p"] = ModuleIO::InputValue(0.0);
+    const ModuleIO::InputValues resolved = ModuleIO::resolve_input_defaults(nodes, supplied);
+    EXPECT_EQ(resolved.at("of_kinetic").format(), "ml");
+    EXPECT_EQ(resolved.at("of_ml_feg").format(), "3");
+    EXPECT_EQ(resolved.at("of_ml_tanhp").format(), "false");
+    EXPECT_EQ(resolved.at("of_ml_chi_p").format(), "0");
+    const std::string invalid_shape = reject_input("of_ml_nkernel 2\nof_ml_kernel 1 1 1\n");
+    EXPECT_NE(invalid_shape.find("of_ml_kernel has 3 values; expected 2"), std::string::npos);
+}
+
+TEST_F(InputDomainReaderTest, SccsPresetFillsOnlyOmittedScientificParameters)
+{
+    write_input("imp_sol 2\nsccs_preset water-neutral\nsccs_pressure 0\nsccs_gamma 0\nsccs_epsilon 2\n");
+    ModuleIO::ReadInput reader(0);
+    reader.check_ntype_flag = false;
+    Parameter input;
+    reader.read_parameters(input, filename);
+    EXPECT_DOUBLE_EQ(input.inp.sccs_pressure, 0);
+    EXPECT_DOUBLE_EQ(input.inp.sccs_gamma, 0);
+    EXPECT_DOUBLE_EQ(input.inp.sccs_epsilon, 2);
+    EXPECT_DOUBLE_EQ(input.inp.sccs_rho_min, 1e-4);
+    EXPECT_DOUBLE_EQ(input.inp.sccs_rho_max, 5e-3);
+}
+
+TEST_F(InputDomainReaderTest, RuntimeFactsComeFromTheParameterContext)
+{
+    write_input("diago_proc 0\n");
+    ModuleIO::ReadInput reader(0);
+    reader.check_ntype_flag = false;
+    Parameter input;
+    input.set_pal_param(0, 4, 1);
+    reader.read_parameters(input, filename);
+    EXPECT_EQ(input.inp.diago_proc, 4);
 }
 
 } // namespace

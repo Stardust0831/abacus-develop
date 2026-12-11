@@ -210,6 +210,9 @@ def format_default_resolution(resolution: dict, name_anchors: Dict[str, str]) ->
     def result(rule):
         if rule.get('inactive'):
             return 'Inactive; no public default'
+        if 'formula' in rule:
+            formula = escape_md_text(rule['formula']).replace('|', '&#124;')
+            return f'`{formula}`'
         if 'reference' in rule:
             factor = rule.get('factor', 1)
             prefix = '' if factor == 1 else f'{factor:g} × '
@@ -222,9 +225,19 @@ def format_default_resolution(resolution: dict, name_anchors: Dict[str, str]) ->
         return '`' + escape_md_text(str(value)).replace('|', '&#124;') + '`'
 
     cases = resolution.get('cases', [])
+    notes = []
+    if resolution.get('automatic'):
+        markers = ', '.join(f'`{value}`' for value in resolution['automatic'])
+        notes.append(f'Explicit {markers} selects the same automatic resolution.')
+    if 'length' in resolution:
+        notes.append(f"Vector length: `{resolution['length']}`.")
+        if resolution.get('repeat_single'):
+            notes.append('One supplied value repeats to this length.')
+    if resolution.get('context') not in (None, 'input'):
+        notes.append(f"Resolved at the {resolution['context']} boundary.")
     if not cases:
-        return '- **Default**: ' + result(resolution['fallback'])
-    lines = ['- **Default**: Selected only when this parameter is omitted.', '',
+        return '- **Default**: ' + result(resolution['fallback']) + '\n\n' + ' '.join(notes)
+    lines = ['- **Default**: Selected when omitted or when a declared automatic value is supplied.', '',
              '| Condition | Value |', '| --- | --- |']
     for rule in cases:
         condition = link_availability(escape_md_text(rule.get('when', '')), name_anchors)
@@ -239,7 +252,7 @@ def format_default_resolution(resolution: dict, name_anchors: Dict[str, str]) ->
     lines.append('| Otherwise | ' + result(resolution['fallback']) + ' |')
     if any(rule.get('role') == 'required' for rule in cases):
         lines.extend(['', 'Requirements also apply to explicit input and take precedence over ordinary defaults.'])
-    return '\n'.join(lines) + '\n'
+    return '\n'.join(lines) + '\n\n' + ' '.join(notes) + '\n'
 
 
 def generate_parameter_markdown(param: Dict[str, str],

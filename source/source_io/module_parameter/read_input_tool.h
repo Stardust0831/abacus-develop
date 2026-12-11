@@ -33,7 +33,7 @@
 #define add_doublevec_bcast(PARAMETER, N, FILL)                                                                        \
     {                                                                                                                  \
         bcastfuncs.push_back([](Parameter& para) {                                                                     \
-            int _vec_size = N;                                                                                         \
+            int _vec_size = static_cast<int>(para.PARAMETER.size());                                                                                         \
             Parallel_Common::bcast_int(_vec_size);                                                                     \
             if (para.PARAMETER.size() != _vec_size)                                                                    \
                 para.PARAMETER.resize(_vec_size, FILL);                                                                \
@@ -43,7 +43,7 @@
 #define add_intvec_bcast(PARAMETER, N, FILL)                                                                           \
     {                                                                                                                  \
         bcastfuncs.push_back([](Parameter& para) {                                                                     \
-            int _vec_size = N;                                                                                         \
+            int _vec_size = static_cast<int>(para.PARAMETER.size());                                                                                         \
             Parallel_Common::bcast_int(_vec_size);                                                                     \
             if (para.PARAMETER.size() != _vec_size)                                                                    \
                 para.PARAMETER.resize(_vec_size, FILL);                                                                \
@@ -53,7 +53,7 @@
 #define add_stringvec_bcast(PARAMETER, N, FILL)                                                                        \
     {                                                                                                                  \
         bcastfuncs.push_back([](Parameter& para) {                                                                     \
-            int _vec_size = N;                                                                                         \
+            int _vec_size = static_cast<int>(para.PARAMETER.size());                                                                                         \
             Parallel_Common::bcast_int(_vec_size);                                                                     \
             if (para.PARAMETER.size() != _vec_size)                                                                    \
                 para.PARAMETER.resize(_vec_size, FILL);                                                                \
@@ -66,46 +66,44 @@
 #define add_int_bcast(PARAMETER)
 #define add_bool_bcast(PARAMETER)
 #define add_string_bcast(PARAMETER)
-#define add_doublevec_bcast(PARAMETER, N, FILL)                                                                        \
-    {                                                                                                                  \
-        bcastfuncs.push_back([](Parameter& para) {                                                                     \
-            if (para.PARAMETER.size() != N)                                                                            \
-                para.PARAMETER.resize(N, FILL);                                                                        \
-        });                                                                                                            \
-    }
-
-#define add_intvec_bcast(PARAMETER, N, FILL) add_doublevec_bcast(PARAMETER, N, FILL)
-#define add_stringvec_bcast(PARAMETER, N, FILL) add_doublevec_bcast(PARAMETER, N, FILL)
+#define add_doublevec_bcast(PARAMETER, N, FILL)
+#define add_intvec_bcast(PARAMETER, N, FILL)
+#define add_stringvec_bcast(PARAMETER, N, FILL)
 
 #endif
 
 #define sync_string(PARAMETER)                                                                                         \
     {                                                                                                                  \
-        item.domain.bind(AvailabilityValueKind::String, [](const Parameter& para) { return InputValue(para.PARAMETER); }); \
+        item.domain.bind(AvailabilityValueKind::String, [](const Parameter& para) { return InputValue(para.PARAMETER); }, \
+            [](Parameter& para, const InputValue& value) { value.assign_to(para.PARAMETER); }); \
         item.get_final_value = [](Input_Item& item, const Parameter& para) { item.final_value << para.PARAMETER; };    \
         add_string_bcast(PARAMETER);                                                                                   \
     }
 #define sync_int(PARAMETER)                                                                                            \
     {                                                                                                                  \
-        item.domain.bind(AvailabilityValueKind::Integer, [](const Parameter& para) { return InputValue(para.PARAMETER); }); \
+        item.domain.bind(AvailabilityValueKind::Integer, [](const Parameter& para) { return InputValue(para.PARAMETER); }, \
+            [](Parameter& para, const InputValue& value) { value.assign_to(para.PARAMETER); }); \
         item.get_final_value = [](Input_Item& item, const Parameter& para) { item.final_value << para.PARAMETER; };    \
         add_int_bcast(PARAMETER);                                                                                      \
     }
 #define sync_double(PARAMETER)                                                                                         \
     {                                                                                                                  \
-        item.domain.bind(AvailabilityValueKind::Real, [](const Parameter& para) { return InputValue(para.PARAMETER); }); \
+        item.domain.bind(AvailabilityValueKind::Real, [](const Parameter& para) { return InputValue(para.PARAMETER); }, \
+            [](Parameter& para, const InputValue& value) { value.assign_to(para.PARAMETER); }); \
         item.get_final_value = [](Input_Item& item, const Parameter& para) { item.final_value << para.PARAMETER; };    \
         add_double_bcast(PARAMETER);                                                                                   \
     }
 #define sync_bool(PARAMETER)                                                                                           \
     {                                                                                                                  \
-        item.domain.bind(AvailabilityValueKind::Boolean, [](const Parameter& para) { return InputValue(para.PARAMETER); }); \
+        item.domain.bind(AvailabilityValueKind::Boolean, [](const Parameter& para) { return InputValue(para.PARAMETER); }, \
+            [](Parameter& para, const InputValue& value) { value.assign_to(para.PARAMETER); }); \
         item.get_final_value = [](Input_Item& item, const Parameter& para) { item.final_value << para.PARAMETER; };    \
         add_bool_bcast(PARAMETER);                                                                                     \
     }
 #define sync_doublevec(PARAMETER, N, FILL)                                                                             \
     {                                                                                                                  \
-        item.domain.bind(AvailabilityValueKind::RealVector, [](const Parameter& para) { return InputValue(para.PARAMETER); }); \
+        item.domain.bind(AvailabilityValueKind::RealVector, [](const Parameter& para) { return InputValue(para.PARAMETER); }, \
+            [](Parameter& para, const InputValue& value) { value.assign_to(para.PARAMETER); }); \
         item.get_final_value = [](Input_Item& item, const Parameter& para) {                                           \
             for (int i = 0; i < N; i++)                                                                                \
             {                                                                                                          \
@@ -116,7 +114,8 @@
     }
 #define sync_intvec(PARAMETER, N, FILL)                                                                                \
     {                                                                                                                  \
-        item.domain.bind(AvailabilityValueKind::IntegerVector, [](const Parameter& para) { return InputValue(para.PARAMETER); }); \
+        item.domain.bind(AvailabilityValueKind::IntegerVector, [](const Parameter& para) { return InputValue(para.PARAMETER); }, \
+            [](Parameter& para, const InputValue& value) { value.assign_to(para.PARAMETER); }); \
         item.get_final_value = [](Input_Item& item, const Parameter& para) {                                           \
             for (int i = 0; i < N; i++)                                                                                \
             {                                                                                                          \
@@ -127,7 +126,8 @@
     }
 #define sync_stringvec(PARAMETER, N, FILL)                                                                             \
     {                                                                                                                  \
-        item.domain.bind(AvailabilityValueKind::StringVector, [](const Parameter& para) { return InputValue(para.PARAMETER); }); \
+        item.domain.bind(AvailabilityValueKind::StringVector, [](const Parameter& para) { return InputValue(para.PARAMETER); }, \
+            [](Parameter& para, const InputValue& value) { value.assign_to(para.PARAMETER); }); \
         item.get_final_value = [](Input_Item& item, const Parameter& para) {                                           \
             for (int i = 0; i < N; i++)                                                                                \
             {                                                                                                          \

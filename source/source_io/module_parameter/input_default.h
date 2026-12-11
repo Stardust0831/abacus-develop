@@ -77,10 +77,16 @@ class InputDefault
     void automatic(const InputValue& value);
     bool is_automatic(const InputValue& value) const;
     const std::vector<InputValue>& automatic_values() const;
+    void add_alias(const InputValue& spelling, const InputValue& canonical);
+    InputValue canonicalize(const InputValue& value) const;
+    void normalize(const std::string& formula);
+    const DefaultExpression& normalizer() const;
     void shape(const DefaultExpression& length, bool repeat_single);
     const DefaultExpression& length() const;
     bool repeat_single() const;
     bool has_shape() const;
+    void require(const std::string& formula, const std::string& diagnostic);
+    const std::vector<std::pair<DefaultExpression, std::string>>& constraints() const;
     void add_omitted_case(const std::string& omitted, const std::string& when,
                           const DefaultExpression& result);
     void add_omitted_case(const std::string& omitted, const std::string& when,
@@ -102,9 +108,12 @@ class InputDefault
     std::vector<DefaultCase> cases_;
     std::vector<DefaultCase> requirements_;
     std::vector<InputValue> automatic_;
+    std::vector<std::pair<InputValue, InputValue>> aliases_;
+    DefaultExpression normalizer_;
     DefaultExpression length_;
     bool has_shape_ = false;
     bool repeat_single_ = false;
+    std::vector<std::pair<DefaultExpression, std::string>> constraints_;
 };
 
 struct DefaultNode

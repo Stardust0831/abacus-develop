@@ -13,6 +13,9 @@ void ReadInput::item_sdft()
     // Please preserve this ordering when adding new parameters.
     {
         Input_Item item("method_sto");
+        const int declared_default = 2;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.domain.set_choices({"1", "2"});
         item.annotation = "1: slow and save memory, 2: fast and waste memory";
         item.category = "Electronic structure (SDFT)";
@@ -20,7 +23,7 @@ void ReadInput::item_sdft()
         item.description = R"(Different methods to do stochastic DFT
 * 1: Calculate twice, this method cost less memory but is slower.
 * 2: Calculate once but needs much more memory. This method is much faster. Besides, it calculates with a smaller nche_sto. However, when the memory is not enough, only method 1 can be used.)";
-        item.default_value = "2";
+
         item.unit = "";
         item.set_availability("esolver_type==sdft");
         read_sync_int(input.method_sto);
@@ -28,6 +31,9 @@ void ReadInput::item_sdft()
     }
     {
         Input_Item item("nbands_sto");
+        const int declared_default = 256;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "number of stochstic orbitals";
         item.category = "Electronic structure (SDFT)";
         item.type = "Integer or string";
@@ -35,7 +41,7 @@ void ReadInput::item_sdft()
 * 1-1000000: Perform stochastic DFT. Increasing the number of bands improves accuracy and reduces stochastic errors; To perform mixed stochastic-deterministic DFT, you should set nbands, which represents the number of KS orbitals.
 * 0: Invalid. Use all for the complete-basis SDFT mode.
 * all: All complete basis sets are used to replace stochastic orbitals with the Chebyshev method (CT), resulting in the same results as KSDFT without stochastic errors.)";
-        item.default_value = "256";
+
         item.unit = "";
         item.set_availability("esolver_type==sdft");
         item.read_value = [](const Input_Item& item, Parameter& para) {
@@ -81,15 +87,21 @@ void ReadInput::item_sdft()
             }
         };
         add_int_bcast(input.nbands_sto);
+        item.domain.bind(AvailabilityValueKind::Integer,
+            [](const Parameter& para) { return InputValue(para.input.nbands_sto); },
+            [](Parameter& para, const InputValue& value) { value.assign_to(para.input.nbands_sto); });
         this->add_item(item);
     }
     {
         Input_Item item("nche_sto");
+        const int declared_default = 100;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "Chebyshev expansion orders";
         item.category = "Electronic structure (SDFT)";
         item.type = "Integer";
         item.description = "Chebyshev expansion orders for stochastic DFT.";
-        item.default_value = "100";
+
         item.unit = "";
         item.set_availability("esolver_type==sdft");
         read_sync_int(input.nche_sto);
@@ -97,12 +109,15 @@ void ReadInput::item_sdft()
     }
     {
         Input_Item item("emin_sto");
+        const double declared_default = 0;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "trial energy to guess the lower bound of eigen "
                           "energies of the Hamitonian operator";
         item.category = "Electronic structure (SDFT)";
         item.type = "Real";
         item.description = "Trial energy to guess the lower bound of eigen energies of the Hamiltonian Operator.";
-        item.default_value = "0.0";
+
         item.unit = "Ry";
         item.set_availability("esolver_type==sdft");
         read_sync_double(input.emin_sto);
@@ -110,12 +125,15 @@ void ReadInput::item_sdft()
     }
     {
         Input_Item item("emax_sto");
+        const double declared_default = 0;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "trial energy to guess the upper bound of eigen "
                           "energies of the Hamitonian operator";
         item.category = "Electronic structure (SDFT)";
         item.type = "Real";
         item.description = "Trial energy to guess the upper bound of eigen energies of the Hamiltonian Operator.";
-        item.default_value = "0.0";
+
         item.unit = "Ry";
         item.set_availability("esolver_type==sdft");
         read_sync_double(input.emax_sto);
@@ -123,6 +141,9 @@ void ReadInput::item_sdft()
     }
     {
         Input_Item item("seed_sto");
+        const int declared_default = 0;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "the random seed to generate stochastic orbitals";
         item.category = "Electronic structure (SDFT)";
         item.type = "Integer";
@@ -131,7 +152,7 @@ void ReadInput::item_sdft()
 * 0: the seed is decided by time(NULL).
 * <= -1: Stochastic orbitals have the form of +1 or -1 with equal probability.
 * -1: the seed is decided by time(NULL).)";
-        item.default_value = "0";
+
         item.unit = "";
         item.set_availability("esolver_type==sdft");
         read_sync_int(input.seed_sto);
@@ -139,11 +160,14 @@ void ReadInput::item_sdft()
     }
     {
         Input_Item item("initsto_ecut");
+        const double declared_default = 0.0;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "maximum ecut to init stochastic bands";
         item.category = "Electronic structure (SDFT)";
         item.type = "Real";
         item.description = R"(Stochastic wave functions are initialized in a large box generated by "4*initsto_ecut". initsto_ecut should be larger than ecutwfc. In this method, SDFT results are the same when using different cores. Besides, coefficients of the same G are the same when ecutwfc is rising to initsto_ecut. If it is smaller than ecutwfc, it will be turned off.)";
-        item.default_value = "0.0";
+
         item.unit = "Ry";
         item.set_availability("esolver_type==sdft");
         read_sync_double(input.initsto_ecut);
@@ -151,13 +175,16 @@ void ReadInput::item_sdft()
     }
     {
         Input_Item item("initsto_freq");
+        const int declared_default = 0;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "frequency to generate new stochastic orbitals when running md";
         item.category = "Electronic structure (SDFT)";
         item.type = "Integer";
         item.description = R"(Frequency (once each initsto_freq steps) to generate new stochastic orbitals when running md.
 * positive integer: Update stochastic orbitals
 * 0: Never change stochastic orbitals.)";
-        item.default_value = "0";
+
         item.unit = "";
         item.set_availability("esolver_type==sdft");
         read_sync_int(input.initsto_freq);
@@ -165,11 +192,14 @@ void ReadInput::item_sdft()
     }
     {
         Input_Item item("npart_sto");
+        const int declared_default = 1;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "Reduce memory when calculating Stochastic DOS";
         item.category = "Electronic structure (SDFT)";
         item.type = "Integer";
         item.description = "Make memory cost to 1/npart_sto times of the previous one when running the post process of SDFT like DOS or conductivities.";
-        item.default_value = "1";
+
         item.unit = "";
         item.set_availability("esolver_type==sdft and ((method_sto==2 and out_dos contains 1) or (basis_type==pw and cal_cond==true))");
         read_sync_int(input.npart_sto);

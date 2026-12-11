@@ -213,6 +213,31 @@ std::string input_diagnostic(const std::string& label, const std::string& value,
            + "\nSee " + input_manual_link(label) + "\n";
 }
 
+void InputValue::assign_to(int& value) const { value = static_cast<int>(numbers.at(0)); }
+void InputValue::assign_to(double& value) const { value = numbers.at(0); }
+void InputValue::assign_to(bool& value) const { value = numbers.at(0) != 0; }
+void InputValue::assign_to(std::string& value) const { value = strings.at(0); }
+void InputValue::assign_to(std::vector<int>& value) const
+{
+    value.assign(numbers.begin(), numbers.end());
+}
+void InputValue::assign_to(std::vector<double>& value) const { value = numbers; }
+void InputValue::assign_to(std::vector<std::string>& value) const { value = strings; }
+
+void InputDomain::bind(const Kind kind, const std::function<InputValue(const Parameter&)>& getter,
+                       const std::function<void(Parameter&, const InputValue&)>& setter)
+{
+    bind(kind, getter);
+    setter_ = setter;
+}
+
+void InputDomain::assign(Parameter& input, const InputValue& value) const
+{
+    if (!setter_) { throw std::invalid_argument("INPUT default has no typed storage binding."); }
+    if (kind_ != value.kind) { throw std::invalid_argument("INPUT storage binding type mismatch."); }
+    setter_(input, value);
+}
+
 void InputDomain::bind(const Kind kind, const std::function<InputValue(const Parameter&)>& getter)
 {
     kind_ = kind;

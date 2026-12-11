@@ -53,7 +53,8 @@ void Input_Conv::Convert()
     // GlobalV::global_pseudo_type = PARAM.inp.pseudo_type;
 
 
-    GlobalV::KPAR = PARAM.inp.kpar;
+    // LCAO pools use System_para::kpar_lcao; preserve the original INPUT value.
+    GlobalV::KPAR = PARAM.inp.basis_type == "lcao" ? 1 : PARAM.inp.kpar;
 
 
 

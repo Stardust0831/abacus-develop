@@ -1,6 +1,7 @@
 #include "read_input.h"
 #include "read_input_tool.h"
 #include "source_base/global_variable.h"
+#include "source_base/constants.h"
 #include "source_base/fs_compat.h"
 #include "source_base/tool_quit.h"
 #include "source_cell/stru_frame_io.h"
@@ -103,8 +104,20 @@ namespace ModuleIO
 ///       All para.inp have the same value.
 void ReadInput::set_globalv(const Input_para& inp, System_para& sys)
 {
+    // Execution state is derived from completed INPUT values, never defaults.
+    sys.kpar_lcao = inp.basis_type == "lcao" ? inp.kpar : 1;
+    if (inp.nspin != 2) { sys.two_fermi = false; }
+    sys.double_grid = (inp.nx * inp.ny * inp.nz == 0 && inp.ecutrho / inp.ecutwfc > 4 + 1e-8)
+                      || inp.ndx > inp.nx || inp.ndy > inp.ny || inp.ndz > inp.nz;
+    sys.hubbard_u.resize(inp.hubbard_u_eV.size());
+    for (std::size_t index = 0; index < inp.hubbard_u_eV.size(); ++index)
+    {
+        sys.hubbard_u[index] = inp.hubbard_u_eV[index] / ModuleBase::Ry_to_eV;
+    }
+    const bool correlated = std::any_of(inp.l_channel.begin(), inp.l_channel.end(), [](int value) { return value != -1; });
+    sys.uramping = correlated ? inp.uramping_eV / ModuleBase::Ry_to_eV : 0.0;
     /// caculate the gamma_only_pw and gamma_only_local
-    if (inp.gamma_only)
+    if (inp.gamma_only && inp.basis_type == "lcao")
     {
         sys.gamma_only_local = true;
     }

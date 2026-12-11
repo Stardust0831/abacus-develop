@@ -33,6 +33,7 @@ class Input_Item
         description = item.description;
         default_value = item.default_value;
         defaults = item.defaults;
+        internal = item.internal;
         unit = item.unit;
         domain = item.domain;
         availability_expr_ = item.availability_expr_;
@@ -55,6 +56,7 @@ class Input_Item
     std::string unit;          ///< unit of measurement (empty if none)
     InputDomain domain;       ///< shared runtime validation and legal-value metadata
     InputDefault defaults;    ///< typed omission contract for migrated scalar parameters
+    bool internal = false;    ///< derived component; not a public INPUT keyword
 
     /// Require a configuration when the condition holds; fill omitted fixed values.
     void add_requirement(const std::string& when, const std::string& require)

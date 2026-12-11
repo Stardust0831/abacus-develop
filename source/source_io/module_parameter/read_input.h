@@ -26,6 +26,7 @@ class ReadInput
             item.second.str_values.clear();
         }
         readvalue_items.clear();
+        supplied_values_.clear();
     }
 
     /**
@@ -79,47 +80,10 @@ class ReadInput
     /// Attach requirement defaults to their targets and validate layer boundaries.
     void initialize_defaults();
     /// Resolve the migrated INPUT-only closure before any legacy consumers run.
-    std::string resolve_defaults(Parameter& param, InputValues& resolved);
-    /**
-     * @brief Resolve the primary H/S output options and their legacy aliases.
-     *
-     * This is called after all INPUT values have been read so that the result
-     * does not depend on the order of keywords in the INPUT file.
-     */
-    void normalize_hs_output_options(Parameter& param);
-    /**
-     * @brief Resolve init_occ_mat and its legacy alias omc.
-     *
-     * This is called after all INPUT values have been read so that the result
-     * does not depend on the order of keywords in the INPUT file.
-     */
-    void normalize_occ_mat_options(Parameter& param);
-    /**
-     * @brief Resolve out_eband and its legacy alias out_eband_terms.
-     *
-     * This is called after all INPUT values have been read so that the result
-     * does not depend on the order of keywords in the INPUT file.
-     */
-    void normalize_out_eband_alias(Parameter& param);
-    /**
-     * @brief Resolve out_freq_td, the legacy RT-TDDFT alias of out_freq_ion.
-     *
-     * This is called after all INPUT values have been read so that the result
-     * does not depend on the order of keywords in the INPUT file.
-     *
-     * @param param parameters of ABACUS
-     */
-    void normalize_td_output_frequency(Parameter& param);
-    /**
-     * @brief Resolve out_dm_npz, the legacy deprecated alias of out_dmr with format 2.
-     *
-     * This is called after all INPUT values have been read so that the result
-     * does not depend on the order of keywords in the INPUT file. The canonical
-     * out_dmr takes precedence when both parameters are present.
-     *
-     * @param param parameters of ABACUS
-     */
-    void normalize_dm_output_options(Parameter& param);
+    std::string resolve_defaults(Parameter& param, InputValues& resolved,
+                                  const DefaultContext& context, DefaultStage through);
+    DefaultContext default_context(const Parameter& param) const;
+    InputValues supplied_values_;
     /**
      * @brief write INPUT file of txt format
      *

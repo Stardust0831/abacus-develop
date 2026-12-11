@@ -26,6 +26,13 @@ struct InputValue
     explicit InputValue(const std::vector<double>& value);
     explicit InputValue(const std::vector<std::string>& value);
     std::string format() const;
+    void assign_to(int& value) const;
+    void assign_to(double& value) const;
+    void assign_to(bool& value) const;
+    void assign_to(std::string& value) const;
+    void assign_to(std::vector<int>& value) const;
+    void assign_to(std::vector<double>& value) const;
+    void assign_to(std::vector<std::string>& value) const;
 };
 using InputValues = std::map<std::string, InputValue>;
 
@@ -48,6 +55,9 @@ class InputDomain
   public:
     InputDomain() = default;
     void bind(AvailabilityValueKind kind, const std::function<InputValue(const Parameter&)>& getter);
+    void bind(AvailabilityValueKind kind, const std::function<InputValue(const Parameter&)>& getter,
+              const std::function<void(Parameter&, const InputValue&)>& setter);
+    void assign(Parameter& input, const InputValue& value) const;
     void scalar();
     void set_choices(const std::vector<std::string>& choices);
     // Predicates use "value", e.g. "value>0 and value<=1".
@@ -60,6 +70,7 @@ class InputDomain
 
     bool empty() const;
     bool bound() const;
+    bool assignable() const { return static_cast<bool>(setter_); }
     bool can_write(const Parameter& input) const;
     AvailabilityValueKind kind() const;
     InputValue value(const Parameter& input) const;
@@ -79,6 +90,7 @@ class InputDomain
   private:
     AvailabilityValueKind kind_ = AvailabilityValueKind::Unknown;
     std::function<InputValue(const Parameter&)> getter_;
+    std::function<void(Parameter&, const InputValue&)> setter_;
     bool scalar_ = false;
     std::vector<std::string> choices_;
     AvailabilityExpr rule_;
