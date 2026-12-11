@@ -32,20 +32,14 @@ void sccs_cfg_input(const Input_para& input,
                     ModuleSccs::SccsConfig& config,
                     ModuleSccs::PolarizationSolverParameters& solver)
 {
-    const ModuleSccs::Preset preset = ModuleSccs::parse_preset(input.sccs_preset);
-    if (preset == ModuleSccs::Preset::Custom)
-    {
-        config = ModuleSccs::SccsConfig();
-        config.cavity.density_min = input.sccs_rho_min;
-        config.cavity.density_max = input.sccs_rho_max;
-        config.cavity.epsilon_bulk = input.sccs_epsilon;
-        config.surface_tension = ModuleSccs::dyn_cm_to_au(input.sccs_gamma);
-        config.pressure = ModuleSccs::gpa_to_au(input.sccs_pressure);
-    }
-    else
-    {
-        config = ModuleSccs::preset_config(preset);
-    }
+    // Preset defaults have already been resolved by the INPUT registry.
+    // Unit conversion must preserve explicit values within a preset.
+    config = ModuleSccs::SccsConfig();
+    config.cavity.density_min = input.sccs_rho_min;
+    config.cavity.density_max = input.sccs_rho_max;
+    config.cavity.epsilon_bulk = input.sccs_epsilon;
+    config.surface_tension = ModuleSccs::dyn_cm_to_au(input.sccs_gamma);
+    config.pressure = ModuleSccs::gpa_to_au(input.sccs_pressure);
     config.start_drho = input.sccs_start_drho;
     config.start_nmax = input.sccs_start_nmax;
     config.collect_report = input.sccs_debug >= 2;

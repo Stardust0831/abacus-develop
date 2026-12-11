@@ -86,6 +86,7 @@ class InputTest : public testing::Test
 
     void read_parameters(const std::string& filename, const std::string& parameters, Parameter& param)
     {
+        param.set_pal_param(0, GlobalV::NPROC, 1);
         write_input(filename, parameters);
         ModuleIO::ReadInput readinput(0);
         readinput.check_ntype_flag = false;
@@ -210,6 +211,25 @@ TEST_F(InputTest, RejectAutoDevice)
     Parameter param;
     EXPECT_THROW(readinput.read_parameters(param, "./auto_device_INPUT"), std::runtime_error);
     EXPECT_TRUE(std::remove("./auto_device_INPUT") == 0);
+}
+
+TEST_F(InputTest, RejectsUnavailableGpuBeforeDeviceInitialization)
+{
+    if (base_device::information::probe_gpu_availability()) { GTEST_SKIP(); }
+    const std::string filename = testing::TempDir() + "unavailable_gpu_INPUT";
+    const std::string parameters = "device gpu\nbasis_type pw\nntype 1\n";
+    const std::string diagnostic = "No available GPU was found";
+    expect_invalid_input(filename, parameters, diagnostic);
+}
+
+TEST_F(InputTest, LcaoInPwDefaultsToItsSupportedSolver)
+{
+    const std::string filename = testing::TempDir() + "lcao_in_pw_solver_INPUT";
+    const std::string parameters = "basis_type lcao_in_pw\nntype 1\n";
+    Parameter input;
+    read_parameters(filename, parameters, input);
+    EXPECT_EQ(input.inp.ks_solver, "lapack");
+    EXPECT_EQ(input.inp.init_wfc, "nao");
 }
 
 TEST_F(InputTest, DeviceExxCpuSymmetry)

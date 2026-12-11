@@ -47,6 +47,7 @@ list(
   ../cell_tools.cpp)
 
 add_library(cell_info OBJECT ${cell_simple_srcs})
+target_link_libraries(cell_info PUBLIC input_defaults)
 
 addtest(
   TARGET MODULE_CELL_cell_geometry
@@ -54,14 +55,9 @@ addtest(
   SOURCES test_cell_geometry.cpp ../cell_geometry.cpp)
 
 addtest(
-  TARGET
-  MODULE_CELL_stru_frame_io
-  LIBS
-  base
-  device
-  SOURCES
-  test_stru_frame_io.cpp
-  ../stru_frame_io.cpp)
+  TARGET MODULE_CELL_stru_frame_io
+  LIBS base device
+  SOURCES test_stru_frame_io.cpp ../stru_frame_io.cpp)
 
 if(NOT ENABLE_MPI)
   return()

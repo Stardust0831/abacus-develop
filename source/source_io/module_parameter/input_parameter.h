@@ -11,6 +11,8 @@
 // INPUT file
 struct Input_para
 {
+    // Safe raw storage only. ReadInput assigns every registered omission from
+    // Input_Item::defaults; these initializers are not a second INPUT contract.
     // ---------------------------------------------------------------
     // --------------       INPUT  Parameters         ----------------
     // ---------------------------------------------------------------
@@ -108,7 +110,8 @@ struct Input_para
                                            ///< "mp","methfessel-paxton"
                                            ///< "mv","marzari-vanderbilt","cold"
                                            ///< "fd","fermi-dirac"
-    double smearing_sigma = 0.015;         ///<
+    double smearing_sigma = 0.015;
+    double smearing_sigma_temp = 0.0; ///< original temperature alias, in Kelvin         ///<
 
     std::string mixing_mode = "broyden"; ///< "plain","broyden",...
     double mixing_beta = -1.0;           ///< 0 : no_mixing

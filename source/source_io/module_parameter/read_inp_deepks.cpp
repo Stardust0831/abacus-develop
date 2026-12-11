@@ -12,6 +12,9 @@ void ReadInput::item_deepks()
     // Please preserve this ordering when adding new parameters.
     {
         Input_Item item("deepks_out_labels");
+        const int declared_default = 0;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = ">0 compute descriptor for deepks. 1 used during training, 2 used for label production";
         item.category = "DeePKS";
         item.type = "Integer";
@@ -21,7 +24,7 @@ void ReadInput::item_deepks()
 * 2 : Output target labels for label preperation. The label files are named as deepks_<property>.npy or deepks_<property>.csr, where the units and formats are the same as label files <property>.npy or <property>.csr required for training, except that the first dimension (nframes) is excluded. System structrue files are also given in deepks_atom.npy and deepks_box.npy in the unit of Bohr, which means lattice_constant should be set to 1 when training.
 
 [NOTE] When deepks_out_labels equals 1, the path of a numerical descriptor (an orb file) is needed to be specified under the NUMERICAL_DESCRIPTOR tag in the STRU file. This is not needed when deepks_out_labels equals 2.)";
-        item.default_value = "0";
+
         item.unit = "";
         item.set_availability("basis_type==lcao");
         read_sync_int(input.deepks_out_labels);
@@ -29,6 +32,9 @@ void ReadInput::item_deepks()
     }
     {
         Input_Item item("deepks_out_freq_elec");
+        const int declared_default = 0;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.domain.set_rule("value>=0");
         item.domain.add_requirement("deepks_out_freq_elec>0", "deepks_out_labels>0");
         item.annotation = "electronic-step interval for DeePKS labels; 0 disables periodic output";
@@ -44,7 +50,7 @@ void ReadInput::item_deepks()
             "Converged SCF states produce final labels; an unconverged final state is saved "
             "with the _efinal suffix. Force and stress labels follow the corresponding postprocessing calculations "
             "when enabled, including unconverged SCF runs.";
-        item.default_value = "0";
+
         item.unit = "";
         item.set_availability("basis_type==lcao");
         read_sync_int(input.deepks_out_freq_elec);
@@ -52,12 +58,15 @@ void ReadInput::item_deepks()
     }
     {
         Input_Item item("deepks_out_base");
+        const std::string declared_default = "none";
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.domain.add_requirement("deepks_out_base!=none", "deepks_out_labels>0 and deepks_bandgap==0");
         item.annotation = "base functional for output files, with dft_functional as target functional";
         item.category = "DeePKS";
         item.type = "String";
         item.description = "Print labels and descriptors calculated by base functional ( determined by deepks_out_base ) and target functional ( determined by dft_functional ) for DeePKS in per deepks_out_freq_elec electronic iterations. The SCF process, labels and descriptors output of the target functional are all consistent with those when the target functional is used alone. The only additional output under this configuration is the labels of the base functional. Often used with deepks_out_labels equals 1.";
-        item.default_value = "None";
+
         item.unit = "";
         item.set_availability("basis_type==lcao and deepks_out_freq_elec>0");
         read_sync_string(input.deepks_out_base);
@@ -65,12 +74,15 @@ void ReadInput::item_deepks()
     }
     {
         Input_Item item("deepks_scf");
+        const bool declared_default = false;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = ">0 add V_delta to Hamiltonian";
         item.category = "DeePKS";
         item.type = "Boolean";
         item.description = "perform self-consistent field iteration in DeePKS method"
                           "\n\n[NOTE] A trained, traced model file is needed.";
-        item.default_value = "False";
+
         item.unit = "";
         item.set_availability("basis_type==lcao");
         read_sync_bool(input.deepks_scf);
@@ -92,6 +104,9 @@ void ReadInput::item_deepks()
     }
     {
         Input_Item item("deepks_grad");
+        const bool declared_default = false;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "output descriptor-gradient label intermediates for DeePKS training";
         item.category = "DeePKS";
         item.type = "Boolean";
@@ -101,7 +116,7 @@ void ReadInput::item_deepks()
             "included when cal_force and cal_stress are enabled. ABACUS does not form differences between separate "
             "calculations. Requires deepks_out_labels=1, nspin=1, eigenvalue descriptors and deepks_v_delta=0. "
             "Inactive with deepks_out_labels=0.";
-        item.default_value = "False";
+
         item.unit = "";
         item.set_availability("basis_type==lcao");
         read_sync_bool(input.deepks_grad);
@@ -132,17 +147,20 @@ void ReadInput::item_deepks()
     }
     {
         Input_Item item("deepks_equiv");
+        const bool declared_default = false;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "whether to use equivariant version of DeePKS";
         item.category = "DeePKS";
         item.type = "Boolean";
         item.description = "whether to use equivariant version of DeePKS"
                           "\n\n[NOTE] The equivariant version of DeePKS-kit is still under development, "
                           "so this feature is currently only intended for internal usage.";
-        item.default_value = "False";
+
         item.unit = "";
         item.set_availability("basis_type==lcao");
         read_sync_bool(input.deepks_equiv);
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
+        item.check_value = [](const Input_Item& item, const Parameter& para) {
             if (para.input.deepks_equiv && para.input.deepks_bandgap)
             {
                 ModuleBase::WARNING_QUIT("ReadInput", "equivariant version of DeePKS is not implemented yet");
@@ -152,11 +170,14 @@ void ReadInput::item_deepks()
     }
     {
         Input_Item item("deepks_model");
+        const std::string declared_default = "None";
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "file dir of traced pytorch model: 'model.ptg";
         item.category = "DeePKS";
         item.type = "String";
         item.description = "the path of the trained, traced neural network model file generated by deepks-kit";
-        item.default_value = "None";
+
         item.unit = "";
         item.set_availability("basis_type==lcao and deepks_scf==true");
         read_sync_string(input.deepks_model);
@@ -164,11 +185,14 @@ void ReadInput::item_deepks()
     }
     {
         Input_Item item("bessel_descriptor_lmax");
+        const int declared_default = 2;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "lmax used in generating spherical bessel functions";
         item.category = "DeePKS";
         item.type = "Integer";
         item.description = "the maximum angular momentum of the Bessel functions generated as the projectors in DeePKS - NOte: To generate such projectors, set calculation type to gen_bessel in ABACUS. See also calculation.";
-        item.default_value = "2";
+
         item.unit = "";
         item.set_availability("calculation==gen_bessel");
         read_sync_int(input.bessel_descriptor_lmax);
@@ -176,20 +200,21 @@ void ReadInput::item_deepks()
     }
     {
         Input_Item item("bessel_descriptor_ecut");
+
+        const DefaultExpression resolved_default = DefaultExpression::formula("str(ecutwfc)");
+        item.defaults.set(DefaultStage::Numerical, resolved_default);
+        const std::string automatic_token = "default";
+        const InputValue automatic_value(automatic_token);
+        item.defaults.automatic(automatic_value);
         item.annotation = "energy cutoff for spherical bessel functions(Ry)";
         item.category = "DeePKS";
         item.type = "String";
         item.description = "energy cutoff of Bessel functions";
-        item.default_value = "same as ecutwfc";
+
         item.unit = "Ry";
         item.set_availability("calculation==gen_bessel");
         read_sync_string(input.bessel_descriptor_ecut);
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            if (para.input.bessel_descriptor_ecut == "default")
-            {
-                para.input.bessel_descriptor_ecut = std::to_string(para.input.ecutwfc);
-            }
-        };
+
         item.check_value = [](const Input_Item& item, const Parameter& para) {
             if (std::stod(para.input.bessel_descriptor_ecut) < 0)
             {
@@ -200,11 +225,14 @@ void ReadInput::item_deepks()
     }
     {
         Input_Item item("bessel_descriptor_tolerence");
+        const double declared_default = 1e-12;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "tolerence for spherical bessel root";
         item.category = "DeePKS";
         item.type = "Real";
         item.description = "tolerance for searching the zeros of Bessel functions";
-        item.default_value = "1.0e-12";
+
         item.unit = "";
         item.set_availability("calculation==gen_bessel");
         read_sync_double(input.bessel_descriptor_tolerence);
@@ -212,12 +240,15 @@ void ReadInput::item_deepks()
     }
     {
         Input_Item item("bessel_descriptor_rcut");
+        const double declared_default = 6.0;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.domain.set_rule("value>=0");
         item.annotation = "radial cutoff for spherical bessel functions(a.u.)";
         item.category = "DeePKS";
         item.type = "Real";
         item.description = "cutoff radius of Bessel functions";
-        item.default_value = "6.0";
+
         item.unit = "Bohr";
         item.set_availability("calculation==gen_bessel");
         read_sync_double(input.bessel_descriptor_rcut);
@@ -225,11 +256,14 @@ void ReadInput::item_deepks()
     }
     {
         Input_Item item("bessel_descriptor_smooth");
+        const bool declared_default = true;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "spherical bessel smooth or not";
         item.category = "DeePKS";
         item.type = "Boolean";
         item.description = "smooth the Bessel functions at radius cutoff";
-        item.default_value = "False";
+
         item.unit = "";
         item.set_availability("calculation==gen_bessel");
         read_sync_bool(input.bessel_descriptor_smooth);
@@ -237,11 +271,14 @@ void ReadInput::item_deepks()
     }
     {
         Input_Item item("bessel_descriptor_sigma");
+        const double declared_default = 0.1;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "sphereical bessel smearing_sigma";
         item.category = "DeePKS";
         item.type = "Real";
         item.description = "smooth parameter at the cutoff radius of projectors";
-        item.default_value = "0.1";
+
         item.unit = "Bohr";
         item.set_availability("calculation==gen_bessel");
         read_sync_double(input.bessel_descriptor_sigma);
@@ -249,6 +286,9 @@ void ReadInput::item_deepks()
     }
     {
         Input_Item item("deepks_bandgap");
+        const int declared_default = 0;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.domain.set_choices({"0", "1", "2", "3"});
         item.annotation = ">0 for bandgap label";
         item.category = "DeePKS";
@@ -258,7 +298,7 @@ void ReadInput::item_deepks()
 * 1: Include target bandgap label (see deepks_band_range for more details)
 * 2: Include multiple bandgap label (see deepks_band_range for more details)
 * 3: Used for systems containing H atoms. Here HOMO is defined as the max occupation except H atoms and the bandgap label is the energy between HOMO and (HOMO + 1))";
-        item.default_value = "0";
+
         item.unit = "";
         item.set_availability("basis_type==lcao and deepks_scf==true");
         read_sync_int(input.deepks_bandgap);
@@ -266,13 +306,18 @@ void ReadInput::item_deepks()
     }
     {
         Input_Item item("deepks_band_range");
+        const std::vector<int> declared_default = {-1, 0};
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
+        const DefaultExpression vector_length = DefaultExpression::formula("2");
+        item.defaults.shape(vector_length, false);
         item.annotation = "(int, int) range of bands for bandgap label";
         item.category = "DeePKS";
         item.type = "Integer*2";
         item.description = R"(The first value should not be larger than the second one and the meaning differs in different cases below
 * deepks_bandgap is 1: Bandgap label is the energy between LUMO + deepks_band_range[0] and LUMO + deepks_band_range[1]. If not set, it will calculate energy between HOMO and LUMO states.
 * deepks_bandgap is 2: Bandgap labels are energies between HOMO and all states in range [LUMO + deepks_band_range[0], LUMO + deepks_band_range[1]] (Thus there are deepks_band_range[1] - deepks_band_range[0] + 1 bandgaps in total). If HOMO is included in the setting range, it will be ignored since it will always be zero and has no valuable messages (deepks_band_range[1] - deepks_band_range[0] bandgaps in this case). NOTICE: The set range can be greater than, less than, or include the value of HOMO. In the bandgap label, we always calculate the energy of the state in the set range minus the energy of HOMO state, so the bandgap can be negative if the state is lower than HOMO.)";
-        item.default_value = "-1 0";
+
         item.unit = "";
         item.set_availability("basis_type==lcao and deepks_scf==true and deepks_bandgap in [1, 2]");
         item.read_value = [](const Input_Item& item, Parameter& para) {
@@ -301,12 +346,15 @@ void ReadInput::item_deepks()
                 {
                     ModuleBase::WARNING("ReadInput", "deepks_band_range is used for deepks_bandgap = 1/2. Ignore its setting for other cases.");
                 }
-            } 
+            }
         };
         this->add_item(item);
     }
     {
         Input_Item item("deepks_v_delta");
+        const int declared_default = 0;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.domain.set_choices({"-2", "-1", "0", "1", "2"});
         item.annotation = "!=0 for v_delta/v_delta_R label. when output, 1 for vdpre, 2 for phialpha and grad_evdm (can save memory )"
                           " -1 for vdrpre, -2 for phialpha_r and gevdm (can save memory)";
@@ -320,7 +368,7 @@ void ReadInput::item_deepks()
 * deepks_v_delta = -2: deepks_phialpha_r.npy and deepks_gevdm.npy, which can be used to calculate deepks_vdrpre.npy. A recommanded method for memory saving.
 
 This parameter selects direct labels only. Leave it at 0 when deepks_grad is true; real-space Hamiltonian gradient intermediates are then selected automatically.)";
-        item.default_value = "0";
+
         item.unit = "";
         item.set_availability("basis_type==lcao");
         read_sync_int(input.deepks_v_delta);
@@ -340,6 +388,9 @@ This parameter selects direct labels only. Leave it at 0 when deepks_grad is tru
     }
     {
         Input_Item item("deepks_out_unittest");
+        const bool declared_default = false;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.add_choice_requirement({"true"}, "deepks_out_labels==1 and deepks_scf==true");
         item.annotation = "if set 1, prints intermediate quantities that shall "
                           "be used for making unit test";
@@ -348,7 +399,7 @@ This parameter selects direct labels only. Leave it at 0 when deepks_grad is tru
         item.description = "generate files for constructing DeePKS unit test"
                           "\n\n[NOTE] Not relevant when running actual calculations. "
                           "When set to 1, ABACUS needs to be run with only 1 process.";
-        item.default_value = "False";
+
         item.unit = "";
         read_sync_bool(input.deepks_out_unittest);
         item.check_value = [](const Input_Item& item, const Parameter& para) {

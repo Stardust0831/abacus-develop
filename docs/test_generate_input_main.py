@@ -6,6 +6,49 @@ from generate_input_main import generate_parameter_markdown
 
 
 class InputDomainDocumentationTest(unittest.TestCase):
+    def test_vector_tuple_alias_and_atomic_contracts_are_rendered(self):
+        rendered = generate_parameter_markdown(
+            {'name': 'example', 'empty_string': True, 'default_resolution': {
+                'fallback': {'formula': 'repeat(context_species, 2)'},
+                'context': 'atomic', 'pending': '0', 'partial': '0 8',
+                'token_counts': [1, 2], 'normalization': 'dir(value)',
+                'length': '2', 'repeat_single': True,
+                'aliases': [{'from': 'old', 'to': 'new'}],
+                'constraints': [{'formula': 'value >= 0', 'message': 'nonnegative'}]}}, {})
+        for expected in ('bare keyword', 'atomic boundary', 'automatic marker is `0`',
+                         'Accepts 1, 2 tokens', 'components of `[0 8]`',
+                         'One supplied value repeats', 'Alias `old` resolves to `new`',
+                         'dir(value)', 'nonnegative'):
+            self.assertIn(expected, rendered)
+
+    def test_default_formula_and_presence_share_registry_references(self):
+        rendered = generate_parameter_markdown(
+            {'name': 'ecutwfc', 'default_value': 'stale prose must not win',
+             'default_resolution': {'fallback': {'value': 50}, 'cases': [
+                 {'role': 'default', 'supplied': 'ecutrho', 'reference': 'ecutrho', 'factor': 0.25},
+                 {'role': 'default', 'omitted': 'ecutrho', 'when': 'basis_type==lcao', 'value': 100}]}},
+            {'ecutrho': '#ecutrho', 'basis_type': '#basis-type'},
+        )
+        self.assertIn('[`ecutrho`](#ecutrho) is explicitly supplied', rendered)
+        self.assertIn('0.25 × [`ecutrho`](#ecutrho)', rendered)
+        self.assertIn('[`ecutrho`](#ecutrho) is omitted and [`basis_type`](#basis-type)==lcao', rendered)
+        self.assertIn('| Otherwise | `50` |', rendered)
+        self.assertNotIn('stale prose', rendered)
+
+    def test_required_default_and_inactive_storage_are_distinct(self):
+        rendered = generate_parameter_markdown(
+            {'name': 'cal_stress', 'default_resolution': {
+                'fallback': {'value': False}, 'cases': [
+                    {'role': 'required', 'when': 'md_type==npt', 'required_by': 'md_type', 'value': True}]}},
+            {'md_type': '#md-type'},
+        )
+        self.assertIn('(required by [`md_type`](#md-type)) | `true` |', rendered)
+        self.assertIn('Requirements also apply to explicit input', rendered)
+        inactive = generate_parameter_markdown(
+            {'name': 'inactive', 'default_resolution': {'fallback': {'inactive': True}}}, {})
+        self.assertIn('Inactive; no public default', inactive)
+        self.assertNotIn('-1', inactive)
+
     def test_integer_choices_include_zero(self):
         rendered = generate_parameter_markdown(
             {"name": "gga_grad", "type": "Integer", "allowed_values": [0, 1, 2]}, {}

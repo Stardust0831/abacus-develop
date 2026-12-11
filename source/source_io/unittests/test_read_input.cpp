@@ -40,9 +40,16 @@ int main(int argc, char** argv)
 
     const std::string filename = argv[1];
     ModuleIO::ReadInput reader(rank);
-    reader.check_ntype_flag = false;
+    reader.check_ntype_flag = filename.find("structure_") != std::string::npos;
     Parameter input;
+    input.set_pal_param(rank, process_count, thread_count);
     reader.read_parameters(input, filename);
+    if (input.inp.suffix == "defaults_context")
+    {
+        std::printf("Context defaults received: %d %d %zu %zu %d %.17g %.17g\n", input.inp.ntype,
+                    input.inp.diago_proc, input.inp.l_channel.size(), input.inp.hubbard_u_eV.size(),
+                    input.inp.out_chg.at(0), input.inp.smearing_sigma, input.mdp.md_plast);
+    }
     if (input.inp.suffix == "force_bcast")
     {
         std::printf("Required defaults received: %d %d %s %d\n", input.inp.cal_force, input.inp.cal_stress,

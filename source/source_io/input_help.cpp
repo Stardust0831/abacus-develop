@@ -342,6 +342,37 @@ std::string yaml_quote_if_needed(const std::string& value) {
     return result;
 }
 
+void emit_default_expression(std::ostream& os, const DefaultExpression& expression, const std::string& indent)
+{
+    if (!expression.formula_text.empty())
+    {
+        os << indent << "formula: " << yaml_quote_if_needed(expression.formula_text) << "\n";
+    }
+    else if (expression.reference.empty())
+    {
+        const std::string value = expression.literal.format();
+        os << indent << "value: " << yaml_quote_if_needed(value) << "\n";
+    }
+    else
+    {
+        os << indent << "reference: " << yaml_quote_if_needed(expression.reference) << "\n";
+        os << indent << "factor: " << expression.factor << "\n";
+    }
+}
+
+void emit_default_cases(std::ostream& os, const std::vector<DefaultCase>& cases, const std::string& role)
+{
+    for (const DefaultCase& rule : cases)
+    {
+        const std::string when = rule.predicate.formula_text.empty() ? rule.when.to_string() : rule.predicate.formula_text;
+        os << "        - role: " << role << "\n";
+        os << "          when: " << yaml_quote_if_needed(when) << "\n";
+        if (!rule.supplied.empty()) { os << "          supplied: " << rule.supplied << "\n"; }
+        if (!rule.omitted.empty()) { os << "          omitted: " << rule.omitted << "\n"; }
+        if (!rule.required_by.empty()) { os << "          required_by: " << rule.required_by << "\n"; }
+        emit_default_expression(os, rule.result, "          ");
+    }
+}
 }  // anonymous namespace (YAML helpers)
 
 // Static member definitions
@@ -363,6 +394,7 @@ void ParameterHelp::build_registry() {
 
     for (const std::pair<std::string, ModuleIO::Input_Item>& pair : input_lists) {
         const ModuleIO::Input_Item& item = pair.second;
+        if (item.internal) { continue; }
         ParameterMetadata meta;
         meta.name = item.label;
         meta.category = item.category;
@@ -374,6 +406,7 @@ void ParameterHelp::build_registry() {
         meta.allowed_values = item.domain.format_choices();
         meta.value_rule = item.domain.format_rule();
         meta.requirements = item.domain.format_requirements();
+        meta.empty_string = item.domain.accepts_empty_string();
 
         // Pre-compute lowercase name for fast fuzzy matching
         meta.name_lowercase = to_lowercase(item.label);
@@ -418,8 +451,10 @@ bool ParameterHelp::show_parameter_help(const std::string& key, std::ostream& os
     }
 
     if (!meta.default_value.empty()) {
-        os << "Default:   " << meta.default_value << "\n";
+        const std::string default_value = "Default:   " + meta.default_value;
+        os << word_wrap(default_value, MAX_WIDTH, INDENT_SIZE, 0) << "\n";
     }
+    if (meta.empty_string) { os << "Empty value: a bare keyword supplies an empty string.\n"; }
 
     if (!meta.category.empty()) {
         os << "Category:  " << meta.category << "\n";
@@ -509,13 +544,14 @@ void ParameterHelp::generate_yaml(std::ostream& os) {
         const ModuleIO::Input_Item& item = pair.second;
 
         // Skip items without a category (undocumented internal items)
-        if (item.category.empty()) {
+        if (item.internal) {
             continue;
         }
 
         os << "  - name: " << yaml_quote_if_needed(item.label) << "\n";
         os << "    category: " << yaml_quote_if_needed(item.category) << "\n";
         os << "    type: " << yaml_quote_if_needed(item.type) << "\n";
+        if (item.domain.accepts_empty_string()) { os << "    empty_string: true\n"; }
 
         if (!item.domain.choices().empty()) {
             os << "    allowed_values: [";
@@ -548,6 +584,80 @@ void ParameterHelp::generate_yaml(std::ostream& os) {
         }
 
         os << "    default_value: " << yaml_quote_if_needed(item.default_value) << "\n";
+        if (item.defaults.enabled())
+        {
+            const std::string stage = default_stage_name(item.defaults.stage());
+            const std::string context = item.defaults.stage() >= DefaultStage::Structure ? stage : "input";
+            os << "    default_resolution:\n      context: " << context << "\n      stage: " << stage << "\n";
+            if (item.defaults.deferred())
+            {
+                const std::string pending = item.defaults.pending().format();
+                os << "      pending: " << yaml_quote_if_needed(pending) << "\n";
+            }
+            if (item.domain.is_tuple())
+            {
+                const std::string partial = item.defaults.partial().format();
+                os << "      partial: " << yaml_quote_if_needed(partial) << "\n";
+                os << "      token_counts: [";
+                const std::vector<int>& counts = item.domain.tuple_counts();
+                for (std::size_t index = 0; index < counts.size(); ++index)
+                {
+                    if (index != 0) { os << ", "; }
+                    os << counts[index];
+                }
+                os << "]\n";
+            }
+            if (!item.defaults.normalizer().formula_text.empty())
+            {
+                const std::string formula = item.defaults.normalizer().format();
+                os << "      normalization: " << yaml_quote_if_needed(formula) << "\n";
+            }
+            if (!item.defaults.aliases().empty())
+            {
+                os << "      aliases:\n";
+                for (const std::pair<InputValue, InputValue>& alias : item.defaults.aliases())
+                {
+                    const std::string from = alias.first.format();
+                    const std::string to = alias.second.format();
+                    os << "        - from: " << yaml_quote_if_needed(from) << "\n";
+                    os << "          to: " << yaml_quote_if_needed(to) << "\n";
+                }
+            }
+            if (!item.defaults.constraints().empty())
+            {
+                os << "      constraints:\n";
+                for (const std::pair<DefaultExpression, std::string>& constraint : item.defaults.constraints())
+                {
+                    const std::string formula = constraint.first.format();
+                    os << "        - formula: " << yaml_quote_if_needed(formula) << "\n";
+                    os << "          message: " << yaml_quote_if_needed(constraint.second) << "\n";
+                }
+            }
+            if (item.defaults.has_shape())
+            {
+                const std::string length = item.defaults.length().format();
+                os << "      length: " << yaml_quote_if_needed(length) << "\n";
+                os << "      repeat_single: " << item.defaults.repeat_single() << "\n";
+            }
+            if (!item.defaults.automatic_values().empty())
+            {
+                os << "      automatic:\n";
+                for (const InputValue& marker : item.defaults.automatic_values())
+                {
+                    const std::string value = marker.format();
+                    os << "        - " << yaml_quote_if_needed(value) << "\n";
+                }
+            }
+            os << "      fallback:\n";
+            if (item.defaults.inactive_fallback()) { os << "        inactive: true\n"; }
+            else { emit_default_expression(os, item.defaults.fallback(), "        "); }
+            if (!item.defaults.cases().empty() || !item.defaults.requirements().empty())
+            {
+                os << "      cases:\n";
+                emit_default_cases(os, item.defaults.requirements(), "required");
+                emit_default_cases(os, item.defaults.cases(), "default");
+            }
+        }
         os << "    unit: " << yaml_quote_if_needed(item.unit) << "\n";
         os << "    availability: " << yaml_quote_if_needed(item.get_availability()) << "\n";
     }

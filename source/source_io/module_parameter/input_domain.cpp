@@ -141,6 +141,11 @@ std::string describe_values(const InputValues& values, const InputRequirement& r
 }
 } // namespace
 
+InputValue parse_input_scalar(const Kind kind, const std::string& token)
+{
+    return parse_scalar(kind, token);
+}
+
 InputValue::InputValue(int value) : kind(Kind::Integer)
 {
     numbers.push_back(static_cast<double>(value));
@@ -208,12 +213,77 @@ std::string input_diagnostic(const std::string& label, const std::string& value,
            + "\nSee " + input_manual_link(label) + "\n";
 }
 
+void InputValue::assign_to(int& value) const { value = static_cast<int>(numbers.at(0)); }
+void InputValue::assign_to(double& value) const { value = numbers.at(0); }
+void InputValue::assign_to(bool& value) const { value = numbers.at(0) != 0; }
+void InputValue::assign_to(std::string& value) const { value = strings.at(0); }
+void InputValue::assign_to(std::vector<int>& value) const
+{
+    value.assign(numbers.begin(), numbers.end());
+}
+void InputValue::assign_to(std::vector<double>& value) const { value = numbers; }
+void InputValue::assign_to(std::vector<std::string>& value) const { value = strings; }
+
+void InputDomain::bind(const Kind kind, const std::function<InputValue(const Parameter&)>& getter,
+                       const std::function<void(Parameter&, const InputValue&)>& setter)
+{
+    bind(kind, getter);
+    setter_ = setter;
+}
+
+void InputDomain::assign(Parameter& input, const InputValue& value) const
+{
+    if (!setter_) { throw std::invalid_argument("INPUT default has no typed storage binding."); }
+    if (kind_ != value.kind) { throw std::invalid_argument("INPUT storage binding type mismatch."); }
+    setter_(input, value);
+}
+
 void InputDomain::bind(const Kind kind, const std::function<InputValue(const Parameter&)>& getter)
 {
     kind_ = kind;
     getter_ = getter;
 }
 void InputDomain::scalar() { scalar_ = true; }
+void InputDomain::allow_empty_string() { allow_empty_string_ = true; }
+bool InputDomain::accepts_empty_string() const { return allow_empty_string_; }
+
+void InputDomain::tuple(const std::vector<Kind>& fields, const std::vector<int>& counts,
+                        const bool boolean_integer)
+{
+    tuple_fields_ = fields;
+    tuple_counts_ = counts;
+    tuple_boolean_integer_ = boolean_integer;
+}
+bool InputDomain::is_tuple() const { return !tuple_fields_.empty(); }
+const std::vector<Kind>& InputDomain::tuple_fields() const { return tuple_fields_; }
+const std::vector<int>& InputDomain::tuple_counts() const { return tuple_counts_; }
+bool InputDomain::tuple_boolean_integer() const { return tuple_boolean_integer_; }
+
+InputValue InputDomain::parse_tuple(const std::vector<std::string>& tokens) const
+{
+    const int count = static_cast<int>(tokens.size());
+    if (std::find(tuple_counts_.begin(), tuple_counts_.end(), count) == tuple_counts_.end())
+    {
+        std::string expected;
+        for (const int allowed : tuple_counts_) { expected += " " + std::to_string(allowed); }
+        throw std::invalid_argument("Expected token count in {" + expected + " }.");
+    }
+    InputValue result;
+    result.kind = kind_;
+    for (std::size_t index = 0; index < tokens.size(); ++index)
+    {
+        InputValue field;
+        try { field = parse_scalar(tuple_fields_.at(index), tokens[index]); }
+        catch (const std::exception&)
+        {
+            if (!tuple_boolean_integer_ || index != 0) { throw; }
+            field = parse_scalar(Kind::Boolean, tokens[index]);
+        }
+        if (kind_ == Kind::StringVector) { result.strings.push_back(field.strings.at(0)); }
+        else { result.numbers.push_back(field.numbers.at(0)); }
+    }
+    return result;
+}
 void InputDomain::set_choices(const std::vector<std::string>& choices)
 {
     const std::set<std::string> unique(choices.begin(), choices.end());
@@ -257,8 +327,9 @@ std::vector<AvailabilityCondition> InputDomain::choice_defaults(const InputValue
 }
 bool InputDomain::empty() const { return !scalar_; }
 bool InputDomain::bound() const { return static_cast<bool>(getter_); }
-bool InputDomain::can_write(const Parameter& input) const
+bool InputDomain::can_write(const Parameter& input, const InputValues& values) const
 {
+    if (!evaluate_input_condition(active_when_, values)) { return false; }
     if (empty() || !bound()) { return true; }
     const InputValue resolved = value(input);
     return accepts(resolved);
@@ -268,6 +339,7 @@ InputValue InputDomain::value(const Parameter& input) const { return getter_(inp
 std::string InputDomain::format_choices() const { return join(choices_, ", "); }
 std::string InputDomain::format_rule() const { return rule_.to_string(); }
 const std::vector<std::string>& InputDomain::choices() const { return choices_; }
+const std::vector<InputRequirement>& InputDomain::requirements() const { return requirements_; }
 
 std::string InputDomain::format_requirements() const
 {
@@ -283,6 +355,24 @@ std::string InputDomain::format_requirements() const
 
 void InputDomain::validate_schema(const std::string& label, const std::map<std::string, Kind>& types) const
 {
+    if (allow_empty_string_ && kind_ != Kind::String)
+    {
+        throw std::invalid_argument("Empty string syntax requires String storage: " + label);
+    }
+    if (is_tuple())
+    {
+        if (!bound() || (kind_ != Kind::IntegerVector && kind_ != Kind::RealVector && kind_ != Kind::StringVector))
+        {
+            throw std::invalid_argument("Missing tuple INPUT binding for " + label);
+        }
+        for (const int count : tuple_counts_)
+        {
+            if (count <= 0 || count > tuple_fields_.size())
+            {
+                throw std::invalid_argument("Invalid tuple INPUT token count for " + label);
+            }
+        }
+    }
     if (scalar_)
     {
         if (!bound() || (kind_ != Kind::Integer && kind_ != Kind::Real && kind_ != Kind::String && kind_ != Kind::Boolean))
@@ -329,6 +419,16 @@ std::string InputDomain::expected() const
 
 std::string InputDomain::validate_explicit(const std::string& label, const std::vector<std::string>& tokens) const
 {
+    if (allow_empty_string_ && tokens.empty()) { return ""; }
+    if (is_tuple())
+    {
+        try { parse_tuple(tokens); return ""; }
+        catch (const std::exception& error)
+        {
+            const std::string supplied = join(tokens, " ");
+            return input_diagnostic(label, supplied, "supplied", error.what());
+        }
+    }
     if (empty()) { return ""; }
     if (tokens.size() == 1)
     {

@@ -201,7 +201,7 @@ void ReadInput::add_td_real_item(Input_Item& item, std::vector<double> Input_par
 {
     item.category = "Real-Time TDDFT (Common)";
     item.type = "Vector of Real";
-    item.default_value = default_value;
+
     item.unit = unit;
     item.set_availability(availability);
     item.read_value = [field](const Input_Item& item, Parameter& para) {
@@ -217,6 +217,9 @@ void ReadInput::item_rt_tddft()
     // Please preserve this ordering when adding new parameters.
     {
         Input_Item item("td_orthonormal");
+        const std::string declared_default = "cholesky";
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.domain.set_choices({"cholesky", "lowdin", "newton_schulz", "none"});
         item.annotation = "orthonormalization method for PW real-time propagation";
         item.category = "Real-Time TDDFT (PW)";
@@ -228,7 +231,7 @@ void ReadInput::item_rt_tddft()
 * `none`: Disable orthonormalization.
 
 [NOTE] Orthonormalization is applied after each wavefunction propagation. With orthonormalization enabled, the propagated Gram matrix must differ from the identity by at most `1e-6` (single precision) or `1e-12` (double precision) per element; unsuccessful corrections stop the calculation. Wavefunctions within this tolerance are left unchanged. Nonfinite or nonpositive orbital norms are rejected even with `none`.)";
-        item.default_value = "cholesky";
+
         item.unit = "";
         item.set_availability("esolver_type==tddft and basis_type==pw");
         read_sync_string(input.td_orthonormal);
@@ -236,6 +239,9 @@ void ReadInput::item_rt_tddft()
     }
     {
         Input_Item item("td_out_stat");
+        const bool declared_default = false;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "output PW real-time conservation diagnostics";
         item.category = "Real-Time TDDFT (PW)";
         item.type = "Boolean";
@@ -257,7 +263,7 @@ The energies use the generalized Kohn-Sham free-energy functional $F$, including
 For Fermi-Dirac smearing, $E_{\mathrm{sm}}=-T_{\mathrm{e}}S$ is the electronic entropy term; other smearing methods use their corresponding generalized entropy contribution.
 
 Here $\rho$, $Z_I$, and $\boldsymbol{R}_I$ denote the electron number density, ionic valence charge, and ionic position. The electron's external scalar potential energy is $V_{\mathrm{ext}}(\boldsymbol{r},t)=e\boldsymbol{E}(t)\cdot\boldsymbol{r}$ for a uniform field in the length gauge, where $e$ is the positive elementary charge. In the velocity gauge, $V_{\mathrm{ext}}=0$.)";
-        item.default_value = "false";
+
         item.unit = "";
         item.set_availability("esolver_type==tddft and basis_type==pw");
         read_sync_bool(input.td_out_stat);
@@ -265,13 +271,16 @@ Here $\rho$, $Z_I$, and $\boldsymbol{R}_I$ denote the electron number density, i
     }
     {
         Input_Item item("td_max_halvings");
+        const int declared_default = 0;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         const std::string depth_rule = "value>=0 and value<" + std::to_string(std::numeric_limits<int>::digits);
         item.domain.set_rule(depth_rule);
         item.annotation = "maximum depth of PW real-time half-step retries";
         item.category = "Real-Time TDDFT (PW)";
         item.type = "Integer";
         item.description = R"(Maximum number of recursive halvings of an electronic propagation interval when self-consistency fails. Zero disables retries. The smallest internal time step is `td_dt / 2^td_max_halvings`.)";
-        item.default_value = "0";
+
         item.unit = "";
         item.set_availability("esolver_type==tddft and basis_type==pw");
         read_sync_int(input.td_max_halvings);
@@ -279,12 +288,15 @@ Here $\rho$, $Z_I$, and $\boldsymbol{R}_I$ denote the electron number density, i
     }
     {
         Input_Item item("td_scf_nmax");
+        const int declared_default = 100;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.domain.set_rule("value>=2");
         item.annotation = "SCF iteration limit per real-time propagation attempt";
         item.category = "Real-Time TDDFT (Common)";
         item.type = "Integer";
         item.description = "Maximum number of electronic self-consistency iterations per real-time propagation interval in PW and LCAO calculations. This parameter is independent of `scf_nmax`.";
-        item.default_value = "100";
+
         item.unit = "";
         item.set_availability("esolver_type==tddft");
         read_sync_int(input.td_scf_nmax);
@@ -292,6 +304,9 @@ Here $\rho$, $Z_I$, and $\boldsymbol{R}_I$ denote the electron number density, i
     }
     {
         Input_Item item("td_out_mag");
+        const std::string declared_default = "voronoi";
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.domain.set_choices({"voronoi", "onsite", "none"});
         item.annotation = "RT-TDDFT spinor magnetic moment output";
         item.category = "Real-Time TDDFT (PW)";
@@ -302,7 +317,7 @@ Here $\rho$, $Z_I$, and $\boldsymbol{R}_I$ denote the electron number density, i
 * `none`: Disable these two files.
 
 Total moments always come from the magnetization density. Atomic onsite moments need not sum to the total. Moments follow the ABACUS Pauli convention in Bohr magnetons.)";
-        item.default_value = "voronoi";
+
         item.unit = "";
         item.set_availability("esolver_type==tddft and basis_type==pw and nspin==4");
         read_sync_string(input.td_out_mag);
@@ -310,6 +325,9 @@ Total moments always come from the magnetization density. Atomic onsite moments 
     }
     {
         Input_Item item("td_out_torque");
+        const bool declared_default = false;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "output PW spin angular momentum torques";
         item.category = "Real-Time TDDFT (PW)";
         item.type = "Boolean";
@@ -322,7 +340,7 @@ $$\boldsymbol{\tau}_{\mathrm{SOC}}=\mathrm{i}\sum_{n\boldsymbol{k}}f_{n\boldsymb
 Here $\hat{\boldsymbol{S}}=\boldsymbol{\sigma}/2$, with $\boldsymbol{\sigma}$ the Pauli matrices, and $f_{n\boldsymbol{k}}$ includes occupations and k-point weights. $\hat{V}_{\mathrm{xc}}$ is the spin-dependent exchange-correlation potential, and $\hat{V}_{\mathrm{SOC}}$ is the SOC part of the nonlocal pseudopotential.
 
 The torques describe changes in spin angular momentum $\boldsymbol{S}=\boldsymbol{M}/2$, where $\boldsymbol{M}$ follows the ABACUS Pauli convention. Atomic SOC contributions use the corresponding atomic pseudopotential terms.)";
-        item.default_value = "false";
+
         item.unit = "";
         item.set_availability("esolver_type==tddft and basis_type==pw and nspin==4");
         read_sync_bool(input.td_out_torque);
@@ -330,6 +348,9 @@ The torques describe changes in spin angular momentum $\boldsymbol{S}=\boldsymbo
     }
     {
         Input_Item item("td_out_spincur");
+        const bool declared_default = false;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "output PW spin angular momentum current";
         item.category = "Real-Time TDDFT (PW)";
         item.type = "Boolean";
@@ -340,7 +361,7 @@ $$J_i^a=\frac{1}{2\Omega}\sum_{n\boldsymbol{k}}f_{n\boldsymbol{k}}\Braket{\psi_{
 Here $\Omega$ is the cell volume, $f_{n\boldsymbol{k}}$ includes occupations and k-point weights, $\sigma_a$ is a Pauli matrix, and $\hat{v}_i$ is the velocity operator including the nonlocal pseudopotential contribution.
 
 Components are ordered $xx,xy,xz,yx,yy,yz,zx,zy,zz$, with flow direction first and spin polarization second.)";
-        item.default_value = "false";
+
         item.unit = "";
         item.set_availability("esolver_type==tddft and basis_type==pw and nspin==4");
         read_sync_bool(input.td_out_spincur);
@@ -348,6 +369,9 @@ Components are ordered $xx,xy,xz,yx,yy,yz,zx,zy,zz$, with flow direction first a
     }
     {
         Input_Item item("lin_solver");
+        const std::string declared_default = "gmres";
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.domain.set_choices({"bicgstab", "cgs", "gmres"});
         item.annotation = "linear solver for real-time propagation";
         item.category = "Real-Time TDDFT (PW)";
@@ -358,7 +382,7 @@ Components are ordered $xx,xy,xz,yx,yy,yz,zx,zy,zz$, with flow direction first a
 * `gmres`: Restarted generalized minimal residual (GMRES) method, controlled by `lin_gmres_restart`.
 
 The initial ground-state diagonalization is controlled by `ks_solver`.)";
-        item.default_value = "gmres";
+
         item.unit = "";
         item.set_availability("esolver_type==tddft and basis_type==pw and td_propagator==0");
         read_sync_string(input.lin_solver);
@@ -366,6 +390,9 @@ The initial ground-state diagonalization is controlled by `ks_solver`.)";
     }
     {
         Input_Item item("lin_precond");
+        const std::string declared_default = "kinetic_recycle";
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.domain.set_choices({"kinetic", "kinetic_recycle", "kinetic_subspace", "none"});
         item.annotation = "right preconditioner for PW real-time propagation";
         item.category = "Real-Time TDDFT (PW)";
@@ -377,7 +404,7 @@ The initial ground-state diagonalization is controlled by `ks_solver`.)";
 * `none`: Disable preconditioning.
 
 Preconditioning changes the convergence rate, while `lin_thr` still controls the residual of the original equation.)";
-        item.default_value = "kinetic_recycle";
+
         item.unit = "";
         item.set_availability("esolver_type==tddft and basis_type==pw and td_propagator==0");
         read_sync_string(input.lin_precond);
@@ -385,6 +412,9 @@ Preconditioning changes the convergence rate, while `lin_thr` still controls the
     }
     {
         Input_Item item("lin_thr");
+        const double declared_default = 0.0;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.domain.set_rule("value>=0");
         item.annotation = "residual tolerance of the linear solver";
         item.category = "Real-Time TDDFT (PW)";
@@ -394,7 +424,7 @@ Preconditioning changes the convergence rate, while `lin_thr` still controls the
 * `cgs`: Require $\lVert\boldsymbol{r}\rVert\leqslant\tau\lVert\boldsymbol{b}\rVert$ for nonzero $\boldsymbol{b}$, or $\lVert\boldsymbol{r}\rVert\leqslant\tau$ for zero $\boldsymbol{b}$.
 
 All methods check the residual at the end of the linear solve, before orthonormalization. GMRES can use explicit residual reconstruction with periodic independent checks when `lin_reconstruct` is enabled. Subsequent orthonormalization uses a separate orthogonality tolerance and does not guarantee that the corrected wavefunctions satisfy the same linear residual tolerance.)";
-        item.default_value = "0";
+
         item.unit = "";
         item.set_availability("esolver_type==tddft and basis_type==pw and td_propagator==0");
         read_sync_double(input.lin_thr);
@@ -402,12 +432,15 @@ All methods check the residual at the end of the linear solve, before orthonorma
     }
     {
         Input_Item item("lin_maxiter");
+        const int declared_default = 500;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.domain.set_rule("value>0");
         item.annotation = "maximum iterations per linear solve";
         item.category = "Real-Time TDDFT (PW)";
         item.type = "Integer";
         item.description = "Positive maximum number of iterations for each PW real-time linear solve. Failure to converge stops the calculation. Initial-state self-consistency uses `scf_nmax`; real-time self-consistency uses `td_scf_nmax`.";
-        item.default_value = "500";
+
         item.unit = "";
         item.set_availability("esolver_type==tddft and basis_type==pw and td_propagator==0");
         read_sync_int(input.lin_maxiter);
@@ -415,12 +448,15 @@ All methods check the residual at the end of the linear solve, before orthonorma
     }
     {
         Input_Item item("lin_gmres_restart");
+        const int declared_default = 20;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.domain.set_rule("value>0");
         item.annotation = "Arnoldi dimension of restarted GMRES";
         item.category = "Real-Time TDDFT (PW)";
         item.type = "Integer";
         item.description = "Positive maximum Arnoldi dimension per GMRES cycle. `lin_maxiter` limits the total iterations across all cycles.";
-        item.default_value = "20";
+
         item.unit = "";
         item.set_availability("esolver_type==tddft and basis_type==pw and td_propagator==0 and lin_solver==gmres");
         read_sync_int(input.lin_gmres_restart);
@@ -428,11 +464,14 @@ All methods check the residual at the end of the linear solve, before orthonorma
     }
     {
         Input_Item item("td_cn_init");
+        const bool declared_default = true;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "CN subspace initial guess and residual reuse";
         item.category = "Real-Time TDDFT (PW)";
         item.type = "Boolean";
         item.description = R"(Project the Crank-Nicolson equation $\boldsymbol{L}\boldsymbol{x}=\boldsymbol{b}$ onto the previous-time wavefunction subspace to initialize the first propagation solve of each time step. With those wavefunctions as the columns of $\boldsymbol{U}$, the projected initial guess is $\boldsymbol{x}_0=\boldsymbol{U}(\boldsymbol{U}^{\dagger}\boldsymbol{L}\boldsymbol{U})^{-1}\boldsymbol{U}^{\dagger}\boldsymbol{b}$. Evaluate and reuse the initial residual $\boldsymbol{r}_0=\boldsymbol{b}-\boldsymbol{L}\boldsymbol{x}_0$ using the stored subspace operator images $\boldsymbol{L}\boldsymbol{U}$, without an additional Hamiltonian application. Available with all linear solvers and preconditioners; later self-consistency iterations retain their current wavefunction guess.)";
-        item.default_value = "true";
+
         item.unit = "";
         item.set_availability("esolver_type==tddft and basis_type==pw and td_propagator==0");
         read_sync_bool(input.td_cn_init);
@@ -440,6 +479,9 @@ All methods check the residual at the end of the linear solve, before orthonorma
     }
     {
         Input_Item item("lin_reconstruct");
+        const bool declared_default = true;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "explicit GMRES residual reconstruction";
         item.category = "Real-Time TDDFT (PW)";
         item.type = "Boolean";
@@ -448,7 +490,7 @@ All methods check the residual at the end of the linear solve, before orthonorma
 Use an internal tolerance of 0.8 times the effective `lin_thr` and independently verify the first solve at each k point and every 16 solves thereafter, with additional independent checks when needed. Failed reconstruction checks trigger a true-residual restart within `lin_maxiter`.
 
 Only effective for `lin_solver=gmres`; ignored otherwise.)";
-        item.default_value = "true";
+
         item.unit = "";
         item.set_availability("esolver_type==tddft and basis_type==pw and td_propagator==0 and lin_solver==gmres");
         read_sync_bool(input.lin_reconstruct);
@@ -456,12 +498,15 @@ Only effective for `lin_solver=gmres`; ignored otherwise.)";
     }
     {
         Input_Item item("estep_per_md");
+        const int declared_default = 1;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.domain.set_rule("value>0");
         item.annotation = "steps of force change";
         item.category = "Real-Time TDDFT (Common)";
         item.type = "Integer";
         item.description = "The number of electronic propagation steps between two ionic steps.";
-        item.default_value = "1";
+
         item.unit = "";
         item.set_availability("esolver_type==tddft");
         read_sync_int(input.estep_per_md);
@@ -470,27 +515,30 @@ Only effective for `lin_solver=gmres`; ignored otherwise.)";
     // real time TDDFT
     {
         Input_Item item("td_dt");
+
+        const DefaultExpression resolved_default = DefaultExpression::formula("select(esolver_type == 'tddft', md_dt / estep_per_md, -1.0)");
+        item.defaults.set(DefaultStage::Numerical, resolved_default);
+        const double automatic_token = -1.0;
+        const InputValue automatic_value(automatic_token);
+        item.defaults.automatic(automatic_value);
         item.domain.set_rule("value>0");
         item.domain.set_active_when("esolver_type==tddft");
         item.annotation = "time step for evolving wavefunction";
         item.category = "Real-Time TDDFT (Common)";
         item.type = "Real";
-        item.description = R"(The time step used for electronic propagation. If `td_dt` is not specified, it is set to `md_dt / estep_per_md`. If `td_dt` is specified explicitly, `md_dt` is reset to `td_dt * estep_per_md`.)";
-        item.default_value = "md_dt / estep_per_md";
+        item.description = R"(The time step used for electronic propagation. For RT-TDDFT, omitted `td_dt` resolves to `md_dt / estep_per_md`; an explicit `td_dt` supplies an omitted `md_dt` as `td_dt * estep_per_md`. When both are explicit they must agree, otherwise INPUT is rejected.)";
+
         item.unit = "fs";
         item.set_availability("esolver_type==tddft");
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            if (para.input.esolver_type == "tddft" && para.input.td_dt == -1.0)
-            {
-                GlobalV::ofs_running << "td_dt don't exist, set td_dt with md_dt" << std::endl;
-                para.input.td_dt = para.input.mdp.md_dt / para.input.estep_per_md;
-            }
-        };
+
         read_sync_double(input.td_dt);
         this->add_item(item);
     }
     {
         Input_Item item("td_edm");
+        const int declared_default = 0;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.domain.set_choices({"0", "1"});
         item.annotation = "the method to calculate the energy density matrix";
         item.category = "Real-Time TDDFT (LCAO)";
@@ -498,7 +546,7 @@ Only effective for `lin_solver=gmres`; ignored otherwise.)";
         item.description = R"(Method used to calculate the energy-density matrix for the overlap contribution to forces in LCAO RT-TDDFT.
 * `0`: Use $\mathrm{EDM}_{\boldsymbol{k}}=\frac{1}{2}\left(S_{\boldsymbol{k}}^{-1}H_{\boldsymbol{k}}\rho_{\boldsymbol{k}}+\rho_{\boldsymbol{k}}H_{\boldsymbol{k}}S_{\boldsymbol{k}}^{-1}\right)$.
 * `1`: Use the ground-state eigenvalue-weighted expression $\mathrm{EDM}_{\mu\nu,\boldsymbol{k}}=\sum_i w_{i\boldsymbol{k}}\epsilon_{i\boldsymbol{k}}C_{\mu i,\boldsymbol{k}}C_{\nu i,\boldsymbol{k}}^*$. This expression is deprecated for RT-TDDFT and is generally not valid when the propagated wave functions are not Hamiltonian eigenstates.)";
-        item.default_value = "0";
+
         item.unit = "";
         item.set_availability("esolver_type==tddft and basis_type==lcao");
         read_sync_int(input.td_edm);
@@ -506,13 +554,16 @@ Only effective for `lin_solver=gmres`; ignored otherwise.)";
     }
     {
         Input_Item item("td_print_eij");
+        const double declared_default = -1.0;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "print eij or not";
         item.category = "Real-Time TDDFT (Common)";
         item.type = "Real";
         item.description = R"(Controls output of the propagated-state Hamiltonian matrix elements $E_{ij}=\Braket{\psi_i | \hat{H} | \psi_j}$ to the running log. The printed band indices $i$ and $j$ are global indices. Both the threshold and the printed matrix elements are in Ry.
 * $\lt 0$: Disable the output.
 * $\geqslant 0$: Print an element when either $\left|\operatorname{Re}E_{ij}\right|$ or $\left|\operatorname{Im}E_{ij}\right|$ is greater than or equal to `td_print_eij`.)";
-        item.default_value = "-1";
+
         item.unit = "Ry";
         item.set_availability("esolver_type==tddft");
         read_sync_double(input.td_print_eij);
@@ -520,6 +571,9 @@ Only effective for `lin_solver=gmres`; ignored otherwise.)";
     }
     {
         Input_Item item("td_propagator");
+        const int declared_default = 0;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.domain.set_choices({"0", "1", "2", "3"});
         item.domain.add_requirement("esolver_type==tddft and basis_type==pw", "td_propagator in [0, 2]");
         item.domain.add_requirement("esolver_type==tddft and basis_type==lcao and device==gpu", "td_propagator==0");
@@ -539,7 +593,7 @@ For a nonorthogonal LCAO basis:
 * `3`: Crank-Nicolson, $\left[S+\mathrm{i}H\Delta t/2\right]\psi(t+\Delta t)=\left[S-\mathrm{i}H\Delta t/2\right]\psi(t)$. The linear system is solved directly.
 
 [NOTE] PW supports methods `0` and `2` on CPU and GPU. LCAO supports methods `0` through `3` on CPU and only method `0` on GPU.)";
-        item.default_value = "0";
+
         item.unit = "";
         item.set_availability("esolver_type==tddft");
         read_sync_int(input.propagator);
@@ -547,6 +601,9 @@ For a nonorthogonal LCAO basis:
     }
     {
         Input_Item item("td_exp_method");
+        const std::string declared_default = "lanczos";
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.domain.set_choices({"lanczos", "taylor"});
         item.annotation = "exponential algorithm for PW ETRS";
         item.category = "Real-Time TDDFT (PW)";
@@ -554,7 +611,7 @@ For a nonorthogonal LCAO basis:
         item.description = R"(Algorithm used to evaluate $\exp(-\mathrm{i}\tau\boldsymbol{H})\boldsymbol{\psi}$ for Enforced time-reversal symmetry (ETRS) propagation with a plane-wave basis. The Hamiltonian $\boldsymbol{H}$ is held fixed over the evolution interval $\tau$. The formulas below use Hartree atomic units.
 * `lanczos`: Adaptive Lanczos approximation with automatic reorthogonalization when needed. The estimated error relative to the input wavefunction norm is controlled by `td_exp_thr`, and the maximum Krylov dimension by `td_exp_krylov_dim`. The half-step and full-step predictor share a Krylov basis. If the error target cannot be met within the maximum dimension, the frozen-Hamiltonian interval is subdivided internally.
 * `taylor`: Fixed-order Taylor approximation, $\exp(-\mathrm{i}\tau\boldsymbol{H})\boldsymbol{\psi}\approx\sum_{k=0}^{p}(-\mathrm{i}\tau\boldsymbol{H})^k\boldsymbol{\psi}/k!$, where the order $p$ is specified by `td_exp_order`.)";
-        item.default_value = "lanczos";
+
         item.unit = "";
         item.set_availability("esolver_type==tddft and basis_type==pw and td_propagator==2");
         read_sync_string(input.td_exp_method);
@@ -562,12 +619,15 @@ For a nonorthogonal LCAO basis:
     }
     {
         Input_Item item("td_exp_order");
+        const int declared_default = 4;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.domain.set_rule("value>=2");
         item.annotation = "Taylor polynomial order for PW ETRS";
         item.category = "Real-Time TDDFT (PW)";
         item.type = "Integer";
         item.description = "Taylor polynomial order $p$ used by `td_exp_method=taylor`. Must be an integer of at least 2.";
-        item.default_value = "4";
+
         item.unit = "";
         item.set_availability("esolver_type==tddft and basis_type==pw and td_propagator==2 and td_exp_method==taylor");
         read_sync_int(input.td_exp_order);
@@ -575,12 +635,15 @@ For a nonorthogonal LCAO basis:
     }
     {
         Input_Item item("td_exp_thr");
+        const double declared_default = 0.0;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.domain.set_rule("value>=0");
         item.annotation = "relative exponential error target for PW Lanczos";
         item.category = "Real-Time TDDFT (PW)";
         item.type = "Real";
         item.description = R"(Target for the estimated error in each Lanczos exponential calculation, relative to the input wavefunction norm. Must be nonnegative and finite. Zero selects $\max(10^{-10},100\epsilon)$, where $\epsilon$ is machine epsilon for the wavefunction precision, giving `1e-10` in double precision and approximately `1.19209e-5` in single precision. A positive value specifies the target directly.)";
-        item.default_value = "0";
+
         item.unit = "";
         item.set_availability("esolver_type==tddft and basis_type==pw and td_propagator==2 and td_exp_method==lanczos");
         read_sync_double(input.td_exp_thr);
@@ -588,12 +651,15 @@ For a nonorthogonal LCAO basis:
     }
     {
         Input_Item item("td_exp_krylov_dim");
+        const int declared_default = 32;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.domain.set_rule("value>=2");
         item.annotation = "maximum Lanczos dimension for PW ETRS";
         item.category = "Real-Time TDDFT (PW)";
         item.type = "Integer";
         item.description = "Maximum number of Krylov basis vectors used in each Lanczos exponential calculation. Must be an integer of at least 2. Larger values increase wavefunction storage and orthogonalization work.";
-        item.default_value = "32";
+
         item.unit = "";
         item.set_availability("esolver_type==tddft and basis_type==pw and td_propagator==2 and td_exp_method==lanczos");
         read_sync_int(input.td_exp_krylov_dim);
@@ -601,6 +667,9 @@ For a nonorthogonal LCAO basis:
     }
     {
         Input_Item item("td_nl_motion");
+        const bool declared_default = true;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "atomic velocity dependence of PW nonlocal pseudopotentials";
         item.category = "Real-Time TDDFT (PW)";
         item.type = "Boolean";
@@ -612,7 +681,7 @@ For a nonorthogonal LCAO basis:
 This setting applies in both length and velocity gauges, as well as without an external field. In velocity gauge, `td_vg_nl` controls the electromagnetic coupling separately.
 
 See M. Stengel, M. Royo, and E. Artacho, Phys. Rev. Lett. 136, 196401 (2026), for more information.)";
-        item.default_value = "True";
+
         item.unit = "";
         item.set_availability("esolver_type==tddft and basis_type==pw");
         read_sync_bool(input.td_nl_motion);
@@ -620,6 +689,9 @@ See M. Stengel, M. Royo, and E. Artacho, Phys. Rev. Lett. 136, 196401 (2026), fo
     }
     {
         Input_Item item("td_vg_nl");
+        const int declared_default = 2;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "nonlocal electromagnetic coupling in PW velocity gauge";
         item.category = "Real-Time TDDFT (PW)";
         item.type = "Integer";
@@ -629,7 +701,7 @@ See M. Stengel, M. Royo, and E. Artacho, Phys. Rev. Lett. 136, 196401 (2026), fo
 * `0`: Omit the shift in both the Hamiltonian and the ionic position force.
 * `1`: Include the shift in the Hamiltonian and omit it in the ionic position force.
 * `2`: Include the shift in both, giving the complete electromagnetic coupling.)";
-        item.default_value = "2";
+
         item.unit = "";
         item.set_availability("esolver_type==tddft and basis_type==pw and td_stype==1");
         read_sync_int(input.td_vg_nl);
@@ -637,6 +709,9 @@ See M. Stengel, M. Royo, and E. Artacho, Phys. Rev. Lett. 136, 196401 (2026), fo
     }
     {
         Input_Item item("td_vext");
+        const bool declared_default = false;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.set_availability("esolver_type==tddft and init_vecpot==false");
         item.annotation = "add extern potential or not";
         item.category = "Real-Time TDDFT (Common)";
@@ -644,13 +719,16 @@ See M. Stengel, M. Royo, and E. Artacho, Phys. Rev. Lett. 136, 196401 (2026), fo
         item.description = R"(Controls the analytic time-dependent electric field or periodic dipole sources. With `init_vecpot=True`, the external field is supplied through the vector-potential file, independently of `td_vext`.
 * `True`: Enable the analytic electric field or dipole sources.
 * `False`: Disable the analytic electric field or dipole sources.)";
-        item.default_value = "False";
+
         item.unit = "";
         read_sync_bool(input.td_vext);
         this->add_item(item);
     }
     {
         Input_Item item("td_vext_dire");
+        const std::vector<int> declared_default = {1};
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.set_availability("esolver_type==tddft and init_vecpot==false");
         item.annotation = "extern potential direction";
         item.category = "Real-Time TDDFT (Common)";
@@ -659,7 +737,7 @@ See M. Stengel, M. Royo, and E. Artacho, Phys. Rev. Lett. 136, 196401 (2026), fo
 * `1`: Cartesian x.
 * `2`: Cartesian y.
 * `3`: Cartesian z.)";
-        item.default_value = "1";
+
         item.unit = "";
         item.read_value = [](const Input_Item& item, Parameter& para) {
             parse_expression(item.str_values, para.input.td_vext_dire);
@@ -669,6 +747,9 @@ See M. Stengel, M. Royo, and E. Artacho, Phys. Rev. Lett. 136, 196401 (2026), fo
     }
     {
         Input_Item item("td_stype");
+        const int declared_default = 0;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.domain.set_choices({"0", "1", "2", "3"});
         item.domain.add_requirement("esolver_type==tddft and basis_type==pw", "td_stype in [0, 1, 3]");
         item.set_availability("esolver_type==tddft");
@@ -680,13 +761,16 @@ See M. Stengel, M. Royo, and E. Artacho, Phys. Rev. Lett. 136, 196401 (2026), fo
 * `1`: Velocity gauge, available for PW and LCAO.
 * `2`: Hybrid gauge, available only for LCAO. See J. Chem. Theory Comput. 2025, 21, 3335-3341 for more information.
 * `3`: Three-dimensionally periodic Gaussian dipoles, available for PW and LCAO. Supply one Cartesian position triplet and one width per `td_ttype` entry. `td_dipole_moment` supplies the signed moment in e*Bohr for each component along `td_vext_dire`.)";
-        item.default_value = "0";
+
         item.unit = "";
         read_sync_int(input.td_stype);
         this->add_item(item);
     }
     {
         Input_Item item("td_dipole_position");
+        const std::vector<double> declared_default = {};
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "periodic dipole positions";
         item.description = R"(One Cartesian x y z position triplet in Bohr per entry in the full `td_ttype` list, in input order. Translating a source by a lattice vector gives the same potential.)";
         sync_doublevec(input.td_dipole_position, para.input.td_dipole_position.size(), 0.0);
@@ -694,6 +778,9 @@ See M. Stengel, M. Royo, and E. Artacho, Phys. Rev. Lett. 136, 196401 (2026), fo
     }
     {
         Input_Item item("td_dipole_width");
+        const std::vector<double> declared_default = {};
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "periodic dipole widths";
         item.description = R"(One finite, strictly positive Gaussian standard deviation in Bohr per entry in the full `td_ttype` list, in input order.)";
         sync_doublevec(input.td_dipole_width, para.input.td_dipole_width.size(), 0.0);
@@ -701,39 +788,34 @@ See M. Stengel, M. Royo, and E. Artacho, Phys. Rev. Lett. 136, 196401 (2026), fo
     }
     {
         Input_Item item("td_efield_amp");
+
+        const DefaultExpression resolved_default = DefaultExpression::formula("repeat(0.25, select(td_stype == 3 or init_vecpot, 0, size(td_ttype)))");
+        item.defaults.set(DefaultStage::Numerical, resolved_default);
         item.annotation = "electric-field amplitude of each component";
         item.description = "For analytic fields (`init_vecpot=false`), supply one signed electric-field coefficient per entry in the full `td_ttype` list, in input order. "
                            "If omitted, every component uses `0.25` V/Angstrom.";
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            if (para.inp.td_stype == 3 || para.inp.init_vecpot)
-            {
-                para.input.td_efield_amp.clear();
-            }
-            else if (!item.is_read())
-            {
-                para.input.td_efield_amp.assign(para.inp.td_ttype.size(), 0.25);
-            }
-        };
+
         sync_doublevec(input.td_efield_amp, para.input.td_efield_amp.size(), 0.0);
         add_td_real_item(item, &Input_para::td_efield_amp, "0.25", "V/Angstrom",
                          "esolver_type==tddft and init_vecpot==false and td_stype in [0, 1, 2]");
     }
     {
         Input_Item item("td_dipole_moment");
+        const std::vector<double> declared_default = {};
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "source dipole moment of each component";
         item.description = "For `td_stype=3`, supply one signed source dipole-moment coefficient per entry in the full `td_ttype` list, in input order. "
                            "Multiply this coefficient by the dimensionless time waveform to obtain the instantaneous moment.";
-        item.reset_value = [](const Input_Item&, Parameter& para) {
-            if (para.inp.td_stype != 3)
-            {
-                para.input.td_dipole_moment.clear();
-            }
-        };
+
         sync_doublevec(input.td_dipole_moment, para.input.td_dipole_moment.size(), 0.0);
         add_td_real_item(item, &Input_para::td_dipole_moment, "empty", "e*Bohr", "esolver_type==tddft and td_stype==3");
     }
     {
         Input_Item item("td_ttype");
+        const std::vector<int> declared_default = {0};
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.set_availability("esolver_type==tddft and init_vecpot==false");
         item.annotation = "time waveform of each external source";
         item.category = "Real-Time TDDFT (Common)";
@@ -750,7 +832,7 @@ The formulas below omit the component index $s$. An ordinary frequency $f$ gives
 * `4`: Supersine. The pulse boundaries are $t_{\mathrm{s}}=\mathtt{td\_supsine\_tstart}\Delta t$ and $t_{\mathrm{e}}=\mathtt{td\_supsine\_tend}\Delta t$; `default` inherits `td_tstart` and `td_tend`, respectively. Define $u=(t-t_{\mathrm{s}})/(t_{\mathrm{e}}-t_{\mathrm{s}})$ and $\theta=\omega[t-(t_{\mathrm{s}}+t_{\mathrm{e}})/2]+\varphi$. Inside the pulse, $g(t)=[\sin(\pi u)]^{(\pi/\sigma)|u-1/2|}$ and $w(t)=g(t)\cos\theta+\dot g(t)\sin\theta/\omega$, where $\dot g$ is the time derivative of $g$. The waveform is zero at both boundaries and outside the pulse.
 
 For an electric field with supersine shape, the analytic vector potential along the selected direction is $A(t)=-E_0g(t)\sin\theta/\omega$ in Hartree atomic units, with $E=-\partial A/\partial t$.)";
-        item.default_value = "0";
+
         item.unit = "";
         item.read_value = [](const Input_Item& item, Parameter& para) {
             parse_expression(item.str_values, para.input.td_ttype);
@@ -761,52 +843,67 @@ For an electric field with supersine shape, the analytic vector potential along 
     }
     {
         Input_Item item("td_tstart");
+        const int declared_default = 1;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.set_availability("esolver_type==tddft and init_vecpot==false");
         item.annotation = " number of steps where electric field starts";
         item.category = "Real-Time TDDFT (Common)";
         item.type = "Integer";
         item.description = R"(First active electronic-step index of the analytic electric-field or dipole-source waveforms. Index $n$ corresponds to time $n\Delta t$, where $\Delta t=\mathtt{td\_dt}$. The interval from `td_tstart` through `td_tend` includes both endpoints. In velocity and hybrid gauges, each active index $n$ selects the integration interval $[n\Delta t,(n+1)\Delta t]$; its result is used at the next endpoint. Applies when `init_vecpot=False`.)";
-        item.default_value = "1";
+
         item.unit = "";
         read_sync_int(input.td_tstart);
         this->add_item(item);
     }
     {
         Input_Item item("td_tend");
+        const int declared_default = 1000;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.set_availability("esolver_type==tddft and init_vecpot==false");
         item.annotation = "number of steps where electric field ends";
         item.category = "Real-Time TDDFT (Common)";
         item.type = "Integer";
         item.description = R"(Last active electronic-step index of the analytic electric-field or dipole-source waveforms, using the time convention defined by `td_tstart`. The interval includes both endpoints. In velocity and hybrid gauges, the last selected integration interval is $[\mathtt{td\_tend}\Delta t,(\mathtt{td\_tend}+1)\Delta t]$. Applies when `init_vecpot=False`.)";
-        item.default_value = "1000";
+
         item.unit = "";
         read_sync_int(input.td_tend);
         this->add_item(item);
     }
     {
         Input_Item item("td_lcut1");
+        const double declared_default = 0.0;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "cut1 of interval in length gauge";
         item.category = "Real-Time TDDFT (Common)";
         item.type = "Real";
         item.description = R"(Lower fractional-coordinate cutoff for the spatial modulation used in the length gauge. The default pair `td_lcut1=0.0`, `td_lcut2=1.0` gives a linear potential throughout the cell, with a jump at the periodic boundary. Let $c_1=\mathtt{td\_lcut1}$, $c_2=\mathtt{td\_lcut2}$, $D=c_2-c_1$, and $G=c_1+1-c_2$. For $G\gt 0$, the field factor is $\eta(x)=1$ when $c_1\leqslant x\lt c_2$ and $\eta(x)=-D/G$ elsewhere.)";
-        item.default_value = "0.0";
+
         item.unit = "";
         read_sync_double(input.td_lcut1);
         this->add_item(item);
     }
     {
         Input_Item item("td_lcut2");
+        const double declared_default = 1.0;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "cut2 of interval in length gauge";
         item.category = "Real-Time TDDFT (Common)";
         item.type = "Real";
         item.description = R"(Upper fractional-coordinate cutoff for the spatial modulation used in the length gauge. See `td_lcut1` for the field profile.)";
-        item.default_value = "1.0";
+
         item.unit = "";
         read_sync_double(input.td_lcut2);
         this->add_item(item);
     }
     {
         Input_Item item("td_gauss_freq");
+        const std::vector<double> declared_default = {22.13};
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "frequency (freq) of Gauss type electric field";
         item.description = R"(Ordinary frequency $f$ in the Gaussian-pulse formula, with $\omega=2\pi f$. Supply exactly one value for each `td_ttype 0` occurrence, in occurrence order.)";
         sync_doublevec(input.td_gauss_freq, para.input.td_gauss_freq.size(), 0.0);
@@ -815,6 +912,9 @@ For an electric field with supersine shape, the analytic vector potential along 
     }
     {
         Input_Item item("td_gauss_phase");
+        const std::vector<double> declared_default = {0.0};
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "phase of Gauss type electric field";
         item.description = R"(Carrier phase $\varphi$ in the Gaussian-pulse formula. Supply exactly one value for each `td_ttype 0` occurrence, in occurrence order.)";
         sync_doublevec(input.td_gauss_phase, para.input.td_gauss_phase.size(), 0.0);
@@ -823,6 +923,9 @@ For an electric field with supersine shape, the analytic vector potential along 
     }
     {
         Input_Item item("td_gauss_sigma");
+        const std::vector<double> declared_default = {30.0};
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "sigma of Gauss type electric field";
         item.description = R"(Nonzero standard deviation $\sigma$ of the Gaussian envelope. Supply exactly one value for each `td_ttype 0` occurrence, in occurrence order.)";
         sync_doublevec(input.td_gauss_sigma, para.input.td_gauss_sigma.size(), 0.0);
@@ -831,6 +934,9 @@ For an electric field with supersine shape, the analytic vector potential along 
     }
     {
         Input_Item item("td_gauss_t0");
+        const std::vector<double> declared_default = {100.0};
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "step number of time center (t0) of Gauss type electric field";
         item.description = R"(Electronic-step position of the Gaussian center, which defines $t_0=\mathtt{td\_gauss\_t0}\Delta t$. Supply exactly one value for each `td_ttype 0` occurrence, in occurrence order.)";
         sync_doublevec(input.td_gauss_t0, para.input.td_gauss_t0.size(), 0.0);
@@ -839,6 +945,9 @@ For an electric field with supersine shape, the analytic vector potential along 
     }
     {
         Input_Item item("td_trape_freq");
+        const std::vector<double> declared_default = {1.60};
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "frequency of Trapezoid type electric field";
         item.description = R"(Ordinary carrier frequency $f$ in the trapezoid-pulse formula, with $\omega=2\pi f$. Supply exactly one value for each `td_ttype 1` occurrence, in occurrence order.)";
         sync_doublevec(input.td_trape_freq, para.input.td_trape_freq.size(), 0.0);
@@ -847,6 +956,9 @@ For an electric field with supersine shape, the analytic vector potential along 
     }
     {
         Input_Item item("td_trape_phase");
+        const std::vector<double> declared_default = {0.0};
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "phase of Trapezoid type electric field";
         item.description = R"(Carrier phase $\varphi$ in the trapezoid-pulse formula. Supply exactly one value for each `td_ttype 1` occurrence, in occurrence order.)";
         sync_doublevec(input.td_trape_phase, para.input.td_trape_phase.size(), 0.0);
@@ -855,6 +967,9 @@ For an electric field with supersine shape, the analytic vector potential along 
     }
     {
         Input_Item item("td_trape_t1");
+        const std::vector<double> declared_default = {1875.0};
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "t1 of Trapezoid type electric field";
         item.description = R"(Electronic step defining the end of the linear rise, $t_1=\mathtt{td\_trape\_t1}\Delta t$. The value must be a nonnegative integer; integer-valued real inputs such as `2.0` are accepted. Each field must satisfy $\mathtt{td\_trape\_t1}\leqslant\mathtt{td\_trape\_t2}\leqslant\mathtt{td\_trape\_t3}$. Supply exactly one value for each `td_ttype 1` occurrence, in occurrence order.)";
         sync_doublevec(input.td_trape_t1, para.input.td_trape_t1.size(), 0.0);
@@ -863,6 +978,9 @@ For an electric field with supersine shape, the analytic vector potential along 
     }
     {
         Input_Item item("td_trape_t2");
+        const std::vector<double> declared_default = {5625.0};
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "t2 of Trapezoid type electric field";
         item.description = R"(Electronic step defining the end of the plateau, $t_2=\mathtt{td\_trape\_t2}\Delta t$. The value must be a nonnegative integer; integer-valued real inputs such as `2.0` are accepted. Each field must satisfy $\mathtt{td\_trape\_t1}\leqslant\mathtt{td\_trape\_t2}\leqslant\mathtt{td\_trape\_t3}$. Supply exactly one value for each `td_ttype 1` occurrence, in occurrence order.)";
         sync_doublevec(input.td_trape_t2, para.input.td_trape_t2.size(), 0.0);
@@ -871,6 +989,9 @@ For an electric field with supersine shape, the analytic vector potential along 
     }
     {
         Input_Item item("td_trape_t3");
+        const std::vector<double> declared_default = {7500.0};
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "t3 of Trapezoid type electric field";
         item.description = R"(Electronic step defining the end of the linear fall, $t_3=\mathtt{td\_trape\_t3}\Delta t$. The value must be a nonnegative integer; integer-valued real inputs such as `2.0` are accepted. Each field must satisfy $\mathtt{td\_trape\_t1}\leqslant\mathtt{td\_trape\_t2}\leqslant\mathtt{td\_trape\_t3}$. Supply exactly one value for each `td_ttype 1` occurrence, in occurrence order.)";
         sync_doublevec(input.td_trape_t3, para.input.td_trape_t3.size(), 0.0);
@@ -879,6 +1000,9 @@ For an electric field with supersine shape, the analytic vector potential along 
     }
     {
         Input_Item item("td_trigo_freq1");
+        const std::vector<double> declared_default = {1.164656};
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "frequency 1 of Trigonometric type electric field";
         item.description = R"(First ordinary frequency $f_1$ in the trigonometric-pulse formula, with $\omega_1=2\pi f_1$. Supply exactly one value for each `td_ttype 2` occurrence, in occurrence order.)";
         sync_doublevec(input.td_trigo_freq1, para.input.td_trigo_freq1.size(), 0.0);
@@ -887,6 +1011,9 @@ For an electric field with supersine shape, the analytic vector potential along 
     }
     {
         Input_Item item("td_trigo_freq2");
+        const std::vector<double> declared_default = {0.029116};
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "frequency 2 of Trigonometric type electric field";
         item.description = R"(Second ordinary frequency $f_2$ in the trigonometric-pulse formula, with $\omega_2=2\pi f_2$. Supply exactly one value for each `td_ttype 2` occurrence, in occurrence order.)";
         sync_doublevec(input.td_trigo_freq2, para.input.td_trigo_freq2.size(), 0.0);
@@ -895,6 +1022,9 @@ For an electric field with supersine shape, the analytic vector potential along 
     }
     {
         Input_Item item("td_trigo_phase1");
+        const std::vector<double> declared_default = {0.0};
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "phase 1 of Trigonometric type electric field";
         item.description = R"(Carrier phase $\varphi_1$ in the cosine factor of the trigonometric-pulse formula. Supply exactly one value for each `td_ttype 2` occurrence, in occurrence order.)";
         sync_doublevec(input.td_trigo_phase1, para.input.td_trigo_phase1.size(), 0.0);
@@ -903,6 +1033,9 @@ For an electric field with supersine shape, the analytic vector potential along 
     }
     {
         Input_Item item("td_trigo_phase2");
+        const std::vector<double> declared_default = {0.0};
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "phase 2 of Trigonometric type electric field";
         item.description = R"(Envelope phase $\varphi_2$ in the sine-squared factor of the trigonometric-pulse formula. Supply exactly one value for each `td_ttype 2` occurrence, in occurrence order.)";
         sync_doublevec(input.td_trigo_phase2, para.input.td_trigo_phase2.size(), 0.0);
@@ -911,6 +1044,9 @@ For an electric field with supersine shape, the analytic vector potential along 
     }
     {
         Input_Item item("td_heavi_t0");
+        const std::vector<double> declared_default = {100.0};
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "t0 of Heaviside type electric field";
         item.description = R"(Electronic switch step $n_0$ in the Heaviside-pulse definition. The dimensionless waveform is $w=1$ for $n\lt n_0$ and $w=0$ for $n\geqslant n_0$. The active interval is bounded by `td_tstart` and `td_tend`. Supply exactly one value for each `td_ttype 3` occurrence, in occurrence order.)";
         sync_doublevec(input.td_heavi_t0, para.input.td_heavi_t0.size(), 0.0);
@@ -919,6 +1055,9 @@ For an electric field with supersine shape, the analytic vector potential along 
     }
     {
         Input_Item item("td_supsine_freq");
+        const std::vector<double> declared_default = {0.18737028625};
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "carrier frequency of the supersine pulse";
         item.description = R"(Nonzero ordinary carrier frequency $f$ of each supersine pulse, with $\omega=2\pi f$. Supply exactly one value for each `td_ttype 4` occurrence, in occurrence order.)";
         sync_doublevec(input.td_supsine_freq, para.input.td_supsine_freq.size(), 0.0);
@@ -927,6 +1066,9 @@ For an electric field with supersine shape, the analytic vector potential along 
     }
     {
         Input_Item item("td_supsine_phase");
+        const std::vector<double> declared_default = {0.0};
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "carrier phase at the center of the supersine pulse";
         item.description = R"(Waveform carrier phase $\varphi$ at the center of each supersine envelope. A value of `0` places a cosine carrier maximum at the envelope center. Supply exactly one value for each `td_ttype 4` occurrence, in occurrence order.)";
         sync_doublevec(input.td_supsine_phase, para.input.td_supsine_phase.size(), 0.0);
@@ -935,6 +1077,9 @@ For an electric field with supersine shape, the analytic vector potential along 
     }
     {
         Input_Item item("td_supsine_sigma");
+        const std::vector<double> declared_default = {0.75};
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "shape parameter of the supersine envelope";
         item.description = R"(Dimensionless shape parameter $\sigma$ of each supersine envelope. It must satisfy $0\lt\sigma\lt\pi/2$ so that the waveform approaches zero at the pulse boundaries. Supply exactly one value for each `td_ttype 4` occurrence, in occurrence order.)";
         sync_doublevec(input.td_supsine_sigma, para.input.td_supsine_sigma.size(), 0.0);
@@ -943,50 +1088,73 @@ For an electric field with supersine shape, the analytic vector potential along 
     }
     {
         Input_Item item("td_supsine_tstart");
+        item.defaults.normalize("replace(value, -2147483647, td_tstart)");
+        item.read_value = [](const Input_Item& item, Parameter& para) {
+            std::vector<std::string> tokens = item.str_values;
+            for (std::string& token : tokens)
+            {
+                const std::size_t marker = token.find("default");
+                if (marker != std::string::npos) { token.replace(marker, 7, "-2147483647"); }
+            }
+            parse_expression(tokens, para.input.td_supsine_tstart);
+        };
+
+        const DefaultExpression resolved_default = DefaultExpression::formula("repeat(td_tstart, 1)");
+        item.defaults.set(DefaultStage::Numerical, resolved_default);
         item.annotation = "start boundary step of the supersine pulse";
         item.category = "Real-Time TDDFT (Common)";
         item.type = "Vector of String";
         item.description = R"(Integer electronic step at the left, exactly zero boundary of each supersine pulse, defining $t_{\mathrm{s}}=\mathtt{td\_supsine\_tstart}\Delta t$. Supply exactly one integer or `default` token for each `td_ttype 4` occurrence, in occurrence order; each `default` token inherits `td_tstart`. The complete pulse support must lie inside the inclusive global `td_tstart` to `td_tend` interval.)";
-        item.default_value = "default";
+
         item.unit = "";
         item.set_availability("esolver_type==tddft and init_vecpot==false and td_ttype contains 4");
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            std::vector<std::string> tokens = item.is_read() ? item.str_values : std::vector<std::string>(1, "default");
-            const std::string default_token = "default";
-            const std::string start_step = std::to_string(para.input.td_tstart);
-            std::replace(tokens.begin(), tokens.end(), default_token, start_step);
-            parse_expression(tokens, para.input.td_supsine_tstart);
-        };
+
         item.get_final_value = [](Input_Item& item, const Parameter&) {
             item.final_value << (item.is_read() ? longstring(item.str_values) : "default");
         };
         add_intvec_bcast(input.td_supsine_tstart, para.input.td_supsine_tstart.size(), 0);
+        item.domain.bind(AvailabilityValueKind::IntegerVector,
+            [](const Parameter& para) { return InputValue(para.input.td_supsine_tstart); },
+            [](Parameter& para, const InputValue& value) { value.assign_to(para.input.td_supsine_tstart); });
         this->add_item(item);
     }
     {
         Input_Item item("td_supsine_tend");
+        item.defaults.normalize("replace(value, -2147483647, td_tend)");
+        item.read_value = [](const Input_Item& item, Parameter& para) {
+            std::vector<std::string> tokens = item.str_values;
+            for (std::string& token : tokens)
+            {
+                const std::size_t marker = token.find("default");
+                if (marker != std::string::npos) { token.replace(marker, 7, "-2147483647"); }
+            }
+            parse_expression(tokens, para.input.td_supsine_tend);
+        };
+
+        const DefaultExpression resolved_default = DefaultExpression::formula("repeat(td_tend, 1)");
+        item.defaults.set(DefaultStage::Numerical, resolved_default);
         item.annotation = "end boundary step of the supersine pulse";
         item.category = "Real-Time TDDFT (Common)";
         item.type = "Vector of String";
         item.description = R"(Integer electronic step at the right, exactly zero boundary of each supersine pulse, defining $t_{\mathrm{e}}=\mathtt{td\_supsine\_tend}\Delta t$. Supply exactly one integer or `default` token for each `td_ttype 4` occurrence, in occurrence order; each `default` token inherits `td_tend`. The complete pulse support must lie inside the inclusive global `td_tstart` to `td_tend` interval.)";
-        item.default_value = "default";
+
         item.unit = "";
         item.set_availability("esolver_type==tddft and init_vecpot==false and td_ttype contains 4");
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            std::vector<std::string> tokens = item.is_read() ? item.str_values : std::vector<std::string>(1, "default");
-            const std::string default_token = "default";
-            const std::string end_step = std::to_string(para.input.td_tend);
-            std::replace(tokens.begin(), tokens.end(), default_token, end_step);
-            parse_expression(tokens, para.input.td_supsine_tend);
-        };
+
         item.get_final_value = [](Input_Item& item, const Parameter&) {
             item.final_value << (item.is_read() ? longstring(item.str_values) : "default");
         };
         add_intvec_bcast(input.td_supsine_tend, para.input.td_supsine_tend.size(), 0);
+        item.domain.bind(AvailabilityValueKind::IntegerVector,
+            [](const Parameter& para) { return InputValue(para.input.td_supsine_tend); },
+            [](Parameter& para, const InputValue& value) { value.assign_to(para.input.td_supsine_tend); });
         this->add_item(item);
     }
     {
         Input_Item item("init_vecpot");
+        const bool declared_default = false;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.domain.add_requirement("init_vecpot==true",
                                     "esolver_type==tddft and td_stype in [1, 2]");
         item.annotation = "read endpoint vector potentials from file";
@@ -997,7 +1165,7 @@ For an electric field with supersine shape, the analytic vector potential along 
 The file takes precedence over analytic waveforms, independently of `td_vext`, `td_tstart`, and `td_tend`.
 * `True`: Read the vector potential from file.
 * `False`: Obtain the vector potential from the configured analytic electric field.)";
-        item.default_value = "False";
+
         item.unit = "";
         item.set_availability("esolver_type==tddft");
         read_sync_bool(input.init_vecpot);
@@ -1005,19 +1173,25 @@ The file takes precedence over analytic waveforms, independently of `td_vext`, `
     }
     {
         Input_Item item("ocp");
+        const bool declared_default = false;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "change occupation or not";
         item.category = "Real-Time TDDFT (Common)";
         item.type = "Boolean";
         item.description = R"(Controls fixed band occupations. In PW RT-TDDFT and calculations other than LCAO RT-TDDFT, fixed values from `ocp_set` are applied during electronic-state setup. PW real-time propagation preserves these initial occupations. In LCAO RT-TDDFT, the initial ground-state SCF determines occupations normally, and fixed values are applied during the subsequent real-time propagation steps.
 * `True`: Use the fixed occupations specified by `ocp_set` at the stage described above.
 * `False`: Determine occupations normally; real-time propagation preserves the initial SCF occupations.)";
-        item.default_value = "False";
+
         item.unit = "";
         read_sync_bool(input.ocp);
         this->add_item(item);
     }
     {
         Input_Item item("ocp_set");
+        const std::vector<double> declared_default = {};
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.set_availability("ocp==true");
         item.annotation = "set occupation";
         item.category = "Real-Time TDDFT (Common)";
@@ -1026,7 +1200,7 @@ The file takes precedence over analytic waveforms, independently of `td_vext`, `
 * Example: `1 10*1 0 1` expands to 13 values, with the 12th value equal to `0` and all other values equal to `1`.
 * After expansion, provide one block of `nbands` values for each k-point. If `nspin` is `2`, provide all k-point blocks for spin up followed by all k-point blocks for spin down; otherwise, provide one block per k-point.
 * The sum of all weights must equal `nelec`; otherwise the calculation terminates with an error.)";
-        item.default_value = "None";
+
         item.unit = "";
         item.read_value = [](const Input_Item& item, Parameter& para) {
             parse_expression(item.str_values, para.input.ocp_kb);
@@ -1038,6 +1212,9 @@ The file takes precedence over analytic waveforms, independently of `td_vext`, `
             }
         };
         add_doublevec_bcast(input.ocp_kb, para.input.ocp_kb.size(), 0.0);
+        item.domain.bind(AvailabilityValueKind::RealVector,
+            [](const Parameter& para) { return InputValue(para.input.ocp_kb); },
+            [](Parameter& para, const InputValue& value) { value.assign_to(para.input.ocp_kb); });
         this->add_item(item);
     }
 }
@@ -1049,13 +1226,16 @@ void ReadInput::item_tdofdft()
     // TD-OFDFT
     {
         Input_Item item("of_cd");
+        const bool declared_default = false;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "add CD Potential or not";
         item.category = "TDOFDFT: time dependent orbital free density functional theory";
         item.type = "Boolean";
         item.description = R"(Added the current dependent(CD) potential. (https://doi.org/10.1103/PhysRevB.98.144302)
 * True: Added the CD potential.
 * False: Not added the CD potential.)";
-        item.default_value = "False";
+
         item.unit = "";
         item.set_availability("esolver_type==tdofdft");
         read_sync_bool(input.of_cd);
@@ -1063,11 +1243,14 @@ void ReadInput::item_tdofdft()
     }
     {
         Input_Item item("of_mcd_alpha");
+        const double declared_default = 1.0;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "parameter of modified CD Potential";
         item.category = "TDOFDFT: time dependent orbital free density functional theory";
         item.type = "Real";
         item.description = "The value of the parameter alpha in modified CD potential method. mCDPotential=alpha*CDPotential (proposed in paper PhysRevB.98.144302)";
-        item.default_value = "1.0";
+
         item.unit = "";
         item.set_availability("esolver_type==tdofdft");
         read_sync_double(input.of_mCD_alpha);
@@ -1081,17 +1264,24 @@ void ReadInput::item_lr_tddft()
     // Please preserve this ordering when adding new parameters.
     {
         Input_Item item("xc_kernel");
+        const std::string declared_default = "LDA";
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "exchange correlation (XC) kernel for LR-TDDFT";
         item.category = "Linear Response TDDFT";
         item.type = "String";
         item.description = "The exchange-correlation kernel used in the calculation. Currently supported: RPA, LDA, PWLDA, PBE, and the hybrids HF, PBE0, HSE, B3LYP, CAM_PBEH, LC_PBE, LC_WPBE, LRC_WPBE, LRC_WPBEH. A hybrid kernel needs the ground state to use the same functional: the exact-exchange operator $[\\alpha+\\beta\\,\\mathrm{erfc}(\\mu r)]/r$ is built from exx_fock_alpha ($\\alpha$), exx_erfc_alpha ($\\beta$) and exx_erfc_omega ($\\mu$), which are keyed off dft_functional, not off this parameter.";
-        item.default_value = "LDA";
+
         item.unit = "";
         read_sync_string(input.xc_kernel);
         this->add_item(item);
     }
     {
         Input_Item item("lr_init_xc_kernel");
+
+        const std::vector<std::string> kernel_defaults = {"default"};
+        const InputValue kernel_default(kernel_defaults);
+        item.defaults.set(DefaultStage::Calculation, kernel_default);
         item.annotation = "The method to initalize the xc kernel";
         item.category = "Linear Response TDDFT";
         item.type = "Vector of String (>=1 values)";
@@ -1100,16 +1290,14 @@ void ReadInput::item_lr_tddft()
 * "file": Read the xc kernel on grid from the provided files. The following words should be the paths of ".cube" files, where the first 1 (nspin==1) or 3 (nspin==2, namely spin-aa, spin-ab and spin-bb) will be read in. For `nspin=1, lr_target_spin=triplet`, provide three spin-resolved files (aa, ab, bb) as well. The parameter xc_kernel will be invalid. Now only LDA-type kernel is supported as the potential will be calculated by directly multiplying the transition density.
 [NOTE] The "file" and "from_charge_file" modes support spectra only. Excited-state forces and relaxation require the consistent ground-state density and its response; externally supplied kernels or frozen densities do not provide these derivatives.
 * "from_charge_file": Calculate fxc from the charge density read from the provided files. The following words should be the paths of ".cube" files, where the first nspin files will be read in.)";
-        item.default_value = "\"default\"";
+
         item.unit = "";
         item.read_value = [](const Input_Item& item, Parameter& para) {
             size_t count = item.get_size();
             std::vector<std::string>& ifxc = para.input.lr_init_xc_kernel;
             for (int i = 0; i < count; i++) { ifxc.push_back(item.str_values[i]); }
             };
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            if (para.input.lr_init_xc_kernel.empty()) { para.input.lr_init_xc_kernel.push_back("default"); }
-            };
+
         item.check_value = [](const Input_Item& item, const Parameter& para) {
             const Input_para& input = para.input;
             const bool lr = input.esolver_type == "lr" || input.esolver_type == "ks-lr";
@@ -1128,6 +1316,9 @@ void ReadInput::item_lr_tddft()
     }
     {
         Input_Item item("lr_solver");
+        const std::string declared_default = "dav";
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "the eigensolver for LR-TDDFT";
         item.category = "Linear Response TDDFT";
         item.type = "String";
@@ -1135,24 +1326,30 @@ void ReadInput::item_lr_tddft()
 * dav/dav_subspace/cg: Construct and diagonalize the Hamiltonian matrix iteratively with Davidson/Non-ortho-Davidson/CG algorithm.
 * lapack: Construct the full matrix and directly diagonalize with LAPACK.
 * spectrum: Calculate absorption spectrum only without solving Casida equation.)";
-        item.default_value = "dav";
+
         item.unit = "";
         read_sync_string(input.lr_solver);
         this->add_item(item);
     }
     {
         Input_Item item("lr_thr");
+        const double declared_default = 1e-2;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "convergence threshold of the LR-TDDFT eigensolver";
         item.category = "Linear Response TDDFT";
         item.type = "Real";
         item.description = "The convergence threshold of iterative diagonalization solver for LR-TDDFT. It is a pure-math number with the same meaning as pw_diag_thr, but since the Casida equation is a one-shot eigenvalue problem, it is also the convergence threshold of LR-TDDFT.";
-        item.default_value = "1e-2";
+
         item.unit = "";
         read_sync_double(input.lr_thr);
         this->add_item(item);
     }
     {
         Input_Item item("nocc");
+        const int declared_default = -1;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "the occupied orbital window ending at HOMO for LR-TDDFT";
         item.category = "Linear Response TDDFT";
         item.type = "Integer";
@@ -1161,7 +1358,7 @@ void ReadInput::item_lr_tddft()
 * The full occupied window is determined by the effective electron number (including nelec_delta once) and the ground-state spin populations. For nspin=2, the minority-spin window has abs(N_up-N_down) fewer occupied orbitals.
 
 [NOTE] Retain all occupied orbitals for reliable excited-state forces and relaxation: response from omitted occupied orbitals is not restored. For real-Gamma calculations, the force includes the response of a truncated virtual window within the available KS bands, provided the retained/discarded virtual boundary is nondegenerate. This correction does not recover uncomputed KS bands (nbands < NLOCAL) or converge the excitation model with respect to its orbital window. Check window convergence.)";
-        item.default_value = "all occupied orbitals";
+
         item.unit = "";
         read_sync_int(input.nocc);
         // Resolve the occupied window only after effective nelec and KS spin populations are known.
@@ -1169,13 +1366,16 @@ void ReadInput::item_lr_tddft()
     }
     {
         Input_Item item("nvirt");
+        const int declared_default = 1;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "the number of virtual orbitals to form the 2-particle basis (nocc + nvirt <= nbands)";
         item.category = "Linear Response TDDFT";
         item.type = "Integer";
         item.description = R"(The number of virtual orbitals (starting from LUMO) used in the LR-TDDFT calculation.
 
 [NOTE] For real-Gamma calculations with all occupied orbitals, analytic forces include the retained/discarded virtual-subspace response without changing the selected truncated excitation energy. The Z equation spans the available KS virtuals. The orbital-energy gap across the retained/discarded virtual boundary must be nonzero: a degenerate boundary is rejected; increase nvirt to include the complete multiplet. The correction does not recover omitted occupied orbitals or uncomputed KS bands. Use nbands = NLOCAL (the AO basis size) to make every AO-supported virtual available. Complex/multi-k force requests with a truncated virtual window are rejected; use the full available virtual window to avoid this restriction. Changing nvirt generally changes energies and forces, so convergence of the excitation window remains necessary, especially before optimization.)";
-        item.default_value = "1";
+
         item.unit = "";
         read_sync_int(input.nvirt);
         this->add_item(item);
@@ -1183,17 +1383,23 @@ void ReadInput::item_lr_tddft()
     // Linear Responce TDDFT
     {
         Input_Item item("lr_nstates");
+        const int declared_default = 1;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "the number of 2-particle states to be solved";
         item.category = "Linear Response TDDFT";
         item.type = "Integer";
         item.description = "The number of 2-particle states to be solved.";
-        item.default_value = "0";
+
         item.unit = "";
         read_sync_int(input.lr_nstates);
         this->add_item(item);
     }
     {
         Input_Item item("lr_target_state");
+        const int declared_default = 0;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "the initial excited state for geometry relaxation (0-based)";
         item.category = "Linear Response TDDFT";
         item.type = "Integer";
@@ -1205,7 +1411,7 @@ The gradient of the followed state (or its degenerate multiplet selected by `lr_
 Ignored outside `calculation = relax`: a single-point run solves and reports the gradients of every state.
 
 [NOTE] This index seeds the first ionic step. Subsequent steps compute cross-geometry AO overlaps and transform them with the saved and current KS orbitals to compare excitation amplitudes in a common occupied/virtual basis. Orbital sign changes and rotations within those subspaces do not change the overlap criterion. Index changes and low overlaps are reported. In JT mode the selected normalized multiplet mixture and its orbital basis become the reference. The projection is not renormalized, so window leakage remains visible. Tracking currently requires a fixed cell and unchanged orbital windows; degeneracy and a state leaving the solved window still limit state identification. Increase `lr_nstates` or reduce the ionic step when the overlap is low.)";
-        item.default_value = "0";
+
         item.unit = "";
         item.check_value = [](const Input_Item& item, const Parameter& para) {
             // The state index only selects a relaxation target; single points report every state.
@@ -1229,6 +1435,9 @@ Ignored outside `calculation = relax`: a single-point run solves and reports the
     }
     {
         Input_Item item("lr_degen_thr");
+        const double declared_default = 0.0;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation
             = "max excitation-energy spread of a degenerate multiplet whose gradient matrix is computed (Ry); 0 disables";
         item.category = "Linear Response TDDFT";
@@ -1242,7 +1451,7 @@ The threshold proposes candidates; it cannot tell a true degeneracy from an acci
 [NOTE] In `lr_degen_mode = jt`, all members of a threshold-defined group are approximated as sharing one energy: relaxation reports their mean excitation energy but uses the selected JT mixed-state force. At an exact degeneracy this force gives the first-order branch slope; no additional mixing-coefficient response is required. With a finite energy spread below this threshold, however, the mean energy and JT force are generally not derivatives of the same surface. Energy-based line searches can therefore be inconsistent within this grouping interval, even if the spread is small. The ordinary single-root energy and force resume when the tracked group becomes a singleton after threshold-based splitting. This threshold does not bound the resulting force error. Check the reported spreads against numerical accuracy and test sensitivity to the grouping threshold before relying on JT relaxation convergence.
 
 [NOTE] A sensible value is a few times the eigensolver threshold `lr_thr`, so that states split by real physics are not merged.)";
-        item.default_value = "0";
+
         item.unit = "Ry";
         item.check_value = [](const Input_Item& item, const Parameter& para) {
             if (para.input.lr_degen_thr < 0.0)
@@ -1255,6 +1464,9 @@ The threshold proposes candidates; it cannot tell a true degeneracy from an acci
     }
     {
         Input_Item item("lr_degen_mode");
+        const std::string declared_default = "state";
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "what a relaxation follows when the target state is degenerate: state or average";
         item.category = "Linear Response TDDFT";
         item.type = "String";
@@ -1270,7 +1482,7 @@ The threshold proposes candidates; it cannot tell a true degeneracy from an acci
 [NOTE] The usual sequence is `average` first, to reach the symmetric stationary point, then `jt` from there: at a stationary point of the average surface the common part vanishes and the whole force is Jahn-Teller. `jt` returns to the ordinary single-state energy and force once threshold-based splitting leaves the tracked group with one member; smaller splittings remain subject to the approximation described under `lr_degen_thr`.
 
 [NOTE] `jt` gives the first-order DIRECTION. The distortion amplitude also needs the harmonic term, and the step norm is Cartesian rather than mass-weighted. A linear molecule has no first-order term at all (the effect is second-order Renner-Teller) and the log says so.)";
-        item.default_value = "state";
+
         item.unit = "";
         item.check_value = [](const Input_Item& item, const Parameter& para) {
             const std::vector<std::string> modes = { "state", "average", "jt" };
@@ -1293,6 +1505,9 @@ The threshold proposes candidates; it cannot tell a true degeneracy from an acci
     }
     {
         Input_Item item("lr_grad_solver");
+        const std::string declared_default = "cg";
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "the linear solver of the Z-vector equation for LR-TDDFT gradients";
         item.category = "Linear Response TDDFT";
         item.type = "String";
@@ -1306,7 +1521,7 @@ The threshold proposes candidates; it cannot tell a true degeneracy from an acci
 [NOTE] The direct solvers build the matrix column by column, at the cost of one application of $A+B$ per column, which usually dominates the cost of the solve itself; scalapack and scalapack_chol need an MPI build.
 
 [NOTE] scalapack_chol requires $A+B$ to be positive definite. A non-positive-definite matrix causes an error on every MPI rank; use lr_grad_solver=scalapack (LU) instead. The LU solver does not require positive definiteness, but still requires a nonsingular matrix. The former elpa option has been removed; use scalapack_chol for distributed Cholesky.)";
-        item.default_value = "cg";
+
         item.unit = "";
         item.check_value = [](const Input_Item& item, const Parameter& para) {
             const std::string& solver = para.input.lr_grad_solver;
@@ -1331,6 +1546,9 @@ The threshold proposes candidates; it cannot tell a true degeneracy from an acci
     }
     {
         Input_Item item("lr_target_spin");
+        const std::string declared_default = "singlet";
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "nspin=1 LR channel, or nspin=2 relaxation target: singlet, triplet or updown";
         item.category = "Linear Response TDDFT";
         item.type = "String";
@@ -1342,7 +1560,7 @@ The threshold proposes candidates; it cannot tell a true degeneracy from an acci
 An open-shell calculation has only one channel, so any value is accepted there and relaxes that channel; an explicit `triplet` is reported as ignored. A closed-shell calculation rejects `updown`, since singlet and triplet are separate states with separate gradients.
 
 At `nspin = 2` this selects only the relaxation target; single-point runs still solve both closed-shell channels.)";
-        item.default_value = "singlet";
+
         item.unit = "";
         item.check_value = [](const Input_Item&, const Parameter& para) {
             const std::string& spin = para.input.lr_target_spin;
@@ -1360,26 +1578,36 @@ At `nspin = 2` this selects only the relaxation target; single-point runs still 
     }
     {
         Input_Item item("lr_unrestricted");
+        const bool declared_default = false;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "Whether to use unrestricted construction for LR-TDDFT";
         item.category = "Linear Response TDDFT";
         item.type = "Boolean";
         item.description = R"(Whether to use unrestricted construction for LR-TDDFT (the matrix size will be doubled).
 * True: Always use unrestricted LR-TDDFT.
 * False: Use unrestricted LR-TDDFT only when the system is open-shell.)";
-        item.default_value = "False";
+
         item.unit = "";
         read_sync_bool(input.lr_unrestricted);
         this->add_item(item);
     }
     {
         Input_Item item("abs_wavelen_range");
+
+        const DefaultExpression vector_length = DefaultExpression::formula("2");
+        item.defaults.shape(vector_length, false);
+        const std::vector<double> filled_values(2, 0.0);
+        const InputValue filled_default(filled_values);
+        item.defaults.set(DefaultStage::Calculation, filled_default);
         item.annotation = "the range of wavelength(nm) to output the absorption spectrum ";
         item.category = "Linear Response TDDFT";
         item.type = "Real Real";
         item.description = "The range of the wavelength for the absorption spectrum calculation.";
-        item.default_value = "0.0 0.0";
+
         item.unit = "nm";
         item.read_value = [](const Input_Item& item, Parameter& para) {
+            para.input.abs_wavelen_range.clear();
             size_t count = item.get_size();
             for (int i = 0; i < count; i++)
             {
@@ -1391,17 +1619,23 @@ At `nspin = 2` this selects only the relaxation target; single-point runs still 
     }
     {
         Input_Item item("out_wfc_lr");
+        const bool declared_default = false;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "whether to output the eigenvectors (excitation amplitudes) in the particle-hole basis";
         item.category = "Linear Response TDDFT";
         item.type = "Boolean";
         item.description = "Whether to output the eigenstates (excitation energy) and eigenvectors (excitation amplitude) of the LR-TDDFT calculation. The output files are OUT.{suffix}/Excitation_Amplitude_${processor_rank}.dat.";
-        item.default_value = "False";
+
         item.unit = "";
         read_sync_bool(input.out_wfc_lr);
         this->add_item(item);
     }
     {
         Input_Item item("abs_gauge");
+        const DefaultExpression optical_default = DefaultExpression::formula("select(context_mpi and (esolver_type == 'lr' or esolver_type == 'ks-lr') and xc_kernel != 'bse' and basis_type == 'lcao' and not gamma_only and ri_hartree_benchmark == 'none' and (lower(dft_functional) == 'hf' or lower(dft_functional) == 'pbe0' or lower(dft_functional) == 'b3lyp' or lower(dft_functional) == 'hse' or lower(dft_functional) == 'scan0' or lower(dft_functional) == 'muller' or lower(dft_functional) == 'power' or lower(dft_functional) == 'cwp22' or lower(dft_functional) == 'wp22' or lower(dft_functional) == 'lc_pbe' or lower(dft_functional) == 'lc_wpbe' or lower(dft_functional) == 'lrc_wpbe' or lower(dft_functional) == 'lrc_wpbeh' or lower(dft_functional) == 'cam_pbeh'), 'velocity_comm', 'velocity')");
+
+        item.defaults.set(DefaultStage::Numerical, optical_default);
         item.annotation = "optical gauge for transition dipoles and absorption";
         item.category = "Linear Response TDDFT";
         item.type = "String";
@@ -1417,7 +1651,7 @@ If this keyword is omitted, supported LR-TDDFT calculations whose ground-state [
 With `esolver_type ks-lr`, the commutator uses the ground-state matrices already in memory. For standalone `esolver_type lr`, enable text CSR with [out_hsr](#out_hsr) set to `1` in the SCF or NSCF calculation supplying the orbitals. For example, `out_hsr 1 12` uses 12-digit precision. Use [out_app_flag](#out_app_flag) set to `0` to write one frame with the standard filenames. Use `gamma_only 0` there as well. Place the text CSR files `hrs1_nao.csr` and `sr_nao.csr` in [read_file_dir](#read_file_dir) alongside the wavefunctions. Add `hrs2_nao.csr` for `nspin 2`. Use matrices from the same geometry, basis, spin setting and Hamiltonian as the wavefunctions. ABACUS computes the position integrals internally.
 
 For `nspin 1`, ABACUS uses the single Hamiltonian block as written. Spin degeneracy enters the singlet transition amplitude through a factor of $\sqrt{2}$.)";
-        item.default_value = "velocity (velocity_comm for supported LR-TDDFT with exact exchange)";
+
         item.unit = "";
         item.domain.set_choices({"length", "velocity", "velocity_comm", "none"});
         read_sync_string(input.abs_gauge);
@@ -1430,18 +1664,7 @@ For `nspin 1`, ABACUS uses the single Hamiltonian block as written. Spin degener
             return false;
 #endif
         };
-        item.reset_value = [supports_commutator](const Input_Item& item, Parameter& para) {
-            if (!item.is_read() && para.inp.ri_hartree_benchmark == "none" && supports_commutator(para.inp))
-            {
-                std::string functional = para.input.dft_functional;
-                std::transform(functional.begin(), functional.end(), functional.begin(),
-                               [](unsigned char c) { return std::tolower(c); });
-                if (xc_uses_exact_exchange(functional))
-                {
-                    para.input.abs_gauge = "velocity_comm";
-                }
-            }
-        };
+
         item.check_value = [supports_commutator](const Input_Item&, const Parameter& para) {
             if (para.inp.abs_gauge != "velocity_comm")
             {
@@ -1475,11 +1698,14 @@ For `nspin 1`, ABACUS uses the single Hamiltonian block as written. Spin degener
     }
     {
         Input_Item item("abs_broadening");
+        const double declared_default = 0.01;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "the broadening (eta) for LR-TDDFT absorption spectrum";
         item.category = "Linear Response TDDFT";
         item.type = "Real";
         item.description = "The broadening factor for the absorption spectrum calculation.";
-        item.default_value = "0.01";
+
         item.unit = "";
         read_sync_double(input.abs_broadening);
         this->add_item(item);

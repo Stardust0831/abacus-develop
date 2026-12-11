@@ -91,8 +91,8 @@ namespace
 {
 ModuleIO::Input_Item item_named(const ModuleIO::ReadInput& reader, const std::string& name)
 {
-    const auto& items = reader.get_input_lists();
-    const auto found = std::find_if(items.begin(), items.end(),
+    const std::vector<std::pair<std::string, ModuleIO::Input_Item>>& items = reader.get_input_lists();
+    const std::vector<std::pair<std::string, ModuleIO::Input_Item>>::const_iterator found = std::find_if(items.begin(), items.end(),
                                   [&name](const std::pair<std::string, ModuleIO::Input_Item>& entry) {
                                       return entry.first == name;
                                   });
@@ -106,7 +106,7 @@ ModuleIO::Input_Item item_named(const ModuleIO::ReadInput& reader, const std::st
 void read_value(const ModuleIO::ReadInput& reader, Parameter& parameter,
                 const std::string& name, const std::string& value)
 {
-    auto item = item_named(reader, name);
+    ModuleIO::Input_Item item = item_named(reader, name);
     item.str_values = {value};
     item.read_value(item, parameter);
 }
@@ -116,8 +116,8 @@ TEST(ReadInpExxDftu, RegisteredDefaultsAndScalarReader)
 {
     ModuleIO::ReadInput reader(0);
     Parameter parameter;
-    auto dc = item_named(reader, "dftu_dc");
-    auto alpha = item_named(reader, "dftu_alpha");
+    ModuleIO::Input_Item dc = item_named(reader, "dftu_dc");
+    ModuleIO::Input_Item alpha = item_named(reader, "dftu_alpha");
     EXPECT_EQ(parameter.inp.dftu_dc, "fll");
     ASSERT_TRUE(alpha.check_value);
     alpha.check_value(alpha, parameter); // Default FLL is not restricted.
@@ -143,12 +143,9 @@ TEST(ReadInpExxDftu, RegisteredCrossParameterChecks)
     read_value(reader, parameter, "dft_functional", "PBE");
     read_value(reader, parameter, "symmetry", "0");
     read_value(reader, parameter, "dftu_dc", "mixed");
-    for (const std::string name : {"exx_fock_alpha", "exx_erfc_alpha"})
-    {
-        auto item = item_named(reader, name);
-        item.reset_value(item, parameter);
-    }
-    auto alpha = item_named(reader, "dftu_alpha");
+    TestParameters::input(parameter).exx_fock_alpha.clear();
+    TestParameters::input(parameter).exx_erfc_alpha.clear();
+    ModuleIO::Input_Item alpha = item_named(reader, "dftu_alpha");
     EXPECT_EXIT(alpha.check_value(alpha, parameter), ::testing::ExitedWithCode(1), "");
     alpha.str_values = {"0"};
     alpha.read_value(alpha, parameter);
@@ -165,7 +162,7 @@ TEST(ReadInpExxDftu, AlphaWriterPreservesDoubleAfterCopyAndRepeatedUse)
 {
     ModuleIO::ReadInput reader(0);
     Parameter parameter;
-    auto registered = item_named(reader, "dftu_alpha");
+    ModuleIO::Input_Item registered = item_named(reader, "dftu_alpha");
     ModuleIO::Input_Item copied(registered);
     const double below_one = std::nextafter(1.0, 0.0);
     const double values[] = {0.0, 1e-8, 0.12345678901234566, 0.5, 0.99999999, below_one, 1.0};

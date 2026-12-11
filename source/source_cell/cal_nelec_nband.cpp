@@ -3,6 +3,7 @@
  * @brief Implementation of electron and band calculation functions.
  */
 #include "cal_nelec_nband.h"
+#include "source_io/module_parameter/input_default_atomic.h"
 #include "source_base/constants.h"
 #include "source_base/global_variable.h"
 
@@ -29,33 +30,14 @@ int cal_nlocal(const Atom* atoms, const int ntype, const int nspin)
 void cal_nelec(const Atom* atoms, const int& ntype, double& nelec, const double nelec_delta)
 {
     ModuleBase::TITLE("UnitCell", "cal_nelec");
-    //GlobalV::ofs_running << "\n Setup number of electrons" << std::endl;
-
-    if (nelec == 0)
+    double valence = 0.0;
+    for (int it = 0; it < ntype; ++it)
     {
-        for (int it = 0; it < ntype; it++)
-        {
-            std::stringstream ss1, ss2;
-            ss1 << "Electron number of element " << atoms[it].label;
-            const double nelec_it = atoms[it].ncpp.zv * atoms[it].na;
-            nelec += nelec_it;
-            ss2 << "Total electron number of element " << atoms[it].label;
-
-            ModuleBase::GlobalFunc::OUT(GlobalV::ofs_running, ss1.str(), atoms[it].ncpp.zv);
-            ModuleBase::GlobalFunc::OUT(GlobalV::ofs_running, ss2.str(), nelec_it);
-        }
-        ModuleBase::GlobalFunc::OUT(GlobalV::ofs_running, "Autoset the number of electrons", nelec);
+        const double contribution = atoms[it].ncpp.zv * atoms[it].na;
+        valence += contribution;
     }
-    if (nelec_delta != 0)
-    {
-        ModuleBase::GlobalFunc::OUT(GlobalV::ofs_running,
-                                    "nelec_delta is NOT zero, please make sure you know what you are "
-                                    "doing! nelec_delta: ",
-                                    nelec_delta);
-        nelec += nelec_delta;
-        ModuleBase::GlobalFunc::OUT(GlobalV::ofs_running, "nelec now: ", nelec);
-    }
-    return;
+    nelec = ModuleIO::resolve_electron_count(nelec, nelec_delta, valence);
+    ModuleBase::GlobalFunc::OUT(GlobalV::ofs_running, "Number of electrons", nelec);
 }
 
 void cal_nbands(const int& nelec, const int& nlocal, const std::vector<double>& nelec_spin, int& nbands,
@@ -80,36 +62,13 @@ void cal_nbands(const int& nelec, const int& nlocal, const std::vector<double>& 
 
     ModuleBase::GlobalFunc::OUT(GlobalV::ofs_running, "Occupied electronic states", occupied_bands);
 
-    if (nbands == 0)
+    const bool automatic_bands = nbands == 0;
+    const double electrons = nspin == 2 ? nelec_spin[0] + nelec_spin[1] : nelec;
+    const double imbalance = nspin == 2 ? nelec_spin[0] - nelec_spin[1] : 0.0;
+    nbands = ModuleIO::resolve_band_count(nbands, electrons, imbalance, esolver_type,
+                                          lspinorb, nspin, basis_type, nlocal);
+    if (automatic_bands)
     {
-        if (nspin == 1)
-        {
-            const int nbands1 = static_cast<int>(occupied_bands) + 10;
-            const int nbands2 = static_cast<int>(1.2 * occupied_bands) + 1;
-            nbands = std::max(nbands1, nbands2);
-            if (basis_type != "pw") {
-                nbands = std::min(nbands, nlocal);
-            }
-        }
-        else if (nspin == 4)
-        {
-            const int nbands3 = nelec + 20;
-            const int nbands4 = static_cast<int>(1.2 * nelec) + 1;
-            nbands = std::max(nbands3, nbands4);
-            if (basis_type != "pw") {
-                nbands = std::min(nbands, nlocal);
-            }
-        }
-        else if (nspin == 2)
-        {
-            const double max_occ = std::max(nelec_spin[0], nelec_spin[1]);
-            const int nbands3 = static_cast<int>(max_occ) + 11;
-            const int nbands4 = static_cast<int>(1.2 * max_occ) + 1;
-            nbands = std::max(nbands3, nbands4);
-            if (basis_type != "pw") {
-                nbands = std::min(nbands, nlocal);
-            }
-        }
         ModuleBase::GlobalFunc::AUTO_SET("NBANDS", nbands);
     }
     else

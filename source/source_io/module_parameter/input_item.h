@@ -9,6 +9,7 @@
 #include "source_io/module_parameter/parameter.h"
 #include "source_io/module_parameter/availability.h"
 #include "source_io/module_parameter/input_domain.h"
+#include "source_io/module_parameter/input_default.h"
 namespace ModuleIO
 {
 class Input_Item
@@ -31,6 +32,8 @@ class Input_Item
         type = item.type;
         description = item.description;
         default_value = item.default_value;
+        defaults = item.defaults;
+        internal = item.internal;
         unit = item.unit;
         domain = item.domain;
         availability_expr_ = item.availability_expr_;
@@ -52,6 +55,8 @@ class Input_Item
     std::string default_value; ///< default value as string
     std::string unit;          ///< unit of measurement (empty if none)
     InputDomain domain;       ///< shared runtime validation and legal-value metadata
+    InputDefault defaults;    ///< authoritative typed omission contract
+    bool internal = false;    ///< derived component; not a public INPUT keyword
 
     /// Require a configuration when the condition holds; fill omitted fixed values.
     void add_requirement(const std::string& when, const std::string& require)
@@ -105,8 +110,8 @@ class Input_Item
     std::function<void(const Input_Item&, Parameter&)> read_value = [](const Input_Item& item, Parameter& param) {};
     /// check value function
     std::function<void(const Input_Item&, const Parameter&)> check_value = nullptr;
-    /// reset this value when some conditions are met
-    /// e.g. should only reset the value of this item
+    /// Retained only to diagnose legacy registrations; ReadInput rejects a
+    /// non-null reset callback. Defaults must be declarative, never callbacks.
     std::function<void(const Input_Item&, Parameter&)> reset_value = nullptr;
     /// get final_value function for output INPUT file
     std::function<void(Input_Item&, const Parameter&)> get_final_value = nullptr;

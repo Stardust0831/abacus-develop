@@ -11,59 +11,73 @@ void ReadInput::item_bse()
 {
     {
         Input_Item item("bse_tda");
+        const std::string declared_default = "tda";
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "whether Tamm-Dancoff Approximation is used (can be 'tda', 'full' or 'both')";
         item.category = "Bethe-Salpeter Equation";
         item.type = "String";
         item.description = "Whether the Tamm-Dancoff approximation is used: 'tda', 'full', or 'both'.";
-        item.default_value = "tda";
+
         read_sync_string(input.bse_tda);
         this->add_item(item);
     }
     {
         Input_Item item("bse_spin_types");
+
+        const std::vector<std::string> spin_defaults = {"singlet", "triplet"};
+        const InputValue spin_default(spin_defaults);
+        item.defaults.set(DefaultStage::Calculation, spin_default);
         item.annotation = "which spin type is calculated (can be 'singlet', 'triplet', also for test 'rpa', 'ipa')";
         item.category = "Bethe-Salpeter Equation";
         item.type = "Vector of String (>=1 values)";
         item.description
             = "Spin types for a closed-shell calculation in one task: 'singlet', 'triplet', and the test modes "
               "'rpa' and 'ipa'.";
-        item.default_value = "singlet triplet";
+
         item.read_value = [](const Input_Item& item, Parameter& para) {
             size_t count = item.get_size();
             std::vector<std::string>& ist = para.input.bse_spin_types;
             ist.clear();
             for (int i = 0; i < count; i++) { ist.push_back(item.str_values[i]); }
             };
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            if (para.input.bse_spin_types.empty()) { para.input.bse_spin_types={"singlet","triplet"}; }
-            };
+
         sync_stringvec(input.bse_spin_types, para.input.bse_spin_types.size(), "singlet");
         this->add_item(item);
     }
     {
         Input_Item item("bse_mem_save");
+        const bool declared_default = false;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.add_choice_requirement({"true"}, "bse_continue==0 and bse_ri_hartree==true");
         item.annotation = "whether to save memory by adding V and W to BSE matrix directly";
         item.category = "Bethe-Salpeter Equation";
         item.type = "Boolean";
         item.description
             = "Whether to save memory by adding V and W directly to the BSE matrix.";
-        item.default_value = "false";
+
         read_sync_bool(input.bse_mem_save);
         this->add_item(item);
     }
     {
         Input_Item item("bse_ri_hartree");
+        const bool declared_default = true;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "whether to use RI approximation for Hartree term in BSE";
         item.category = "Bethe-Salpeter Equation";
         item.type = "Boolean";
         item.description = "Whether to use the RI approximation for the Hartree term in BSE.";
-        item.default_value = "true";
+
         read_sync_bool(input.bse_ri_hartree);
         this->add_item(item);
     }
     {
         Input_Item item("bse_use_fine_kgrid");
+        const int declared_default = 0;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "Fine k-grid mode for BSE";
         item.category = "Bethe-Salpeter Equation";
         item.type = "Integer";
@@ -71,68 +85,86 @@ void ReadInput::item_bse()
             = "Fine k-grid mode for BSE: 0 uses the coarse k-grid, 1 uses a uniform fine k-grid, and 2 uses a "
               "non-uniform fine k-grid. Modes 1 and 2 require band_kpath_info, band_KS_eigenvector_k_{index}.txt, "
               "KS_band_spin_{index}.txt, and GW_band_spin_{index}.txt.";
-        item.default_value = "0";
+
         read_sync_int(input.bse_use_fine_kgrid);
         this->add_item(item);
     }
     {
         Input_Item item("bse_q_approx_mode");
+        const int declared_default = 0;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "q->kpair mapping mode: 0=exact, 1=coarse q grid, 2=mixed, 3=truncate";
         item.category = "Bethe-Salpeter Equation";
         item.type = "Integer";
         item.description
             = "q-to-k-pair mapping mode for W: 0=exact, 1=coarse q grid, 2=mixed, 3=truncate pairs with |q|>threshold "
               "(W elements dropped)";
-        item.default_value = "0";
+
         read_sync_int(input.bse_q_approx_mode);
         this->add_item(item);
     }
     {
         Input_Item item("bse_q_approx_threshold");
+        const double declared_default = 0.1;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "threshold radius (in unit of 2*pi/lat0) for exact q mapping in mode 2; in mode 3 pairs with larger |q| are dropped entirely";
         item.category = "Bethe-Salpeter Equation";
         item.type = "Real";
         item.description
             = "Threshold radius in unit of 2*pi/lat0 (same unit system as kvec_c) for exact q-to-k-pair mapping when "
               "bse_q_approx_mode is 2; in mode 3 pairs with larger |q| are dropped entirely.";
-        item.default_value = "0.1";
+
         read_sync_double(input.bse_q_approx_threshold);
         this->add_item(item);
     }
     {
         Input_Item item("out_bse_ab");
+        const bool declared_default = false;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "whether to output the AB matrix to file";
         item.category = "Bethe-Salpeter Equation";
         item.type = "Boolean";
         item.description = "Whether to output the AB matrix to a file.";
-        item.default_value = "false";
+
         read_sync_bool(input.out_bse_ab);
         this->add_item(item);
     }
     {
         Input_Item item("bse_continue");
+        const int declared_default = 0;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "which step to continue from previous BSE calculation";
         item.category = "Bethe-Salpeter Equation";
         item.type = "Integer";
         item.description
             = "Step from which to continue a previous BSE calculation: 0 starts a new calculation; 1 reads A_V; "
               "2 reads A_V and A_W; 3 reads A_V, A_W, and B_V; 4 reads A_V, A_W, B_V, and B_W.";
-        item.default_value = "0";
+
         read_sync_int(input.bse_continue);
         this->add_item(item);
     }
     {
         Input_Item item("plot_istate");
+        const int declared_default = 0;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "which state of exciton to be ploted";
         item.category = "Linear Response TDDFT";
         item.type = "Integer";
         item.description = "The index of the excited state to plot, starting from 0.";
-        item.default_value = "0";
+
         read_sync_int(input.plot_istate);
         this->add_item(item);
     }
     {
         Input_Item item("exciton_plot_type");
+        const std::string declared_default = "average";
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "exciton density plot type: average or conditional";
         item.category = "Linear Response TDDFT";
         item.type = "String";
@@ -140,19 +172,22 @@ void ReadInput::item_bse()
             = "Exciton density represented when lr_solver is 'plot': 'average' integrates out the other particle, "
               "while 'conditional' fixes one particle at exciton_fixed_coordinate and plots a slice of the other "
               "particle's density.";
-        item.default_value = "average";
+
         read_sync_string(input.exciton_plot_type);
         this->add_item(item);
     }
     {
         Input_Item item("exciton_plot_format");
+        const std::string declared_default = "cube";
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "exciton plot format: average supports cube, slice, or both; conditional supports slice only";
         item.category = "Linear Response TDDFT";
         item.type = "String";
         item.description
             = "The exciton-density output format. Average density supports cube, slice, and both; conditional density "
               "supports slice only.";
-        item.default_value = "cube";
+
         item.unit = "";
         item.set_availability("lr_solver==plot");
         read_sync_string(input.exciton_plot_format);
@@ -183,13 +218,19 @@ void ReadInput::item_bse()
     }
     {
         Input_Item item("exciton_fixed_coordinate");
+        const std::vector<double> declared_default = {
+        0.0, 0.0, 0.0, 0.0, 0.0, 0.0};
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
+        const DefaultExpression vector_length = DefaultExpression::formula("6");
+        item.defaults.shape(vector_length, false);
         item.annotation = "fixed hole and electron Cartesian coordinates (Bohr): hx hy hz ex ey ez";
         item.category = "Linear Response TDDFT";
         item.type = "Vector of Real (6 values)";
         item.description
             = "Cartesian coordinates in Bohr used by conditional exciton plotting, in the order hole_x hole_y hole_z "
               "electron_x electron_y electron_z.";
-        item.default_value = "0.0 0.0 0.0 0.0 0.0 0.0";
+
         item.read_value = [](const Input_Item& item, Parameter& para) {
             parse_expression(item.str_values, para.input.exciton_fixed_coordinate);
         };
@@ -204,48 +245,60 @@ void ReadInput::item_bse()
     }
     {
         Input_Item item("exciton_slice_plane");
+        const std::string declared_default = "ab";
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "cross-section plane: ab, bc, or ca";
         item.category = "Linear Response TDDFT";
         item.type = "String";
         item.description
             = "Pair of lattice-vector directions spanning the cross section: 'ab', 'bc', or 'ca'.";
-        item.default_value = "ab";
+
         read_sync_string(input.exciton_slice_plane);
         this->add_item(item);
     }
     {
         Input_Item item("exciton_slice_pos");
+        const double declared_default = 0.0;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "offset along perpendicular direction (Bohr) for slice";
         item.category = "Linear Response TDDFT";
         item.type = "Real";
         item.description
             = "Offset in Bohr along the remaining lattice-vector direction: c for an ab slice, a for bc, and b for "
               "ca.";
-        item.default_value = "0.0";
+
         read_sync_double(input.exciton_slice_pos);
         this->add_item(item);
     }
     {
         Input_Item item("exciton_slice_npoints");
+        const int declared_default = 200;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "grid points per dimension for slice";
         item.category = "Linear Response TDDFT";
         item.type = "Integer";
         item.description
             = "Target in-plane grid resolution. The final grid uses a uniform number of points per primitive cell "
               "over `exciton_slice_range` and includes both endpoints.";
-        item.default_value = "200";
+
         read_sync_int(input.exciton_slice_npoints);
         this->add_item(item);
     }
     {
         Input_Item item("exciton_slice_range");
+        const std::vector<int> declared_default = {-1, 2, -1, 2};
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "slice cell range: ustart uend vstart vend";
         item.category = "Linear Response TDDFT";
         item.type = "Vector of Integer (4 values)";
         item.description
             = "The in-plane primitive-cell range of an exciton slice: ustart uend vstart vend. The end values are "
               "exclusive cell boundaries, while grid data include both range endpoints.";
-        item.default_value = "-1 2 -1 2";
+
         item.unit = "primitive cells";
         item.set_availability("lr_solver==plot and exciton_plot_format in [slice, both]");
         item.read_value = [](const Input_Item& item, Parameter& para) {

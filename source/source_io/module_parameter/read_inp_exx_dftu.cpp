@@ -15,54 +15,37 @@ void ReadInput::item_exx()
     // EXX
     {
         Input_Item item("exx_fock_alpha");
+
+        const DefaultExpression resolved_default = DefaultExpression::formula("repeat('', 0)");
+        item.defaults.set(DefaultStage::Numerical, resolved_default);
+        const std::vector<std::string> automatic_token = {"default"};
+        const InputValue automatic_value(automatic_token);
+        item.defaults.automatic(automatic_value);
+        const DefaultExpression conditional_2 = DefaultExpression::formula("repeat('1', 1)");
+        item.defaults.add_formula_case("(lower(dft_functional) == 'hf' or lower(dft_functional) == 'lc_pbe' or lower(dft_functional) == 'lc_wpbe' or lower(dft_functional) == 'lrc_wpbe' or lower(dft_functional) == 'lrc_wpbeh' or lower(dft_functional) == 'muller' or lower(dft_functional) == 'power' or lower(dft_functional) == 'wp22')", conditional_2);
+        const DefaultExpression conditional_3 = DefaultExpression::formula("repeat('0.25', 1)");
+        item.defaults.add_formula_case("(lower(dft_functional) == 'pbe0' or lower(dft_functional) == 'scan0')", conditional_3);
+        const DefaultExpression conditional_4 = DefaultExpression::formula("repeat('0.2', 1)");
+        item.defaults.add_formula_case("(lower(dft_functional) == 'b3lyp' or lower(dft_functional) == 'cam_pbeh')", conditional_4);
         item.annotation = "fraction of Fock exchange 1/r in hybrid functionals";
         item.category = "Exact Exchange (Common)";
         item.type = "Real";
         item.description = R"(Fraction of full-ranged Fock exchange $1/r$ in range-separated hybrid functionals.)";
-        item.default_value = "see hybrid_func_params";
+
         item.unit = "";
         item.read_value = [](const Input_Item& item, Parameter& para)
         {
             para.input.exx_fock_alpha = item.str_values;
         };
-        item.reset_value = [](const Input_Item& item, Parameter& para) 
-        {
-            if (para.input.exx_fock_alpha.size()==1 && para.input.exx_fock_alpha[0]=="default")
-            {
-                std::string& dft_functional = para.input.dft_functional;
-                std::string dft_functional_lower = dft_functional;
-                std::transform(dft_functional.begin(), dft_functional.end(), dft_functional_lower.begin(), tolower);
-                if (dft_functional_lower == "hf" ||
-                    dft_functional_lower == "lc_pbe" || dft_functional_lower == "lc_wpbe" ||
-                    dft_functional_lower == "lrc_wpbe" || dft_functional_lower == "lrc_wpbeh" ||
-                    dft_functional_lower == "muller" || dft_functional_lower == "power"      // added by jghan 2024-07-06
-                    || dft_functional_lower == "wp22" )
-                {
-                    para.input.exx_fock_alpha = {"1"};
-                }
-                else if (dft_functional_lower == "pbe0" || dft_functional_lower == "scan0")
-                {
-                    para.input.exx_fock_alpha = {"0.25"};
-                }
-                else if (dft_functional_lower == "b3lyp")
-                {
-                    para.input.exx_fock_alpha = {"0.2"};
-                }
-                else if (dft_functional_lower == "cam_pbeh")
-                {
-                    para.input.exx_fock_alpha = {"0.2"};
-                }
-                else
-                {   // no exx in scf, but will change to non-zero in postprocess like rpa
-                    para.input.exx_fock_alpha = {};
-                }
-            }
-        };
+
         sync_stringvec(input.exx_fock_alpha, para.input.exx_fock_alpha.size(), "");
         this->add_item(item);
     }
     {
         Input_Item item("init_exx");
+        const std::string declared_default = "none";
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "read the EXX Hamiltonian Hexx(R) and E_exx from a CSR file";
         item.category = "Exact Exchange (Common)";
         item.type = "String";
@@ -73,114 +56,82 @@ void ReadInput::item_exx()
   * out_app_flag = 0: the fixed file name is written and holds a single frame, so it can be read directly.
   * out_app_flag = 1: the fixed file name is kept, but later ionic steps are appended to it, so init_exx = file rejects a multi-frame file; provide a single-frame copy instead.
   * out_app_flag = 2: a numbered hrs{is}g{step}_exx.csr is written and the fixed file name is absent; copy or rename the desired frame to hrs{is}_exx.csr.)";
-        item.default_value = "none";
+
         read_sync_string(input.init_exx);
         item.domain.set_choices({"none", "file"});
         this->add_item(item);
     }
     {
         Input_Item item("exx_erfc_alpha");
+
+        const DefaultExpression resolved_default = DefaultExpression::formula("repeat('', 0)");
+        item.defaults.set(DefaultStage::Numerical, resolved_default);
+        const std::vector<std::string> automatic_token = {"default"};
+        const InputValue automatic_value(automatic_token);
+        item.defaults.automatic(automatic_value);
+        const DefaultExpression conditional_2 = DefaultExpression::formula("repeat('0.25', 1)");
+        item.defaults.add_formula_case("(lower(dft_functional) == 'hse')", conditional_2);
+        const DefaultExpression conditional_3 = DefaultExpression::formula("repeat('-0.8', 1)");
+        item.defaults.add_formula_case("(lower(dft_functional) == 'lrc_wpbeh')", conditional_3);
+        const DefaultExpression conditional_4 = DefaultExpression::formula("repeat('0.8', 1)");
+        item.defaults.add_formula_case("(lower(dft_functional) == 'cam_pbeh')", conditional_4);
+        const DefaultExpression conditional_5 = DefaultExpression::formula("repeat('1', 1)");
+        item.defaults.add_formula_case("(lower(dft_functional) == 'cwp22')", conditional_5);
+        const DefaultExpression conditional_6 = DefaultExpression::formula("repeat('-1', 1)");
+        item.defaults.add_formula_case("(lower(dft_functional) == 'lc_pbe' or lower(dft_functional) == 'lc_wpbe' or lower(dft_functional) == 'lrc_wpbe' or lower(dft_functional) == 'wp22')", conditional_6);
         item.annotation = "fraction of exchange erfc(wr)/r in hybrid functionals";
         item.category = "Exact Exchange (Common)";
         item.type = "Real";
         item.description = R"(Fraction of short-ranged Fock exchange $\mathrm{erfc}(\omega r)/r$ in range-separated hybrid functionals.)";
-        item.default_value = "see hybrid_func_params";
+
         item.unit = "";
         item.read_value = [](const Input_Item& item, Parameter& para)
         {
             para.input.exx_erfc_alpha = item.str_values;
         };
-        item.reset_value = [](const Input_Item& item, Parameter& para) 
-        {
-            if (para.input.exx_erfc_alpha.size()==1 &&  para.input.exx_erfc_alpha[0]=="default")
-            {
-                std::string& dft_functional = para.input.dft_functional;
-                std::string dft_functional_lower = dft_functional;
-                std::transform(dft_functional.begin(), dft_functional.end(), dft_functional_lower.begin(), tolower);
-                if (dft_functional_lower == "hse")
-                {
-                    para.input.exx_erfc_alpha = {"0.25"};
-                }
-                else if (dft_functional_lower == "lrc_wpbeh")
-                {
-                    para.input.exx_erfc_alpha = {"-0.8"};
-                }
-                else if (dft_functional_lower == "cam_pbeh")
-                {
-                    para.input.exx_erfc_alpha = {"0.8"};
-                }
-                else if (dft_functional_lower == "cwp22")
-                {
-                    para.input.exx_erfc_alpha = {"1"};
-                }
-                else if (dft_functional_lower == "lc_pbe" || dft_functional_lower == "lc_wpbe" ||
-                    dft_functional_lower == "lrc_wpbe" || dft_functional_lower == "wp22")
-                {
-                    para.input.exx_erfc_alpha = {"-1"};
-                }
-                else
-                { // no exx in scf, but will change to non-zero in postprocess like rpa
-                    para.input.exx_erfc_alpha = {};
-                }
-            }
-        };
+
         sync_stringvec(input.exx_erfc_alpha, para.input.exx_erfc_alpha.size(), "");
         this->add_item(item);
     }
     {
         Input_Item item("exx_erfc_omega");
+
+        const DefaultExpression resolved_default = DefaultExpression::formula("repeat('', 0)");
+        item.defaults.set(DefaultStage::Numerical, resolved_default);
+        const std::vector<std::string> automatic_token = {"default"};
+        const InputValue automatic_value(automatic_token);
+        item.defaults.automatic(automatic_value);
+        const DefaultExpression conditional_2 = DefaultExpression::formula("repeat('0.11', 1)");
+        item.defaults.add_formula_case("(lower(dft_functional) == 'hse' or lower(dft_functional) == 'cwp22' or lower(dft_functional) == 'wp22')", conditional_2);
+        const DefaultExpression conditional_3 = DefaultExpression::formula("repeat('0.33', 1)");
+        item.defaults.add_formula_case("(lower(dft_functional) == 'lc_pbe')", conditional_3);
+        const DefaultExpression conditional_4 = DefaultExpression::formula("repeat('0.4', 1)");
+        item.defaults.add_formula_case("(lower(dft_functional) == 'lc_wpbe')", conditional_4);
+        const DefaultExpression conditional_5 = DefaultExpression::formula("repeat('0.3', 1)");
+        item.defaults.add_formula_case("(lower(dft_functional) == 'lrc_wpbe')", conditional_5);
+        const DefaultExpression conditional_6 = DefaultExpression::formula("repeat('0.2', 1)");
+        item.defaults.add_formula_case("(lower(dft_functional) == 'lrc_wpbeh')", conditional_6);
+        const DefaultExpression conditional_7 = DefaultExpression::formula("repeat('0.7', 1)");
+        item.defaults.add_formula_case("(lower(dft_functional) == 'cam_pbeh')", conditional_7);
         item.annotation = "range-separation parameter erfc(wr)/r in hybrid functionals";
         item.category = "Exact Exchange (Common)";
         item.type = "Real";
         item.description = R"(Range-separation parameter $\omega$ in the short-ranged Fock term $\mathrm{erfc}(\omega r)/r$.)";
-        item.default_value = "see hybrid_func_params";
+
         item.unit = "";
         item.read_value = [](const Input_Item& item, Parameter& para)
         {
             para.input.exx_erfc_omega = item.str_values;
         };
-        item.reset_value = [](const Input_Item& item, Parameter& para) 
-        {
-            if (para.input.exx_erfc_omega.size()==1 &&  para.input.exx_erfc_omega[0]=="default")
-            {
-                std::string& dft_functional = para.input.dft_functional;
-                std::string dft_functional_lower = dft_functional;
-                std::transform(dft_functional.begin(), dft_functional.end(), dft_functional_lower.begin(), tolower);
-                if (dft_functional_lower == "hse" || dft_functional_lower == "cwp22" || dft_functional_lower == "wp22")
-                {
-                    para.input.exx_erfc_omega = {"0.11"};
-                }
-                else if (dft_functional_lower == "lc_pbe")
-                {
-                    para.input.exx_erfc_omega = {"0.33"};
-                }
-                else if (dft_functional_lower == "lc_wpbe")
-                {
-                    para.input.exx_erfc_omega = {"0.4"};
-                }
-                else if (dft_functional_lower == "lrc_wpbe")
-                {
-                    para.input.exx_erfc_omega = {"0.3"};
-                }
-                else if (dft_functional_lower == "lrc_wpbeh")
-                {
-                    para.input.exx_erfc_omega = {"0.2"};
-                }
-                else if (dft_functional_lower == "cam_pbeh")
-                {
-                    para.input.exx_erfc_omega = {"0.7"};
-                }
-                else
-                {
-                    para.input.exx_erfc_omega = {};
-                }
-            }
-        };
+
         sync_stringvec(input.exx_erfc_omega, para.input.exx_erfc_omega.size(), "");
         this->add_item(item);
     }
     {
         Input_Item item("exx_separate_loop");
+        const bool declared_default = true;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "if 1, a two-step method is employed, else it will "
                           "start with a GGA-Loop, and then Hybrid-Loop";
         item.category = "Exact Exchange (Common)";
@@ -188,23 +139,26 @@ void ReadInput::item_exx()
         item.description = R"(There are two types of iterative approaches provided by ABACUS to evaluate Fock exchange.
 * False: Start with a GGA-Loop, and then Hybrid-Loop, in which EXX Hamiltonian is updated with electronic iterations.
 * True: A two-step method is employed, i.e. in the inner iterations, density matrix is updated, while in the outer iterations, is calculated based on density matrix that converges in the inner iteration.)";
-        item.default_value = "True";
+
         item.unit = "";
         read_sync_bool(input.exx_separate_loop);
         this->add_item(item);
     }
     {
         Input_Item item("exx_hybrid_step");
+        const int declared_default = 100;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "the maximal electronic iteration number in the "
                           "evaluation of Fock exchange";
         item.category = "Exact Exchange (Common)";
         item.type = "Integer";
         item.description = "The maximal iteration number of the outer-loop, where the Fock exchange is calculated";
-        item.default_value = "100";
+
         item.unit = "";
         item.set_availability("exx_separate_loop==1");
         read_sync_int(input.exx_hybrid_step);
-        item.check_value = [](const Input_Item& item, const Parameter& para) 
+        item.check_value = [](const Input_Item& item, const Parameter& para)
         {
             if (para.input.exx_hybrid_step <= 0)
             {
@@ -215,11 +169,14 @@ void ReadInput::item_exx()
     }
     {
         Input_Item item("exx_mixing_beta");
+        const double declared_default = 1.0;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "mixing_beta for outer-loop when exx_separate_loop=1";
         item.category = "Exact Exchange (Common)";
         item.type = "Real";
         item.description = "Mixing parameter for densty matrix in each iteration of the outer-loop";
-        item.default_value = "1.0";
+
         item.unit = "";
         item.set_availability("exx_separate_loop==1");
         read_sync_double(input.exx_mixing_beta);
@@ -227,31 +184,34 @@ void ReadInput::item_exx()
     }
     {
         Input_Item item("exx_fock_lambda");
+
+        const DefaultExpression resolved_default = DefaultExpression::formula("repeat('0.3', size(exx_fock_alpha))");
+        item.defaults.set(DefaultStage::Numerical, resolved_default);
+        const std::vector<std::string> automatic_token = {"default"};
+        const InputValue automatic_value(automatic_token);
+        item.defaults.automatic(automatic_value);
         item.annotation = "used to compensate for divergence points at G=0 in "
                           "the evaluation of Fock exchange using "
                           "lcao_in_pw method";
         item.category = "Exact Exchange (LCAO in PW)";
         item.type = "Real";
         item.description = "It is used to compensate for divergence points at G=0 in the evaluation of Fock exchange using lcao_in_pw method.";
-        item.default_value = "0.3";
+
         item.unit = "";
         item.set_availability("basis_type==lcao_in_pw");
         item.read_value = [](const Input_Item& item, Parameter& para)
         {
             para.input.exx_fock_lambda = item.str_values;
         };
-        item.reset_value = [](const Input_Item& item, Parameter& para) 
-        {
-            if (para.input.exx_fock_lambda.size()==1 &&  para.input.exx_fock_lambda[0]=="default")
-            {
-                para.input.exx_fock_lambda = std::vector<std::string>(para.input.exx_fock_alpha.size(), "0.3");
-            }
-        };
+
         sync_stringvec(input.exx_fock_lambda, para.input.exx_fock_lambda.size(), "");
         this->add_item(item);
     }
     {
         Input_Item item("device_exx");
+        const std::string declared_default = "cpu";
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "computing device for LCAO EXX tensor contractions";
         item.category = "Exact Exchange (LCAO)";
         item.type = "String";
@@ -263,7 +223,7 @@ Kohn-Sham exchange geometry.
 For GPU contractions, all MPI ranks on a node must see the same allocated GPU
 list, with at least as many visible GPUs as local ranks; per-rank single-GPU
 masking is unsupported.)";
-        item.default_value = "cpu";
+
         item.set_availability("basis_type==lcao");
         read_sync_string(input.device_exx);
         item.domain.set_choices({"cpu", "gpu"});
@@ -283,148 +243,148 @@ masking is unsupported.)";
     }
     {
         Input_Item item("exx_pca_threshold");
+        const double declared_default = 0.0001;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "threshold to screen on-site ABFs in exx";
         item.category = "Exact Exchange (LCAO)";
         item.type = "Real";
         item.description = "To accelerate the evaluation of four-center integrals (), the product of atomic orbitals are expanded in the basis of auxiliary basis functions (ABF): . The size of the ABF (i.e. number of ) is reduced using principal component analysis. When a large PCA threshold is used, the number of ABF will be reduced, hence the calculation becomes faster. However, this comes at the cost of computational accuracy. A relatively safe choice of the value is 1e-4.";
-        item.default_value = "1E-4";
+
         item.unit = "";
         read_sync_double(input.exx_pca_threshold);
         this->add_item(item);
     }
     {
         Input_Item item("exx_c_threshold");
+        const double declared_default = 0.0001;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "threshold to screen C matrix in exx";
         item.category = "Exact Exchange (LCAO)";
         item.type = "Real";
         item.description = "See also the entry exx_pca_threshold. Smaller components (less than exx_c_threshold) of the matrix are neglected to accelerate calculation. The larger the threshold is, the faster the calculation and the lower the accuracy. A relatively safe choice of the value is 1e-4.";
-        item.default_value = "1E-4";
+
         item.unit = "";
         read_sync_double(input.exx_c_threshold);
         this->add_item(item);
     }
     {
         Input_Item item("exx_cs_inv_thr");
+        const double declared_default = -1;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "threshold to inverse Vq in abfs for generating Cs";
         item.category = "Exact Exchange (LCAO)";
         item.type = "Real";
         item.description = "By default, the Coulomb matrix inversion required for obtaining LRI coefficients is performed using Cholesky factorization. However, this approach may suffer from numerical instabilities when a large set of auxiliary basis functions (ABFs) is employed. When exx_cs_inv_thr > 0, the inversion is instead carried out via matrix diagonalization. Eigenvalues at or below exx_cs_inv_thr times the largest eigenvalue are discarded to improve numerical stability. A relatively safe and commonly recommended value is 1e-5. Force derivatives assume that modes remain on the same side of the cutoff. Eigenvalue crossings can make the truncated model nonsmooth during relaxation or molecular dynamics.";
-        item.default_value = "-1";
+
         item.unit = "";
         read_sync_double(input.exx_cs_inv_thr);
         this->add_item(item);
     }
     {
         Input_Item item("exx_v_threshold");
+        const double declared_default = 0.1;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "threshold to screen C matrix in exx";
         item.category = "Exact Exchange (LCAO)";
         item.type = "Real";
         item.description = "See also the entry exx_pca_threshold. With the approximation , the four-center integral in Fock exchange is expressed as , where is a double-center integral. Smaller values of the V matrix can be truncated to accelerate calculation. The larger the threshold is, the faster the calculation and the lower the accuracy. A relatively safe choice of the value is 0, i.e. no truncation.";
-        item.default_value = "1E-1";
+
         item.unit = "";
         read_sync_double(input.exx_v_threshold);
         this->add_item(item);
     }
     {
         Input_Item item("exx_dm_threshold");
+        const double declared_default = 0.0001;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "threshold to screen density matrix in exx";
         item.category = "Exact Exchange (LCAO)";
         item.type = "Real";
         item.description = "The Fock exchange can be expressed as where D is the density matrix. Smaller values of the density matrix can be truncated to accelerate calculation. The larger the threshold is, the faster the calculation and the lower the accuracy. A relatively safe choice of the value is 1e-4. LR-TDDFT exchange operators and excited-state force contractions retain all density blocks to preserve linearity; this threshold still applies to the ground-state SCF.";
-        item.default_value = "1E-4";
+
         item.unit = "";
         read_sync_double(input.exx_dm_threshold);
         this->add_item(item);
     }
     {
         Input_Item item("exx_c_grad_threshold");
+        const double declared_default = 0.0001;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "threshold to screen nabla C matrix in exx";
         item.category = "Exact Exchange (LCAO)";
         item.type = "Real";
         item.description = "See also the entry exx_pca_threshold. is used in force. Smaller components (less than exx_c_grad_threshold) of the matrix are neglected to accelerate calculation. The larger the threshold is, the faster the calculation and the lower the accuracy. A relatively safe choice of the value is 1e-4.";
-        item.default_value = "1E-4";
+
         item.unit = "";
         read_sync_double(input.exx_c_grad_threshold);
         this->add_item(item);
     }
     {
         Input_Item item("exx_v_grad_threshold");
+        const double declared_default = 0.1;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "threshold to screen nabla V matrix in exx";
         item.category = "Exact Exchange (LCAO)";
         item.type = "Real";
         item.description = "See also the entry exx_pca_threshold. With the approximation , the four-center integral in Fock exchange is expressed as , where is a double-center integral. is used in force. Smaller values of the V matrix can be truncated to accelerate calculation. The larger the threshold is, the faster the calculation and the lower the accuracy. A relatively safe choice of the value is 0, i.e. no truncation.";
-        item.default_value = "1E-1";
+
         item.unit = "";
         read_sync_double(input.exx_v_grad_threshold);
         this->add_item(item);
     }
     {
         Input_Item item("exx_c_grad_r_threshold");
+        const double declared_default = 0.0001;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "threshold to screen nabla C * R matrix in exx";
         item.category = "Exact Exchange (LCAO)";
         item.type = "Real";
         item.description = "See also the entry exx_pca_threshold. is used in stress. Smaller components (less than exx_c_grad_r_threshold) of the matrix are neglected to accelerate calculation. The larger the threshold is, the faster the calculation and the lower the accuracy. A relatively safe choice of the value is 1e-4.";
-        item.default_value = "1E-4";
+
         item.unit = "";
         read_sync_double(input.exx_c_grad_r_threshold);
         this->add_item(item);
     }
     {
         Input_Item item("exx_v_grad_r_threshold");
+        const double declared_default = 0.1;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "threshold to screen nabla V * R matrix in exx";
         item.category = "Exact Exchange (LCAO)";
         item.type = "Real";
         item.description = "See also the entry exx_pca_threshold. With the approximation , the four-center integral in Fock exchange is expressed as , where is a double-center integral. is used in force and stress. Smaller values of the V matrix can be truncated to accelerate calculation. The larger the threshold is, the faster the calculation and the lower the accuracy. A relatively safe choice of the value is 0, i.e. no truncation.";
-        item.default_value = "1E-1";
+
         item.unit = "";
         read_sync_double(input.exx_v_grad_r_threshold);
         this->add_item(item);
     }
     {
         Input_Item item("exx_ccp_rmesh_times");
+
+        const DefaultExpression resolved_default = DefaultExpression::formula("select((lower(dft_functional) == 'hf' or lower(dft_functional) == 'pbe0' or lower(dft_functional) == 'scan0' or lower(dft_functional) == 'muller' or lower(dft_functional) == 'power' or lower(dft_functional) == 'wp22'), '5', select((lower(dft_functional) == 'hse' or lower(dft_functional) == 'cwp22'), '1.5', '1'))");
+        item.defaults.set(DefaultStage::Numerical, resolved_default);
+        const std::string automatic_token = "default";
+        const InputValue automatic_value(automatic_token);
+        item.defaults.automatic(automatic_value);
         item.annotation = "how many times larger the radial mesh required for "
                           "calculating Columb potential is to that "
                           "of atomic orbitals";
         item.category = "Exact Exchange (LCAO)";
         item.type = "String";
         item.description = "This parameter determines how many times larger the radial mesh required for calculating Columb potential is to that of atomic orbitals. The value should be larger than 0. Reducing this value can effectively increase the speed of self-consistent calculations using hybrid functionals.";
-        item.default_value = "";
+
         item.unit = "";
         read_sync_string(input.exx_ccp_rmesh_times);
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            if (para.input.exx_ccp_rmesh_times == "default")
-            {   // to run through here, the default value of para.input.exx_ccp_rmesh_times should be "default"
-                std::string& dft_functional = para.input.dft_functional;
-                std::string dft_functional_lower = dft_functional;
-                std::transform(dft_functional.begin(), dft_functional.end(), dft_functional_lower.begin(), tolower);
-                if (dft_functional_lower == "hf" || dft_functional_lower == "pbe0" || dft_functional_lower == "scan0")
-                {
-                    para.input.exx_ccp_rmesh_times = "5";
-                }
-                else if (dft_functional_lower == "hse")
-                {
-                    para.input.exx_ccp_rmesh_times = "1.5";
-                }
-                // added by jghan 2024-07-06
-                else if (dft_functional_lower == "muller" || dft_functional_lower == "power")
-                {
-                    para.input.exx_ccp_rmesh_times = "5";
-                }
-                else if (dft_functional_lower == "wp22")
-                {
-                    para.input.exx_ccp_rmesh_times = "5";
-                    // exx_ccp_rmesh_times = "1.5";
-                }
-                else if (dft_functional_lower == "cwp22")
-                {
-                    para.input.exx_ccp_rmesh_times = "1.5";
-                }
-                else
-                { // no exx in scf
-                    para.input.exx_ccp_rmesh_times = "1";
-                }
-            }
-        };
+
         item.check_value = [](const Input_Item& item, const Parameter& para) {
             if (std::stod(para.input.exx_ccp_rmesh_times) <=0)
             {
@@ -435,11 +395,14 @@ masking is unsupported.)";
     }
     {
         Input_Item item("exx_opt_orb_lmax");
+        const int declared_default = 0;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "the maximum l of the spherical Bessel functions for opt ABFs";
         item.category = "Exact Exchange (LCAO)";
         item.type = "Integer";
         item.description = "The maximum l of the spherical Bessel functions, when the radial part of opt-ABFs are generated as linear combinations of spherical Bessel functions. A reasonable choice is 2.";
-        item.default_value = "0";
+
         item.unit = "";
         item.set_availability("calculation==gen_opt_abfs");
         read_sync_int(input.exx_opt_orb_lmax);
@@ -447,11 +410,14 @@ masking is unsupported.)";
     }
     {
         Input_Item item("exx_opt_orb_ecut");
+        const double declared_default = 0.0;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "the cut-off of plane wave expansion for opt ABFs";
         item.category = "Exact Exchange (LCAO)";
         item.type = "Real";
         item.description = "The cut-off of plane wave expansion, when the plane wave basis is used to optimize the radial ABFs. A reasonable choice is 60.";
-        item.default_value = "0";
+
         item.unit = "Ry";
         item.set_availability("calculation==gen_opt_abfs");
         read_sync_double(input.exx_opt_orb_ecut);
@@ -465,12 +431,15 @@ masking is unsupported.)";
     }
     {
         Input_Item item("exx_opt_orb_tolerence");
+        const double declared_default = 0.0;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "the threshold when solving for the zeros of "
                           "spherical Bessel functions for opt ABFs";
         item.category = "Exact Exchange (LCAO)";
         item.type = "Real";
         item.description = "The threshold when solving for the zeros of spherical Bessel functions. A reasonable choice is 1e-12.";
-        item.default_value = "1E-12";
+
         item.unit = "";
         item.set_availability("calculation==gen_opt_abfs");
         read_sync_double(input.exx_opt_orb_tolerence);
@@ -484,32 +453,32 @@ masking is unsupported.)";
     }
     {
         Input_Item item("exx_real_number");
+
+        const DefaultExpression resolved_default = DefaultExpression::formula("select(gamma_only and basis_type == 'lcao', '1', '0')");
+        item.defaults.set(DefaultStage::Numerical, resolved_default);
+        const std::string automatic_token = "default";
+        const InputValue automatic_value(automatic_token);
+        item.defaults.automatic(automatic_value);
         item.annotation = "exx calculated in real or complex";
         item.category = "Exact Exchange (LCAO)";
         item.type = "String";
         item.description = R"(* True: Enforce LibRI to use double data type.
 * False: Enforce LibRI to use complex data type. Setting it to True can effectively improve the speed of self-consistent calculations with hybrid functionals.
 * LCAO RT-TDDFT exact exchange with td_stype=2 requires exx_real_number=0 to represent the input density phase.)";
-        item.default_value = "depends on the gamma_only option";
+
         item.unit = "";
         read_sync_string(input.exx_real_number);
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            if (para.input.exx_real_number == "default")
-            {  // to run through here, the default value of para.input.exx_real_number should be "default"
-                if (para.input.gamma_only)
-                {
-                    para.input.exx_real_number = "1";
-                }
-                else
-                {
-                    para.input.exx_real_number = "0";
-                }
-            }
-        };
+
         this->add_item(item);
     }
     {
         Input_Item item("exx_singularity_correction");
+
+        const DefaultExpression resolved_default = DefaultExpression::formula("select((lower(dft_functional) == 'hf' or lower(dft_functional) == 'pbe0' or lower(dft_functional) == 'b3lyp' or lower(dft_functional) == 'scan0' or lower(dft_functional) == 'muller' or lower(dft_functional) == 'power' or lower(dft_functional) == 'wp22' or lower(dft_functional) == 'lc_pbe' or lower(dft_functional) == 'lc_wpbe' or lower(dft_functional) == 'lrc_wpbe' or lower(dft_functional) == 'lrc_wpbeh' or lower(dft_functional) == 'cam_pbeh'), select(basis_type == 'pw', 'gygi', 'spencer'), select((lower(dft_functional) == 'hse' or lower(dft_functional) == 'cwp22'), 'limits', 'default'))");
+        item.defaults.set(DefaultStage::Numerical, resolved_default);
+        const std::string automatic_token = "default";
+        const InputValue automatic_value(automatic_token);
+        item.defaults.automatic(automatic_value);
         item.add_requirement("exx_singularity_correction==limits and basis_type==pw", "exx_gamma_extra==false");
         item.annotation = "set the scheme of Coulomb singularity correction";
         item.category = "Exact Exchange (Common)";
@@ -521,41 +490,10 @@ masking is unsupported.)";
 * revised_spencer: LCAO, Phys. Rev. Mater. 5, 013807 (2021).
 * massidda / carrier: LCAO auxiliary singularity corrections.
 Use the same scheme for consistent SCF and NSCF bands. A source configuration mismatch produces a warning and does not prevent reading the existing SCF files.)";
-        item.default_value = "default";
+
         item.unit = "";
         read_sync_string(input.exx_singularity_correction);
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            if (para.input.exx_singularity_correction == "default")
-            {  
-                std::string& dft_functional = para.input.dft_functional;
-                std::string dft_functional_lower = dft_functional;
-                std::transform(dft_functional.begin(), dft_functional.end(), dft_functional_lower.begin(), tolower);
-                if (dft_functional_lower == "hf"
-                    || dft_functional_lower == "pbe0" || dft_functional_lower == "b3lyp"
-                    || dft_functional_lower == "scan0"
-                    || dft_functional_lower == "muller" || dft_functional_lower == "power"
-                    || dft_functional_lower == "wp22" 
-                    || dft_functional_lower == "lc_pbe"
-                    || dft_functional_lower == "lc_wpbe" 
-                    || dft_functional_lower == "lrc_wpbe"
-                    || dft_functional_lower == "lrc_wpbeh"
-                    || dft_functional_lower == "cam_pbeh")
-                {
-                    if (para.input.basis_type == "pw")
-                    {
-                        para.input.exx_singularity_correction = "gygi";
-                    }
-                    else
-                    {
-                        para.input.exx_singularity_correction = "spencer";
-                    }
-                }
-                else if (dft_functional_lower == "hse" || dft_functional_lower == "cwp22")
-                {
-                    para.input.exx_singularity_correction = "limits";
-                }
-            }
-        };
+
         item.check_value = [](const Input_Item& item, const Parameter& para) {
             const std::string& scheme = para.input.exx_singularity_correction;
             if (para.input.basis_type == "pw" && scheme != "default")
@@ -587,13 +525,16 @@ Use the same scheme for consistent SCF and NSCF bands. A source configuration mi
     }
     {
         Input_Item item("rpa_ccp_rmesh_times");
+        const double declared_default = 10.0;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "how many times larger the radial mesh required for "
                           "calculating Columb potential is to that "
                           "of atomic orbitals";
         item.category = "Exact Exchange (LCAO)";
         item.type = "Real";
         item.description = "How many times larger the radial mesh required is to that of atomic orbitals in the postprocess calculation of the bare Coulomb matrix for RPA, GW, etc.";
-        item.default_value = "10";
+
         item.unit = "";
         read_sync_double(input.rpa_ccp_rmesh_times);
         item.check_value = [](const Input_Item& item, const Parameter& para) {
@@ -606,11 +547,14 @@ Use the same scheme for consistent SCF and NSCF bands. A source configuration mi
     }
     {
         Input_Item item("rpa_cut_coulomb");
+        const std::string declared_default = "hard";
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "post-SCF truncated Coulomb kernel for RPA/GW export";
         item.category = "Exact Exchange (LCAO)";
         item.type = "String";
         item.description = "Post-SCF cut-Coulomb kernel: hard preserves Spencer truncation; log_erfc uses erfc(log(r/Rc)/log(rpa_cut_width))/2r. Applies to Fock components in compressed and uncompressed cut exports; Erfc components retain their existing kernel. Non-default kernel/radius requests require a Fock component. Full Coulomb is unchanged. Forces and stresses for log_erfc are not validated.";
-        item.default_value = "hard";
+
         item.unit = "";
         read_sync_string(input.rpa_cut_coulomb);
         item.domain.set_choices({"hard", "log_erfc"});
@@ -618,11 +562,14 @@ Use the same scheme for consistent SCF and NSCF bands. A source configuration mi
     }
     {
         Input_Item item("rpa_cut_radius");
+        const std::string declared_default = "legacy";
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "radius convention for post-SCF cut Coulomb";
         item.category = "Exact Exchange (LCAO)";
         item.type = "String";
         item.description = "legacy preserves the existing cutoff radius. inscribed uses half the shortest nonzero BvK superlattice vector, including the lattice scale in Bohr. Applies only to Fock components; inscribed is rejected if the RPA Coulomb configuration has no Fock component. Independent of rpa_cut_coulomb; intended for controlled radius-versus-smoothing comparisons.";
-        item.default_value = "legacy";
+
         item.unit = "";
         read_sync_string(input.rpa_cut_radius);
         item.domain.set_choices({"legacy", "inscribed"});
@@ -630,11 +577,14 @@ Use the same scheme for consistent SCF and NSCF bands. A source configuration mi
     }
     {
         Input_Item item("rpa_cut_width");
+        const double declared_default = 1.091868692359;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "multiplicative width of the log-erfc cutoff";
         item.category = "Exact Exchange (LCAO)";
         item.type = "Real";
         item.description = "Width factor for log_erfc. Must be finite and greater than 1 and at most 1.25. The default matches the logged Si FHI-aims width; it is not a universal FHI-aims constant. The finite radial integration range must resolve the smooth tail.";
-        item.default_value = "1.091868692359";
+
         item.unit = "";
         read_sync_double(input.rpa_cut_width);
         item.domain.set_rule("value>1 and value<=1.25");
@@ -642,6 +592,9 @@ Use the same scheme for consistent SCF and NSCF bands. A source configuration mi
     }
     {
         Input_Item item("exx_symmetry_realspace");
+        const bool declared_default = true;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Numerical, default_value);
         item.annotation = "whether to reduce real-space sector in Hexx calculation";
         item.category = "Exact Exchange (LCAO)";
         item.type = "Boolean";
@@ -649,7 +602,7 @@ Use the same scheme for consistent SCF and NSCF bands. A source configuration mi
             R"(* False: only rotate k-space density matrix D(k) from irreducible k-points to accelerate diagonalization
 * True: rotate both D(k) and Hexx(R) to accelerate both diagonalization and EXX calculation
 For multi-k calculations, D(k) is averaged over the unitary little group of each irreducible k point before star expansion, for either setting.)";
-        item.default_value = "True";
+
         item.unit = "";
         item.set_availability("symmetry==1 and (dft_functional in [hse, hf, pbe0, scan0] or (basis_type==lcao and rpa==true))");
         read_sync_bool(input.exx_symmetry_realspace);
@@ -657,49 +610,88 @@ For multi-k calculations, D(k) is averaged over the unitary little group of each
     }
     {
         Input_Item item("out_ri_cv");
+        const bool declared_default = false;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "Whether to output the coefficient tensor C and ABFs-representation Coulomb matrix V";
         item.category = "Exact Exchange (LCAO)";
         item.type = "Boolean";
         item.description = "Whether to output the coefficient tensor C(R) and ABFs-representation Coulomb matrix V(R) for each atom pair and cell in real space.";
-        item.default_value = "false";
+
         item.unit = "";
         read_sync_bool(input.out_ri_cv);
         this->add_item(item);
     }
     {
         Input_Item item("out_unshrinked_v");
+        item.category = "Compatibility and research options";
+        item.type = "Boolean";
+        const bool declared_default = false;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "whether to output the large Vq matrix in unshrinked auxiliary basis";
         read_sync_bool(input.out_unshrinked_v);
+        item.description = item.annotation;
         this->add_item(item);
     }
     {
         Input_Item item("exx_coul_moment");
+        item.category = "Compatibility and research options";
+        item.type = "Boolean";
+        const bool declared_default = false;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "whether to use moment method for Coulomb calculation";
         read_sync_bool(input.exx_coul_moment);
+        item.description = item.annotation;
         this->add_item(item);
     }
     {
         Input_Item item("exx_rotate_abfs");
+        item.category = "Compatibility and research options";
+        item.type = "Boolean";
+        const bool declared_default = false;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "whether to rotate auxiliary basis for Coulomb calculation";
         read_sync_bool(input.exx_rotate_abfs);
+        item.description = item.annotation;
         this->add_item(item);
     }
     {
         Input_Item item("exx_multip_moments_threshold");
+        item.category = "Compatibility and research options";
+        item.type = "Real";
+        const double declared_default = 1e-10;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "threshold to screen multipole moments in Coulomb calculation";
         read_sync_double(input.exx_multip_moments_threshold);
+        item.description = item.annotation;
         this->add_item(item);
     }
     {
         Input_Item item("shrink_abfs_pca_thr");
+        item.category = "Compatibility and research options";
+        item.type = "Real";
+        const double declared_default = -1;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "threshold to shrink auxiliary basis for GW/RPA";
         read_sync_double(input.shrink_abfs_pca_thr);
+        item.description = item.annotation;
         this->add_item(item);
     }
     {
         Input_Item item("shrink_lu_inv_thr");
+        item.category = "Compatibility and research options";
+        item.type = "Real";
+        const double declared_default = 1e-6;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "threshold to get inverse of overlap matrix by LU decomposition in auxiliary basis representation";
         read_sync_double(input.shrink_LU_inv_thr);
+        item.description = item.annotation;
         this->add_item(item);
     }
 }
@@ -711,6 +703,9 @@ void ReadInput::item_dftu()
     // dft+u
     {
         Input_Item item("dft_plus_u");
+        const int declared_default = 0;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "DFT+U correction method";
         item.category = "DFT+U correction";
         item.type = "Integer";
@@ -718,28 +713,10 @@ void ReadInput::item_dftu()
 * 1: Calculate plus U correction with radius-adjustable localized projections (with parameter onsite_radius).
 * 2: Calculate plus U correction using first zeta of NAOs as projections (this is old method for testing).
 * 0: Do not calculate plus U correction.)";
-        item.default_value = "0";
+
         item.unit = "";
         read_sync_int(input.dft_plus_u);
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            bool all_minus1 = true;
-            for (int& val: para.input.l_channel)
-            {
-                if (val != -1)
-                {
-                    all_minus1 = false;
-                    break;
-                }
-            }
-            if (all_minus1)
-            {
-                if (para.input.dft_plus_u != 0)
-                {
-                    para.input.dft_plus_u = 0;
-                    ModuleBase::WARNING("ReadInput", "No atoms are correlated, DFT+U is closed!!!");
-                }
-            }
-        };
+
         item.check_value = [](const Input_Item& item, const Parameter& para) {
             const Input_para& input = para.input;
             if (input.dft_plus_u != 0)
@@ -754,11 +731,14 @@ void ReadInput::item_dftu()
     }
     {
         Input_Item item("dftu_dc");
+        const std::string declared_default = "fll";
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.domain.set_choices({"fll", "amf", "mixed"});
         item.annotation = "double counting for radius-adjustable Full Ueff DFT+U";
         item.category = "DFT+U correction";
         item.type = "String";
-        item.default_value = "fll";
+
         item.unit = "";
         item.description = R"(Double counting: `fll` preserves the legacy path; `amf` and `mixed` opt into a Full-only extension (`dft_plus_u=1`).
 Full denotes the existing radius-adjustable localized projection implemented by DFTU_onsite, not an anisotropic U/J functional. hubbard_u is Ueff=U-J.
@@ -772,11 +752,17 @@ SOC, spin constraints, force/stress, restart, EXX, U ramping, Yukawa U, occupati
     }
     {
         Input_Item item("dftu_alpha");
+        const double declared_default = 1.0;
+        const InputValue default_value(declared_default);
+        item.defaults.set_inactive(DefaultStage::Calculation, default_value);
+        item.defaults.require("dftu_dc != 'mixed' or supplied(dftu_alpha)",
+                              "dftu_dc mixed requires an explicit finite dftu_alpha");
         item.set_availability("dftu_dc==mixed");
+        item.domain.set_active_when("dftu_dc==mixed");
         item.annotation = "fixed FLL weight for mixed Full DFT+U";
         item.category = "DFT+U correction";
         item.type = "Real";
-        item.default_value = "explicitly required for mixed; otherwise unused";
+
         item.unit = "";
         item.description = "Explicit finite weight in [0,1] for dftu_dc=mixed. Zero gives AMF and one gives FLL. Not accepted for other DC modes. This weight is fixed, not determined self-consistently.";
         item.domain.scalar();
@@ -803,11 +789,14 @@ SOC, spin constraints, force/stress, restart, EXX, U ramping, Yukawa U, occupati
     }
     {
         Input_Item item("dft_plus_dmft");
+        const bool declared_default = false;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "true:DFT+DMFT; false: standard DFT calcullation(default)";
         item.category = "DFT+U correction";
         item.type = "Boolean";
         item.description = "Whether to enable DFT+DMFT calculation. True: DFT+DMFT; False: standard DFT calculation.";
-        item.default_value = "False";
+
         item.unit = "";
         item.set_availability("basis_type==lcao");
         read_sync_bool(input.dft_plus_dmft);
@@ -821,6 +810,13 @@ SOC, spin constraints, force/stress, restart, EXX, U ramping, Yukawa U, occupati
     }
     {
         Input_Item item("orbital_corr");
+
+        const DefaultExpression resolved_default = DefaultExpression::formula("repeat(-1, ntype)");
+        item.defaults.set(DefaultStage::Structure, resolved_default);
+        item.defaults.require("dft_plus_u == 0 or count(orbital_corr, -1) < size(orbital_corr)",
+                              "dft_plus_u requires at least one correlated orbital_corr channel");
+        const DefaultExpression vector_length = DefaultExpression::formula("ntype");
+        item.defaults.shape(vector_length, false);
         item.annotation = "which correlated orbitals need corrected ; d:2 "
                           ",f:3, do not need correction:-1";
         item.category = "DFT+U correction";
@@ -830,9 +826,10 @@ SOC, spin constraints, force/stress, restart, EXX, U ramping, Yukawa U, occupati
 * 1: For p-electron orbits, the plus U correction is needed.
 * 2: For d-electron orbits, the plus U correction is needed.
 * 3: For f-electron orbits, the plus U correction is needed.)";
-        item.default_value = "-1";
+
         item.unit = "";
         item.read_value = [](const Input_Item& item, Parameter& para) {
+            para.input.l_channel.clear();
             size_t count = item.get_size();
             for (int i = 0; i < count; i++)
             {
@@ -864,20 +861,25 @@ SOC, spin constraints, force/stress, restart, EXX, U ramping, Yukawa U, occupati
     }
     {
         Input_Item item("hubbard_u");
+
+        const DefaultExpression resolved_default = DefaultExpression::formula("repeat(0.0, ntype)");
+        item.defaults.set(DefaultStage::Structure, resolved_default);
+        const DefaultExpression vector_length = DefaultExpression::formula("ntype");
+        item.defaults.shape(vector_length, false);
         item.annotation = "Hubbard Coulomb interaction parameter U(ev)";
         item.category = "DFT+U correction";
         item.type = "Vector of Real (n values where n is the number of atomic types)";
         item.description = R"(Specifies the Hubbard Coulomb interaction parameter U (eV) in plus U correction, which should be specified for each atom unless the Yukawa potential is used.
 
 [NOTE] Note: Since only the simplified scheme by Duradev is implemented, the 'U' here is actually U-effective, which is given by Hubbard U minus Hund J.)";
-        item.default_value = "0.0";
+
         item.unit = "";
         item.read_value = [](const Input_Item& item, Parameter& para) {
+            para.input.hubbard_u_eV.clear();
             size_t count = item.get_size();
             for (int i = 0; i < count; i++)
             {
                 para.input.hubbard_u_eV.push_back(std::stod(item.str_values[i]));
-                para.sys.hubbard_u.push_back(para.input.hubbard_u_eV[i] / ModuleBase::Ry_to_eV);
             }
         };
         item.check_value = [](const Input_Item& item, const Parameter& para) {
@@ -905,13 +907,16 @@ SOC, spin constraints, force/stress, restart, EXX, U ramping, Yukawa U, occupati
     }
     {
         Input_Item item("yukawa_potential");
+        const bool declared_default = false;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "default: false";
         item.category = "DFT+U correction";
         item.type = "Boolean";
         item.description = R"(Determines whether to use the local screen Coulomb potential method to calculate the values of U and J.
 * True: hubbard_u does not need to be specified.
 * False: hubbard_u does need to be specified.)";
-        item.default_value = "False";
+
         item.unit = "";
         item.check_value = [](const Input_Item& item, const Parameter& para) {
             if (!item.is_read()) { return; }
@@ -928,11 +933,14 @@ SOC, spin constraints, force/stress, restart, EXX, U ramping, Yukawa U, occupati
     }
     {
         Input_Item item("yukawa_lambda");
+        const double declared_default = -1.0;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "default:0.0";
         item.category = "DFT+U correction";
         item.type = "Real";
         item.description = "The screen length of Yukawa potential. If left to default, the screen length will be calculated as an average of the entire system. It's better to stick to the default setting unless there is a very good reason.";
-        item.default_value = "Calculated on the fly.";
+
         item.unit = "";
         item.set_availability("dft_plus_u==1 and yukawa_potential==true");
         read_sync_double(input.yukawa_lambda);
@@ -940,42 +948,33 @@ SOC, spin constraints, force/stress, restart, EXX, U ramping, Yukawa U, occupati
     }
     {
         Input_Item item("uramping");
+        const double declared_default = -1.0;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "increasing U values during SCF";
         item.category = "DFT+U correction";
         item.type = "Real";
         item.description = "Once uramping > 0.15 eV. DFT+U calculations will start SCF with U = 0 eV, namely normal LDA/PBE calculations. Once SCF restarts when drho<mixing_restart, U value will increase by uramping eV. SCF will repeat above calcuations until U values reach target defined in hubbard_u. As for uramping=1.0 eV, the recommendations of mixing_restart is around 5e-4.";
-        item.default_value = "-1.0.";
+
         item.unit = "eV";
         item.set_availability("dft_plus_u==1 and mixing_restart>0");
         item.read_value = [](const Input_Item& item, Parameter& para) {
             para.input.uramping_eV = doublevalue;
             para.sys.uramping = para.input.uramping_eV / ModuleBase::Ry_to_eV;
         };
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            bool all_minus1 = true;
-            for (int& val: para.input.l_channel)
-            {
-                if (val != -1)
-                {
-                    all_minus1 = false;
-                    break;
-                }
-            }
-            if (all_minus1)
-            {
-                if (para.sys.uramping != 0.0)
-                {
-                    para.sys.uramping = 0.0;
-                    ModuleBase::WARNING("ReadInput", "No atoms are correlated, U-ramping is closed!!!");
-                }
-            }
-        };
+
         sync_double(input.uramping_eV);
         add_double_bcast(sys.uramping);
         this->add_item(item);
     }
     {
         Input_Item item("init_occ_mat");
+        const int declared_default = 0;
+        const InputValue default_value(declared_default);
+
+        item.defaults.set(DefaultStage::Numerical, default_value);
+        const DefaultExpression conditional_1 = DefaultExpression::formula("omc");
+        item.defaults.add_formula_case("supplied(omc)", conditional_1);
         item.annotation = "the mode of occupation-matrix initialization";
         item.category = "DFT+U correction";
         item.type = "Integer";
@@ -985,7 +984,7 @@ SOC, spin constraints, force/stress, restart, EXX, U ramping, Yukawa U, occupati
 * 2: The same onsite density matrix read from the file will be used throughout the entire calculation.
 
 [NOTE] The occupation-matrix file is read from the directory specified by read_file_dir. The search order is dm_onsite_ini.txt -> occ_mat.txt. Input must use the current compact format written by ABACUS; legacy Atom=/L=/spin= files such as dm_onsite.txt are not supported. The easiest way to obtain a valid file is to run a DFT+U calculation with out_occ_mat=1 (the default); the resulting occ_mat.txt in the OUT.prefix directory (which always holds the occupation matrix of the latest electronic step) can be placed in read_file_dir as-is. When out_freq_ion is positive, separate occ_matg{geom_step}.txt files are also written, one per output ionic step; they may contain several electronic-step sections separated by comment headers.)";
-        item.default_value = "0";
+
         item.unit = "";
         read_sync_int(input.init_occ_mat);
         this->add_item(item);
@@ -994,18 +993,24 @@ SOC, spin constraints, force/stress, restart, EXX, U ramping, Yukawa U, occupati
         // note: the variable must be named `item` because read_sync_int()
         // refers to it by name inside its macro expansion
         Input_Item item("omc");
+        const int declared_default = 0;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "legacy alias for init_occ_mat";
         item.category = "DFT+U correction";
         item.type = "Integer";
         item.description = "Legacy alias for init_occ_mat with the same meaning. If both omc and "
                            "init_occ_mat are present, init_occ_mat takes precedence.";
-        item.default_value = "0";
+
         item.unit = "";
         read_sync_int(input.omc);
         this->add_item(item);
     }
     {
         Input_Item item("onsite_radius");
+
+        const DefaultExpression resolved_default = DefaultExpression::formula("select(dft_plus_u == 1 or sc_mag_switch or (basis_type == 'pw' and esolver_type == 'tddft' and nspin == 4 and td_out_mag == 'onsite'), 3.0, 0.0)");
+        item.defaults.set(DefaultStage::Numerical, resolved_default);
         item.domain.set_rule("value>0");
         item.domain.set_active_when("onsite_radius!=0");
         item.annotation = "cutoff radius of onsite projection orbitals (Bohr)";
@@ -1019,19 +1024,11 @@ SOC, spin constraints, force/stress, restart, EXX, U ramping, Yukawa U, occupati
 When omitted, the value is `3.0` for `dft_plus_u=1`, `sc_mag_switch=true`, or `nspin=4` PW RT-TDDFT with `td_out_mag=onsite`; otherwise it is `0.0`. Explicit values must be positive.
 
 Provide numerical atomic orbital files through `NUMERICAL_ORBITAL` in `STRU`, with their directory specified by `orbital_dir`. Projected magnetic moments depend on the chosen orbitals and radius.)";
-        item.default_value = "`3.0` for `dft_plus_u=1`, `sc_mag_switch=true`, or `nspin=4` PW RT-TDDFT with `td_out_mag=onsite`; `0.0` otherwise";
+
         item.unit = "Bohr";
         item.set_availability("basis_type in [pw, lcao]");
         read_sync_double(input.onsite_radius);
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            if (!item.is_read())
-            {
-                const bool rt_onsite = para.inp.basis_type == "pw" && para.inp.esolver_type == "tddft"
-                                       && para.inp.nspin == 4 && para.inp.td_out_mag == "onsite";
-                const bool use_onsite = para.inp.dft_plus_u == 1 || para.inp.sc_mag_switch || rt_onsite;
-                para.input.onsite_radius = use_onsite ? 3.0 : 0.0;
-            }
-        };
+
         this->add_item(item);
     }
 }

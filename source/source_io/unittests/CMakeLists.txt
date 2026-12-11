@@ -3,6 +3,16 @@ abacus_disable_feature_definitions(__CUDA)
 abacus_disable_feature_definitions(__ROCM)
 abacus_disable_feature_definitions(__EXX)
 
+addtest(
+  TARGET MODULE_IO_input_default
+  LIBS parameter base device io_input_serial
+  SOURCES test_input_default.cpp)
+
+addtest(
+  TARGET MODULE_IO_input_default_atomic
+  LIBS input_defaults
+  SOURCES test_input_default_atomic.cpp)
+
 # Keep the existing serial INPUT target and its compile definitions.
 target_sources(MODULE_IO_read_input_serial PRIVATE test_read_input_serial.cpp)
 target_sources(MODULE_IO_read_item_serial PRIVATE test_read_inp_exx_dftu.cpp)
@@ -61,6 +71,10 @@ endif()
 foreach(
   input_case IN
   ITEMS missing_file
+        structure_defaults
+        structure_vector_mismatch
+        structure_vector_token
+        structure_type_mismatch
         missing_header
         unknown_parameter
         duplicate_parameter
@@ -71,6 +85,8 @@ foreach(
         bse_requirement_conflict
         md_force_default
         unsupported_libxc_cuda
+        unavailable_gpu
+        lcao_in_pw_solver
         dftu_default
         dftu_fll
         dftu_amf
@@ -94,6 +110,12 @@ foreach(
         out_mat_exx_extra_token
         valid)
   if(input_case STREQUAL "unsupported_libxc_cuda" AND ENABLE_LIBXC_CUDA)
+    continue()
+  endif()
+  if(input_case STREQUAL "unavailable_gpu"
+     AND (USE_CUDA
+          OR USE_ROCM
+          OR ENABLE_LIBRI_GPU))
     continue()
   endif()
   add_test(

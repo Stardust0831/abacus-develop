@@ -201,6 +201,71 @@ def format_requirements(name: str, requirements: str,
     return '\n'.join(lines)
 
 
+def format_default_resolution(resolution: dict, name_anchors: Dict[str, str]) -> str:
+    """Render the executable omission contract without interpreting prose defaults."""
+    def reference(name):
+        anchor = name_anchors.get(name)
+        return f"[`{name}`]({anchor})" if anchor else f"`{name}`"
+
+    def result(rule):
+        if rule.get('inactive'):
+            return 'Inactive; no public default'
+        if 'formula' in rule:
+            formula = escape_md_text(rule['formula']).replace('|', '&#124;')
+            return f'`{formula}`'
+        if 'reference' in rule:
+            factor = rule.get('factor', 1)
+            prefix = '' if factor == 1 else f'{factor:g} × '
+            return prefix + reference(rule['reference'])
+        value = rule['value']
+        if isinstance(value, bool):
+            value = str(value).lower()
+        elif isinstance(value, float):
+            value = f'{value:.12g}'
+        return '`' + escape_md_text(str(value)).replace('|', '&#124;') + '`'
+
+    cases = resolution.get('cases', [])
+    notes = []
+    if resolution.get('automatic'):
+        markers = ', '.join(f'`{value}`' for value in resolution['automatic'])
+        notes.append(f'Explicit {markers} selects the same automatic resolution.')
+    if 'length' in resolution:
+        notes.append(f"Vector length: `{resolution['length']}`.")
+        if resolution.get('repeat_single'):
+            notes.append('One supplied value repeats to this length.')
+    if resolution.get('context') not in (None, 'input'):
+        notes.append(f"Resolved at the {resolution['context']} boundary.")
+    if 'pending' in resolution:
+        notes.append(f"Before that context is available, the automatic marker is `{resolution['pending']}`.")
+    if 'partial' in resolution:
+        counts = ', '.join(str(value) for value in resolution['token_counts'])
+        notes.append(f"Accepts {counts} tokens. Omitted tuple fields use the corresponding components of `[{resolution['partial']}]`.")
+    if resolution.get('normalization'):
+        notes.append(f"Representation conversion after resolution: `{resolution['normalization']}`.")
+    for alias in resolution.get('aliases', []):
+        notes.append(f"Alias `{alias['from']}` resolves to `{alias['to']}`.")
+    for constraint in resolution.get('constraints', []):
+        notes.append(f"Required: `{constraint['formula']}` ({constraint['message']}).")
+    if not cases:
+        return '- **Default**: ' + result(resolution['fallback']) + '\n\n' + ' '.join(notes)
+    lines = ['- **Default**: Selected when omitted or when a declared automatic value is supplied.', '',
+             '| Condition | Value |', '| --- | --- |']
+    for rule in cases:
+        condition = link_availability(escape_md_text(rule.get('when', '')), name_anchors)
+        if rule.get('supplied'):
+            condition = reference(rule['supplied']) + ' is explicitly supplied'
+        if rule.get('omitted'):
+            condition = reference(rule['omitted']) + ' is omitted and ' + condition
+        condition = condition or 'Always'
+        if rule.get('role') == 'required':
+            condition += ' (required by ' + reference(rule['required_by']) + ')'
+        lines.append(f'| {condition} | {result(rule)} |')
+    lines.append('| Otherwise | ' + result(resolution['fallback']) + ' |')
+    if any(rule.get('role') == 'required' for rule in cases):
+        lines.extend(['', 'Requirements also apply to explicit input and take precedence over ordinary defaults.'])
+    return '\n'.join(lines) + '\n\n' + ' '.join(notes) + '\n'
+
+
 def generate_parameter_markdown(param: Dict[str, str],
                                 name_anchors: Dict[str, str]) -> str:
     """
@@ -220,6 +285,8 @@ def generate_parameter_markdown(param: Dict[str, str],
 
     if param.get('value_rule'):
         lines.append('- **Legal range**: ' + link_availability(str(param['value_rule']), name_anchors))
+    if param.get('empty_string'):
+        lines.append('- **Empty value**: A bare keyword explicitly supplies an empty string.')
 
     if param.get('requirements'):
         lines.extend(['', format_requirements(param['name'], str(param['requirements']), name_anchors), ''])
@@ -245,7 +312,9 @@ def generate_parameter_markdown(param: Dict[str, str],
             lines.append(f"- **Description**: {desc}")
 
     # Default
-    if param.get('default_value', '') != '':
+    if param.get('default_resolution'):
+        lines.extend(['', format_default_resolution(param['default_resolution'], name_anchors), ''])
+    elif param.get('default_value', '') != '':
         default_text = escape_md_text(str(param['default_value']))
         lines.append(f"- **Default**: {default_text}")
 

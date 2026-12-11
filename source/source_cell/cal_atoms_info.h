@@ -5,6 +5,7 @@
 #ifndef CAL_ATOMS_INFO_H
 #define CAL_ATOMS_INFO_H
 #include "source_cell/cal_nelec_nband.h"
+#include "source_io/module_parameter/input_default_atomic.h"
 #include "source_base/global_function.h"
 
 /**
@@ -76,24 +77,16 @@ class CalAtomsInfo
     {
         AtomsInfoResult result;
 
-        // calculate initial total magnetization when NSPIN=2
-        if (nspin == 2 && !two_fermi)
+        double structure_magnetization = 0.0;
+        for (int it = 0; nspin == 2 && it < ntype; ++it)
         {
-            for (int it = 0; it < ntype; ++it)
+            for (int ia = 0; ia < atoms[it].na; ++ia)
             {
-                for (int ia = 0; ia < atoms[it].na; ++ia)
-                {
-                    result.nupdown += atoms[it].mag[ia];
-                }
+                structure_magnetization += atoms[it].mag[ia];
             }
-            GlobalV::ofs_running << std::endl;
-            ModuleBase::GlobalFunc::OUT(GlobalV::ofs_running, "The readin total magnetization", result.nupdown);
         }
-        else if (nspin == 2 && two_fermi)
-        {
-            result.nupdown = nupdown;
-            ModuleBase::GlobalFunc::OUT(GlobalV::ofs_running, "The user-specified total magnetization", result.nupdown);
-        }
+        result.nupdown = ModuleIO::resolve_spin_imbalance(nupdown, nspin, structure_magnetization);
+        ModuleBase::GlobalFunc::OUT(GlobalV::ofs_running, "Initial total magnetization", result.nupdown);
 
         // decide whether to be USPP
         for (int it = 0; it < ntype; ++it)

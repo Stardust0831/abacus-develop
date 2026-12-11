@@ -85,34 +85,56 @@ void parse_init_wfc(const std::vector<std::string>& values, Input_para& input)
 //  }
 void ReadInput::item_system()
 {
+    {
+        Input_Item item("init_wfc_file_format");
+        item.internal = true;
+        const DefaultExpression format_default = DefaultExpression::formula("select(init_wfc == 'file', select(basis_type == 'lcao', 'txt', 'binary'), '')");
+        item.defaults.set(DefaultStage::Numerical, format_default);
+        sync_string(input.init_wfc_file_format);
+        this->add_item(item);
+    }
     // NOTE: The order of add_item() calls below determines the parameter order
     // in the generated documentation (docs/advanced/input_files/input-main.md).
     // Please preserve this ordering when adding new parameters.
     {
         Input_Item item("suffix");
+        const std::string declared_default = "ABACUS";
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "the name of main output directory";
         item.category = "System variables";
         item.type = "String";
         item.description = "In each run, ABACUS will generate a subdirectory in the working directory. "
                           "This subdirectory contains all the information of the run. "
                           "The subdirectory name has the format: OUT.suffix, where the suffix is the name you can pick up for your convenience.";
-        item.default_value = "ABACUS";
+
         read_sync_string(input.suffix);
         this->add_item(item);
     }
     {
         Input_Item item("ntype");
+
+        const DefaultExpression resolved_default = DefaultExpression::formula("context_species");
+        item.defaults.set(DefaultStage::Structure, resolved_default);
+        const int automatic_token = 0;
+        const InputValue automatic_value(automatic_token);
+        item.defaults.automatic(automatic_value);
         item.annotation = "atom species number";
         item.category = "System variables";
         item.type = "Integer";
         item.description = "Number of different atom species in the calculation.";
-        item.default_value = "0";
+
         // check of ntype is done in check_ntype
         read_sync_int(input.ntype);
         this->add_item(item);
     }
     {
         Input_Item item("cell_replica");
+        const std::vector<int> declared_default = {1, 1, 1};
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
+        const DefaultExpression vector_length = DefaultExpression::formula("3");
+        item.defaults.shape(vector_length, false);
         item.annotation = "replicate the input structure along the three lattice vectors";
         item.category = "System variables";
         item.type = "Three Integers";
@@ -120,7 +142,7 @@ void ReadInput::item_system()
                            "distributed MDCell workflows. This parameter is only used for classical potentials "
                            "or machine-learned interatomic potentials. The default is 1 1 1, which preserves "
                            "the input structure.";
-        item.default_value = "1 1 1";
+
         item.read_value = [](const Input_Item& item, Parameter& para) {
             if (item.str_values.size() != 3)
             {
@@ -172,7 +194,9 @@ void ReadInput::item_system()
 * gen_opt_abfs: generate opt-ABFs as discussed in this article
 * test_memory: obtain a rough estimation of memory consumption for the calculation
 * test_neighbour: obtain information of neighboring atoms (for LCAO basis only), please specify a positive search_radius manually)";
-        item.default_value = "scf";
+        const std::string default_name = "scf";
+        const InputValue default_value(default_name);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.read_value = [](const Input_Item& item, Parameter& para) {
             para.input.calculation = strvalue;
             std::string& calculation = para.input.calculation;
@@ -218,6 +242,9 @@ void ReadInput::item_system()
     }
     {
         Input_Item item("socket_driver");
+        const bool declared_default = false;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "run as a socket client for external drivers using the i-PI protocol";
         item.category = "System variables";
         item.type = "Boolean";
@@ -230,7 +257,7 @@ When using the ASE AbacusSocketIO interface, this environment variable is set au
         item.description += R"(
 
 Socket mode always computes energy. Force and stress extraction follows cal_force and cal_stress independently; disabled properties are sent as protocol padding and marked absent in the ABACUS i-PI extras metadata, not reported as physical zero values. This metadata extension is required for safe optional-property handling: a legacy response with empty extras is accepted only for energy-only use, while a generic client that ignores extras cannot distinguish padding from a computed zero. A non-converged SCF step is returned with scf_converged=false metadata so an external driver can choose its policy.)";
-        item.default_value = "False";
+
         read_sync_bool(input.socket_driver);
         item.check_value = [](const Input_Item& item, const Parameter& para) {
             if (para.input.socket_driver && para.input.calculation != "scf")
@@ -263,7 +290,9 @@ Socket mode always computes energy. Force and stress extraction follows cal_forc
 * `dfpt`: Density functional perturbation theory (DFPT; under development).
 
 [NOTE] Excited-state forces (`cal_force = 1`) and atomic relaxation with `ks-lr` or `lr` currently require `gamma_only = 1` and pseudopotentials without nonlinear core correction (NLCC). NLCC core-density response-force and XC-kernel derivative terms are not implemented; these force requests are rejected after reading the pseudopotentials, before force evaluation. Multi-k spectra and spectra with NLCC pseudopotentials remain available with `cal_force = 0`. Ground-state forces are unaffected by this LR restriction.)";
-        item.default_value = "ksdft";
+        const std::string default_name = "ksdft";
+        const InputValue default_value(default_name);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         read_sync_string(input.esolver_type);
         item.check_value = [](const Input_Item& item, const Parameter& para) {
             const std::vector<std::string> esolver_types = { "ksdft", "sdft", "ofdft", "tdofdft", "tddft", "lj", "dp", "nep", "snap", "lr", "ks-lr", "dfpt" };
@@ -333,6 +362,15 @@ Socket mode always computes energy. Force and stress extraction follows cal_forc
     }
     {
         Input_Item item("symmetry");
+        item.domain.add_requirement("calculation==md or efield_flag==true", "symmetry in [-1, 0]");
+        item.domain.add_requirement("esolver_type==tddft or qo_switch==true or berry_phase==true", "symmetry==-1");
+
+        const DefaultExpression resolved_default = DefaultExpression::formula("select(esolver_type == 'tddft' or qo_switch or berry_phase, '-1', select(calculation == 'md' or efield_flag, '0', select(lspinorb, '-1', select(gamma_only or calculation == 'nscf' or calculation == 'get_s' or calculation == 'get_pchg' or calculation == 'get_wf' or (imp_sol == 2 and sccs_solvent_mode == 'full' and size(sccs_corespread) > 1), '0', '1'))))");
+        item.defaults.set(DefaultStage::Numerical, resolved_default);
+        item.defaults.require("not (imp_sol == 2 and sccs_solvent_mode == 'full' and size(sccs_corespread) > 1) or symmetry != '1'", "Per-atom SCCS core widths require symmetry 0 or -1");
+        const std::string automatic_token = "default";
+        const InputValue automatic_value(automatic_token);
+        item.defaults.automatic(automatic_value);
         item.domain.set_choices({"-1", "0", "1"});
         item.add_choice_requirement({"-1", "0"}, "exx_symmetry_realspace==false");
         item.annotation = "the control of symmetry";
@@ -344,58 +382,16 @@ Socket mode always computes energy. Force and stress extraction follows cal_forc
 * 1: Symmetry analysis will be performed to determine the type of Bravais lattice and associated symmetry operations (point groups, space groups, primitive cells, and irreducible k-points). For a magnetic system, the symmetry of the initial magnetic structure will be analyzed and preserved.
 
 [NOTE] When symmetry is enabled (value 1), k-points are reduced to the irreducible Brillouin zone (IBZ). For explicit k-point lists with custom weights (see KPT file), the custom weights are preserved during symmetry reduction. For Monkhorst-Pack grids, uniform weights are used.)";
-        item.default_value = "1 normally; 0 or -1 depending on the calculation and enabled features.";
+
         read_sync_string(input.symmetry);
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            if (para.input.symmetry == "default")
-            {
-                if (para.input.lspinorb == 1)
-                {
-                    para.input.symmetry = "-1";
-                }
-                else if (para.input.gamma_only || para.input.calculation == "nscf" || para.input.calculation == "get_s"
-                    || para.input.calculation == "get_pchg" || para.input.calculation == "get_wf")
-                {
-                    para.input.symmetry = "0"; // if md or exx, symmetry will be
-                                               // force-set to 0 or -1 later
-                }
-                else
-                {
-                    para.input.symmetry = "1";
-                }
-            }
-            if (para.input.calculation == "md")
-            {
-                para.input.symmetry = "0";
-            }
-            if (para.input.efield_flag)
-            {
-                para.input.symmetry = "0";
-            }
-            if (para.input.esolver_type == "tddft")
-            {
-                para.input.symmetry = "-1";
-            }
-            if (para.input.qo_switch)
-            {
-                para.input.symmetry = "-1"; // disable kpoint reduce
-            }
-            if (para.input.berry_phase)
-            {
-                para.input.symmetry = "-1"; // disable kpoint reduce
-            }
-            // Per-atom SCCS cavity widths can differ between equivalent atoms,
-            // which the symmetry analysis does not see.
-            const bool sccs_full = para.input.imp_sol == 2 && para.input.sccs_solvent_mode == "full";
-            if (sccs_full && para.input.sccs_corespread.size() > 1 && para.input.symmetry == "1")
-            {
-                para.input.symmetry = "0";
-            }
-        };
+
         this->add_item(item);
     }
     {
         Input_Item item("symmetry_prec");
+        const double declared_default = 1.0e-6;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "accuracy for symmetry";
         item.category = "System variables";
         item.type = "Real";
@@ -405,13 +401,16 @@ Socket mode always computes energy. Force and stress extraction follows cal_forc
                           "[NOTE] Note: if calculation==cell_relax, this value can be dynamically changed "
                           "corresponding to the variation of accuracy of the lattice parameters and atom positions "
                           "during the relaxation.";
-        item.default_value = "1.0e-6";
+
         item.unit = "Bohr";
         read_sync_double(input.symmetry_prec);
         this->add_item(item);
     }
     {
         Input_Item item("symmetry_autoclose");
+        const bool declared_default = true;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "whether to close symmetry automatically when error "
                           "occurs in symmetry analysis";
         item.category = "System variables";
@@ -420,7 +419,7 @@ Socket mode always computes energy. Force and stress extraction follows cal_forc
                           "or atom positions in STRU file, especially useful when calculation==cell-relax\n"
                           "* False: quit with an error message\n"
                           "* True: automatically set symmetry to 0 and continue running without symmetry analysis";
-        item.default_value = "True";
+
         item.set_availability("symmetry==1");
         read_sync_bool(input.symmetry_autoclose);
         this->add_item(item);
@@ -434,12 +433,20 @@ Socket mode always computes energy. Force and stress extraction follows cal_forc
 See calculation requirements for the value required by each calculation type.
 If omitted, the required value is used; an explicit conflicting value is rejected.
 In socket_driver mode, this flag controls whether the returned frame advertises forces; it is not forced on by the socket protocol.)";
-        item.default_value = "False";
+        const InputValue default_value(false);
+        item.defaults.set(DefaultStage::Numerical, default_value);
         read_sync_bool(input.cal_force);
         this->add_item(item);
     }
     {
         Input_Item item("kpar");
+        const int declared_default = 1;
+        const InputValue default_value(declared_default);
+
+        item.defaults.set(DefaultStage::Numerical, default_value);
+        const DefaultExpression conditional_1 = DefaultExpression::formula("context_processes / bndpar");
+        item.defaults.add_formula_case("context_gpu and device == 'gpu' and basis_type == 'pw'", conditional_1);
+        item.defaults.require("not (context_gpu and device == 'gpu' and basis_type == 'pw') or kpar * bndpar == context_processes", "PW GPU layout requires kpar * bndpar == process count");
         item.annotation = "devide all processors into kpar groups and k points "
                           "will be distributed among";
         item.category = "System variables";
@@ -449,31 +456,10 @@ In socket_driver mode, this flag controls whether the returned frame advertises 
 * For LCAO calculations with lapack, genelpa, elpa, or scalapack_gvx, divide the diagonalization work into temporary k-point pools. After diagonalization, the eigenvalues and distributed wavefunctions are restored for all k-points before occupations, density matrices, and output are evaluated.
 * Multi-process LCAO cusolver uses its own active-GPU distribution and does not use this value to define its k-point layout. Other LCAO eigensolvers do not use the temporary k-point-pool implementation.
 * On DSP builds, the mtblas/C_PACK libraries require kpar (kpar_lcao for LCAO) times bndpar to equal the number of MPI processes exactly; ABACUS aborts at startup otherwise.)";
-        item.default_value = "1";
+
         item.unit = "";
         read_sync_int(input.kpar);
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-#ifdef __LCAO
-            if (para.inp.basis_type == "lcao")
-            {
-                para.sys.kpar_lcao = para.inp.kpar;
-                para.input.kpar = 1;
-            }
-#endif
-            // GPU + PW: validate kpar against total processors
-            // Moved from base_device::information::get_device_kpar()
-#if defined(__CUDA) || defined(__ROCM)
-            if (para.input.device == "gpu" && para.input.basis_type == "pw" && para.input.bndpar > 0)
-            {
-                if (GlobalV::NPROC != para.input.kpar * para.input.bndpar)
-                {
-                    para.input.kpar = GlobalV::NPROC / para.input.bndpar;
-                    ModuleBase::WARNING("ReadInput",
-                        "kpar is not compatible with the number of processors, auto set kpar value.");
-                }
-            }
-#endif
-        };
+
 #ifdef __DSP
         item.check_value = [](const Input_Item& item, const Parameter& para) {
             // The mtblas/C_PACK libraries on DSP hardware require exactly one
@@ -533,6 +519,9 @@ In socket_driver mode, this flag controls whether the returned frame advertises 
     }
     {
         Input_Item item("bndpar");
+        const int declared_default = 1;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "divide each k-point pool into band-parallel groups";
         item.category = "System variables";
         item.type = "Integer";
@@ -541,8 +530,8 @@ In socket_driver mode, this flag controls whether the returned frame advertises 
 * With BPCG, distribute contiguous ranges of global Kohn-Sham bands among the band groups. nbands does not need to be divisible by bndpar, but bndpar cannot exceed a positive nbands. Groups with lower indices receive one additional band when necessary.
 * In SDFT, distribute stochastic orbitals among the band groups. When the deterministic Kohn-Sham eigensolver is not BPCG, band group 0 calculates the deterministic orbitals and broadcasts them to the other groups.
 * bndpar must be positive and no greater than the number of MPI processes. When bndpar is greater than 1, kpar * bndpar must divide the number of MPI processes exactly.
-[NOTE] For PW calculations on GPU, if the input kpar * bndpar differs from the number of MPI processes, ABACUS automatically sets the effective kpar to NPROC / bndpar.)";
-        item.default_value = "1";
+[NOTE] For PW calculations on GPU, omitted kpar resolves to NPROC / bndpar. Explicit kpar must satisfy kpar * bndpar == NPROC.)";
+
         item.unit = "";
         item.set_availability("(basis_type==pw and esolver_type==sdft) or "
                               "(basis_type==pw and esolver_type==ksdft and ks_solver==bpcg)");
@@ -552,7 +541,7 @@ In socket_driver mode, this flag controls whether the returned frame advertises 
             {
                 ModuleBase::WARNING_QUIT("ReadInput", "bndpar must be greater than 0");
             }
-            if (para.input.bndpar > GlobalV::NPROC)
+            if (para.input.bndpar > para.globalv.nproc)
             {
                 ModuleBase::WARNING_QUIT("ReadInput", "bndpar can not exceed the number of MPI processes");
             }
@@ -560,12 +549,12 @@ In socket_driver mode, this flag controls whether the returned frame advertises 
             {
                 ModuleBase::WARNING_QUIT("ReadInput", "bndpar > 1 requires esolver_type=sdft or ks_solver=bpcg");
             }
-            if (GlobalV::NPROC % para.input.bndpar != 0)
+            if (para.globalv.nproc % para.input.bndpar != 0)
             {
                 ModuleBase::WARNING_QUIT("ReadInput", "The number of processors can not be divided by bndpar");
             }
             if (para.input.bndpar > 1
-                && (para.input.kpar <= 0 || (GlobalV::NPROC / para.input.bndpar) % para.input.kpar != 0))
+                && (para.input.kpar <= 0 || (para.globalv.nproc / para.input.bndpar) % para.input.kpar != 0))
             {
                 ModuleBase::WARNING_QUIT("ReadInput",
                                          "The number of processors can not be divided by kpar * bndpar");
@@ -575,6 +564,9 @@ In socket_driver mode, this flag controls whether the returned frame advertises 
     }
     {
         Input_Item item("latname");
+        const std::string declared_default = "user_defined_lattice";
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "the name of lattice name";
         item.category = "System variables";
         item.type = "String";
@@ -596,12 +588,25 @@ Available options are:
 * sm: simple monoclinic
 * bacm: base-centered monoclinic
 * triclinic: triclinic)";
-        item.default_value = "none";
+
         read_sync_string(input.latname);
         this->add_item(item);
     }
     {
         Input_Item item("assume_isolated");
+        const std::string declared_default = "none";
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
+        const std::string spelling_0 = "mp";
+        const std::string canonical_0 = "makov-payne";
+        const InputValue alias_0(spelling_0);
+        const InputValue canonical_value_0(canonical_0);
+        item.defaults.add_alias(alias_0, canonical_value_0);
+        const std::string spelling_1 = "m-p";
+        const std::string canonical_1 = "makov-payne";
+        const InputValue alias_1(spelling_1);
+        const InputValue canonical_value_1(canonical_1);
+        item.defaults.add_alias(alias_1, canonical_value_1);
         item.annotation = "isolated-system electrostatic correction";
         item.category = "System variables";
         item.type = "String";
@@ -616,14 +621,9 @@ Available options are:
 pcc_0d and pcc_2d contribute to the energy, the potential and the fixed-cell forces; the correction energy is printed as E_pcc. They require CPU KS-DFT (esolver_type ksdft) with basis_type pw or lcao, calculation scf or relax, and nspin 1 or 2, without efield_flag, gate_flag, cal_stress, DFT-1/2, deepks output or dm_to_rho. With imp_sol=2, pcc_0d and pcc_2d support SCF energies, forces and fixed-cell relax; imp_sol=1 is not supported.
 
 Theory: G. Makov and M. C. Payne, Phys. Rev. B 51, 4014 (1995); PCC: O. Andreussi and N. Marzari, Phys. Rev. B 90, 245101 (2014).)";
-        item.default_value = "none";
+
         read_sync_string(input.assume_isolated);
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            if (para.input.assume_isolated == "m-p" || para.input.assume_isolated == "mp")
-            {
-                para.input.assume_isolated = "makov-payne";
-            }
-        };
+
         item.check_value = [](const Input_Item& item, const Parameter& para) {
             const std::vector<std::string> allowed = {"none", "makov-payne", "m-p", "mp", "pcc_0d", "pcc_2d"};
             if (std::find(allowed.begin(), allowed.end(), para.input.assume_isolated) == allowed.end())
@@ -667,18 +667,26 @@ Theory: G. Makov and M. C. Payne, Phys. Rev. B 51, 4014 (1995); PCC: O. Andreuss
     }
     {
         Input_Item item("pcc_2d_axis");
+        const int declared_default = 2;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.domain.set_choices({"0", "1", "2"});
         item.annotation = "open lattice vector of assume_isolated pcc_2d";
         item.category = "System variables";
         item.type = "Integer";
         item.description = "Index of the lattice vector along which assume_isolated=pcc_2d is open: 0, 1 or 2 for the first, second or third vector of LATTICE_VECTORS. The selected vector must be perpendicular to the other two, which span the periodic plane; the k-point sampling along it must be Gamma only.";
-        item.default_value = "2";
+
         item.set_availability("assume_isolated==pcc_2d");
         read_sync_int(input.pcc_2d_axis);
         this->add_item(item);
     }
     {
         Input_Item item("init_wfc");
+
+        const DefaultExpression resolved_default = DefaultExpression::formula("select(basis_type == 'lcao_in_pw', 'nao', select(calculation == 'get_pchg' or calculation == 'get_wf', 'file', 'atomic'))");
+        item.defaults.set(DefaultStage::Numerical, resolved_default);
+        item.defaults.require("basis_type != 'lcao_in_pw' or init_wfc == 'nao'", "lcao_in_pw requires init_wfc nao");
+        item.defaults.require("basis_type == 'lcao_in_pw' or (calculation != 'get_pchg' and calculation != 'get_wf') or init_wfc == 'file'", "get_pchg/get_wf require file initialization");
         item.annotation = "atomic; atomic+random; random; nao; nao+random; file txt; file binary";
         item.category = "System variables";
         item.type = "Vector of string";
@@ -698,37 +706,15 @@ For `basis_type=lcao`, the file options are:
 
 The selected format is required; ABACUS does not automatically detect or fall back to the other format. The files must use a compatible NAO basis, match the current k-point and spin setup, and contain enough bands. File initialization matches independent files without geometry-step indices. Files accumulated with `out_app_flag` or files under `WFC/` with a `g*` geometry-step index are not supported.
 
-For `basis_type=lcao_in_pw`, `init_wfc` is automatically set to `nao`.
+For `basis_type=lcao_in_pw`, omitted `init_wfc` resolves to `nao`; an incompatible explicit request is rejected.
 
-[NOTE] For `calculation=get_wf` or `calculation=get_pchg`, non-file initialization choices are automatically changed to the file option appropriate for the selected basis. An explicitly selected file format is preserved. If `basis_type=lcao_in_pw` is also used, the final value is `nao`.)";
-        item.default_value = "atomic";
+[NOTE] For `calculation=get_wf` or `calculation=get_pchg`, omitted initialization resolves to the file option appropriate for the selected basis. An incompatible explicit method is rejected and an explicitly selected file format is preserved. If `basis_type=lcao_in_pw` is also used, `nao` is required.)";
+
         item.unit = "";
         item.read_value = [](const Input_Item& item, Parameter& para) {
             parse_init_wfc(item.str_values, para.input);
         };
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            if ((para.input.calculation == "get_pchg" || para.input.calculation == "get_wf")
-                && para.input.init_wfc != "file")
-            {
-                para.input.init_wfc = "file";
-                para.input.init_wfc_file_format.clear();
-            }
-            if (para.input.basis_type == "lcao_in_pw")
-            {
-                if (para.input.init_wfc != "nao")
-                {
-                    para.input.init_wfc = "nao";
-                    GlobalV::ofs_warning << "init_wfc is set to nao when "
-                                            "basis_type is lcao_in_pw"
-                                         << std::endl;
-                }
-                para.input.init_wfc_file_format.clear();
-            }
-            else if (para.input.init_wfc == "file" && para.input.init_wfc_file_format.empty())
-            {
-                para.input.init_wfc_file_format = para.input.basis_type == "lcao" ? "txt" : "binary";
-            }
-        };
+
         item.get_final_value = [](Input_Item& item, const Parameter& para) {
             item.final_value << para.input.init_wfc;
             if (para.input.init_wfc == "file")
@@ -757,10 +743,16 @@ For `basis_type=lcao_in_pw`, `init_wfc` is automatically set to `nao`.
                 ModuleBase::WARNING_QUIT("ReadInput", "init_wfc file txt is not supported for basis_type=pw");
             }
         };
+        item.domain.bind(AvailabilityValueKind::String,
+            [](const Parameter& para) { return InputValue(para.input.init_wfc); },
+            [](Parameter& para, const InputValue& value) { value.assign_to(para.input.init_wfc); });
         this->add_item(item);
     }
     {
         Input_Item item("init_chg");
+
+        const DefaultExpression resolved_default = DefaultExpression::formula("select(calculation == 'nscf' or calculation == 'get_s', 'file', 'atomic')");
+        item.defaults.set(DefaultStage::Numerical, resolved_default);
         item.annotation = "start charge is from 'atomic' or file";
         item.category = "System variables";
         item.type = "String";
@@ -773,22 +765,9 @@ For `basis_type=lcao_in_pw`, `init_wfc` is automatically set to `nao`.
 * dm_no_renormalize: same as dm, but the charge density is not renormalized to the number of electrons.
 * hr: the real space Hamiltonian matrix(HR) will be read in from file hrs1_nao.csr in directory read_file_dir.
 * auto: Abacus first attempts to read the density from a file; if not found, it defaults to using atomic density.)";
-        item.default_value = "atomic";
+
         read_sync_string(input.init_chg);
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            if (para.input.calculation == "nscf" || para.input.calculation == "get_s")
-            {
-                // dm and hr are valid options for nscf calculation (e.g., band structure, wannier90)
-                if (para.input.init_chg != "file" && 
-                    para.input.init_chg != "dm" && 
-                    para.input.init_chg != "dm_no_renormalize" &&
-                    para.input.init_chg != "hr")
-                {
-                    ModuleBase::GlobalFunc::AUTO_SET("init_chg", para.input.init_chg);
-                    para.input.init_chg = "file";
-                }
-            }
-        };
+
         item.check_value = [](const Input_Item& item, const Parameter& para) {
             const std::vector<std::string> init_chgs = {"atomic", "file", "wfc", "auto", "dm", "dm_no_renormalize", "hr"};
             if (std::find(init_chgs.begin(), init_chgs.end(), para.input.init_chg) == init_chgs.end())
@@ -801,17 +780,23 @@ For `basis_type=lcao_in_pw`, `init_wfc` is automatically set to `nao`.
     }
     {
         Input_Item item("init_vel");
+        const bool declared_default = false;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "read velocity from STRU or not";
         item.category = "System variables";
         item.type = "Boolean";
         item.description = R"(* True: read the atom velocity (atomic unit : 1 a.u. = 21.877 Angstrom/fs) from the atom file (STRU) and determine the initial temperature md_tfirst. If md_tfirst is unset or less than zero, init_vel is autoset to be true.
 * False: assign value to atom velocity using Gaussian distributed random numbers.)";
-        item.default_value = "False";
+
         read_sync_bool(input.init_vel);
         this->add_item(item);
     }
     {
         Input_Item item("mem_saver");
+        const int declared_default = 0;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.domain.set_choices({"0", "1"});
         item.domain.add_requirement("calculation in [scf, relax]", "mem_saver==0");
         item.annotation = "Only for nscf calculations. if set to 1, then a "
@@ -824,7 +809,7 @@ For `basis_type=lcao_in_pw`, `init_wfc` is automatically set to `nao`.
 * 1: a memory saving technique will be used for many k point calculations.
 
 Legal values are 0 and 1. For calculation=scf or relax, mem_saver must be 0; setting it to 1 is an input error rather than being reset to 0.)";
-        item.default_value = "0";
+
         item.set_availability("calculation==nscf and basis_type==pw");
         read_sync_int(input.mem_saver);
         this->add_item(item);
@@ -836,32 +821,34 @@ Legal values are 0 and 1. For calculation=scf or relax, mem_saver must be 0; set
         item.type = "Boolean";
         item.description = R"(If set to True, calculate the stress at the end of the electronic iteration.
 In socket_driver mode, this flag independently controls whether the returned frame advertises stress/virial.)";
-        item.default_value = "False";
+        const InputValue default_value(false);
+        item.defaults.set(DefaultStage::Numerical, default_value);
         read_sync_bool(input.cal_stress);
         this->add_item(item);
     }
     {
         Input_Item item("diago_proc");
+
+        const DefaultExpression resolved_default = DefaultExpression::formula("context_processes");
+        item.defaults.set(DefaultStage::Numerical, resolved_default);
+        const int automatic_token = 0;
+        const InputValue automatic_value(automatic_token);
+        item.defaults.automatic(automatic_value);
         item.annotation = "the number of procs used to do diagonalization";
         item.category = "System variables";
         item.type = "Integer";
         item.description = R"(* 0: it will be set to the number of MPI processes.
 * >0: it specifies the number of processes used for carrying out diagonalization. Must be less than or equal to total number of MPI processes.)";
-        item.default_value = "0";
+
         item.set_availability("basis_type==pw");
         read_sync_int(input.diago_proc);
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            if (para.input.diago_proc == 0)
-            {
-                para.input.diago_proc = GlobalV::NPROC;
-            }
-        };
+
         item.check_value = [](const Input_Item& item, const Parameter& para) {
             if (para.input.diago_proc < 0)
             {
                 ModuleBase::WARNING_QUIT("ReadInput", "diago_proc must not be negative");
             }
-            if (para.input.diago_proc > GlobalV::NPROC)
+            if (para.input.diago_proc > para.globalv.nproc)
             {
                 ModuleBase::WARNING_QUIT("ReadInput", "diago_proc cannot exceed the number of MPI processes");
             }
@@ -870,18 +857,26 @@ In socket_driver mode, this flag independently controls whether the returned fra
     }
     {
         Input_Item item("nbspline");
+        const int declared_default = -1;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "the order of B-spline basis";
         item.category = "System variables";
         item.type = "Integer";
         item.description = "If set to a natural number, a Cardinal B-spline interpolation will be used to calculate "
                           "Structure Factor. nbspline represents the order of B-spline basis and a larger one can get "
                           "more accurate results but cost more. It is turned off by default.";
-        item.default_value = "-1";
+
         read_sync_int(input.nbspline);
         this->add_item(item);
     }
     {
         Input_Item item("kspacing");
+        const std::vector<double> declared_default = {0.0, 0.0, 0.0};
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
+        const DefaultExpression vector_length = DefaultExpression::formula("3");
+        item.defaults.shape(vector_length, false);
         item.annotation = "unit in 1/bohr, should be > 0, default is 0 which "
                           "means read KPT file";
         item.category = "System variables";
@@ -890,7 +885,7 @@ In socket_driver mode, this flag independently controls whether the returned fra
                           "and suggest smaller than 0.25. When you have set this value > 0.0, then the KPT file is unnecessary. "
                           "The default value 0.0 means that ABACUS will read the applied KPT file."
                           "\n\n[NOTE] If gamma_only is set to be true, kspacing is invalid.";
-        item.default_value = "0.0";
+
         item.read_value = [](const Input_Item& item, Parameter& para) {
             size_t count = item.get_size();
             if (count == 1)
@@ -933,12 +928,17 @@ In socket_driver mode, this flag independently controls whether the returned fra
     }
     {
         Input_Item item("koffset");
+        const std::vector<double> declared_default = {0.0, 0.0, 0.0};
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
+        const DefaultExpression vector_length = DefaultExpression::formula("3");
+        item.defaults.shape(vector_length, false);
         item.annotation = "offset for kspacing-generated automatic k-point mesh";
         item.category = "System variables";
         item.type = "Vector of Real (3 values)";
         item.description = "Set offsets for automatic k-point mesh generated by kspacing, in each reciprocal direction. "
                           "This parameter is only effective when kspacing > 0.0 and gamma_only is false.";
-        item.default_value = "0.0 0.0 0.0";
+
         item.read_value = [](const Input_Item& item, Parameter& para) {
             if (item.get_size() != 3)
             {
@@ -953,13 +953,16 @@ In socket_driver mode, this flag independently controls whether the returned fra
     }
     {
         Input_Item item("kmesh_type");
+        const std::string declared_default = "gamma";
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "mesh type for kspacing-generated automatic k-point mesh";
         item.category = "System variables";
         item.type = "String";
         item.description = "Set mesh type used for automatic k-point mesh generated by kspacing. "
                           "Available options are gamma and mp. This parameter is only effective when kspacing > 0.0 "
                           "and gamma_only is false.";
-        item.default_value = "gamma";
+
         item.read_value = [](const Input_Item& item, Parameter& para) {
             para.input.kmesh_type = strvalue;
             std::transform(para.input.kmesh_type.begin(),
@@ -980,6 +983,9 @@ In socket_driver mode, this flag independently controls whether the returned fra
     }
     {
         Input_Item item("min_dist_coef");
+        const double declared_default = 0.2;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "factor related to the allowed minimum distance "
                           "between two atoms";
         item.category = "System variables";
@@ -987,13 +993,17 @@ In socket_driver mode, this flag independently controls whether the returned fra
         item.description = "A factor related to the allowed minimum distance between two atoms. At the beginning, "
                           "ABACUS will check the structure, and if the distance of two atoms is shorter than "
                           "min_dist_coef*(standard covalent bond length), we think this structure is unreasonable.";
-        item.default_value = "0.2";
+
         read_sync_double(input.min_dist_coef);
         this->add_item(item);
     }
     {
         Input_Item item("device");
+        const std::string declared_default = "cpu";
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.domain.set_choices({"cpu", "gpu"});
+        item.domain.add_requirement("device==gpu", "basis_type!=lcao_in_pw");
         item.annotation = "the computing device for ABACUS";
         item.category = "System variables";
         item.type = "String";
@@ -1004,16 +1014,16 @@ Available options are:
 * gpu: for GPUs via CUDA or ROCm.
 
 [NOTE] ks_solver must also be set to the algorithms supported. lcao_in_pw currently does not support gpu.)";
-        item.default_value = "cpu";
+
         read_sync_string(input.device);
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            para.input.device=base_device::information::get_device_flag(
-                                para.inp.device, para.inp.basis_type);
-        };
+
         this->add_item(item);
     }
     {
         Input_Item item("precision");
+        const std::string declared_default = "double";
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.domain.set_choices({"single", "double"});
         item.domain.add_requirement("precision==single", "basis_type!=lcao");
         item.annotation = "the computing precision for ABACUS";
@@ -1024,7 +1034,7 @@ Available options are:
 * double: double precision
 PW Kohn-Sham DFT+U and DeltaSpin onsite corrections require double precision.
 PW RT-TDDFT does not support DFT+U or spin constraints at any precision.)";
-        item.default_value = "double";
+
         item.set_availability("basis_type==pw");
         read_sync_string(input.precision);
         item.check_value = [](const Input_Item& item, const Parameter& para) {
@@ -1076,6 +1086,9 @@ PW RT-TDDFT does not support DFT+U or spin constraints at any precision.)";
     }
     {
         Input_Item item("gint_precision");
+        const std::string declared_default = "double";
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.domain.set_choices({"single", "double", "mix"});
         item.domain.add_requirement("gint_precision!=double", "basis_type==lcao and nspin!=4");
         item.annotation = "the computing precision for LCAO grid integral";
@@ -1085,13 +1098,16 @@ PW RT-TDDFT does not support DFT+U or spin constraints at any precision.)";
 * single: single precision
 * double: double precision
 * mix: mixed precision, starting from single precision and switching to double precision when the SCF residual becomes small enough)";
-        item.default_value = "double";
+
         item.set_availability("basis_type==lcao");
         read_sync_string(input.gint_precision);
         this->add_item(item);
     }
     {
         Input_Item item("timer_enable_nvtx");
+        const bool declared_default = false;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "enable NVTX labeling for profiling or not";
         item.category = "System variables";
         item.type = "Boolean";
@@ -1099,37 +1115,38 @@ PW RT-TDDFT does not support DFT+U or spin constraints at any precision.)";
 
 * True: Enable NVTX profiling labels in the timer.
 * False: Disable NVTX profiling labels in the timer.)";
-        item.default_value = "False";
+
         read_sync_bool(input.timer_enable_nvtx);
         this->add_item(item);
     }
     {
         Input_Item item("cell_factor");
+
+        const DefaultExpression resolved_default = DefaultExpression::formula("select(calculation == 'cell-relax', 2.0, 1.2)");
+        item.defaults.set(DefaultStage::Numerical, resolved_default);
         item.annotation = "used in the construction of the pseudopotential tables";
         item.category = "System variables";
         item.type = "Real";
         item.description = "Used in the construction of the pseudopotential tables. "
-                          "For cell-relax calculations, this is automatically set to 2.0.";
-        item.default_value = "1.2";
+                          "For cell-relax calculations, the omission default is 2.0; an explicit value is preserved.";
+
         read_sync_double(input.cell_factor);
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            if (para.input.calculation == "cell-relax" && para.input.cell_factor < 2.0)
-            {
-                para.input.cell_factor = 2.0; // follows QE
-            }
-        };
+
         this->add_item(item);
     }
     {
         Input_Item item("dm_to_rho");
+        const bool declared_default = false;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "reads dmr in npz format and calculates electron density";
         item.category = "System variables";
         item.type = "Boolean";
         item.description = "Reads density matrix in npz format and calculates electron density.";
-        item.default_value = "False";
+
         read_sync_bool(input.dm_to_rho);
         item.check_value = [](const Input_Item& item, const Parameter& para) {
-            if (para.input.dm_to_rho && GlobalV::NPROC > 1)
+            if (para.input.dm_to_rho && para.globalv.nproc > 1)
             {
                 ModuleBase::WARNING_QUIT("ReadInput", "dm_to_rho is not available for parallel calculations");
             }
@@ -1150,6 +1167,12 @@ PW RT-TDDFT does not support DFT+U or spin constraints at any precision.)";
     }
     {
         Input_Item item("chg_extrap");
+
+        const DefaultExpression resolved_default = DefaultExpression::formula("select(calculation == 'md', 'second-order', select(calculation == 'relax' or calculation == 'cell-relax' or socket_driver, 'first-order', 'atomic'))");
+        item.defaults.set(DefaultStage::Numerical, resolved_default);
+        const std::string automatic_token = "default";
+        const InputValue automatic_value(automatic_token);
+        item.defaults.automatic(automatic_value);
         item.annotation = "atomic; first-order; second-order; dm:coefficients of SIA";
         item.category = "System variables";
         item.type = "String";
@@ -1159,23 +1182,9 @@ When set to default, ABACUS chooses second-order for md, first-order for
 relax/cell-relax and socket_driver calculations, and atomic for other calculations. Socket-driven
 molecular dynamics can explicitly set second-order if the external driver
 updates structures smoothly enough for second-order extrapolation.)";
-        item.default_value = "default";
+
         read_sync_string(input.chg_extrap);
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            if (para.input.chg_extrap == "default" && para.input.calculation == "md")
-            {
-                para.input.chg_extrap = "second-order";
-            }
-            else if (para.input.chg_extrap == "default"
-                     && (para.input.calculation == "relax" || para.input.calculation == "cell-relax" || para.input.socket_driver))
-            {
-                para.input.chg_extrap = "first-order";
-            }
-            else if (para.input.chg_extrap == "default")
-            {
-                para.input.chg_extrap = "atomic";
-            }
-        };
+
         this->add_item(item);
     }
     {
@@ -1189,26 +1198,14 @@ updates structures smoothly enough for second-order extrapolation.)";
                           "and the related force are calculated from plane wave basis set.\n"
                           "[NOTE] ecutwfc and ecutrho can be set simultaneously. If only one parameter is set, "
                           "abacus will automatically set another parameter based on the 4-time relationship.";
-        item.default_value = "50 for PW basis, 100 for LCAO basis";
+        const InputValue default_value(50.0);
+        item.defaults.set(DefaultStage::Numerical, default_value);
+        const DefaultExpression from_density = DefaultExpression::scaled("ecutrho", 0.25);
+        const InputValue lcao_default(100.0);
+        item.defaults.add_supplied_case("ecutrho", from_density);
+        item.defaults.add_omitted_case("ecutrho", "basis_type==lcao", lcao_default);
         item.unit = "Ry";
         read_sync_double(input.ecutwfc);
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            if (para.input.ecutwfc == 0)
-            { // 0 means no input value
-                if (para.input.ecutrho > 0)
-                {
-                    para.input.ecutwfc = para.input.ecutrho / 4.0;
-                }
-                else if (para.input.basis_type == "lcao")
-                {
-                    para.input.ecutwfc = 100;
-                }
-                else
-                {
-                    para.input.ecutwfc = 50;
-                }
-            }
-        };
         this->add_item(item);
     }
     {
@@ -1222,20 +1219,11 @@ updates structures smoothly enough for second-order extrapolation.)";
                            "With explicit `nx`, `ny`, `nz`, a denser `ndx`, `ndy`, `ndz` grid is required to use `ecutrho`; "
                            "otherwise the density basis uses `4*ecutwfc`, limited by the FFT grid. "
                            "For OFDFT, see `of_full_pw`.";
-        item.default_value = "4*ecutwfc";
+        const DefaultExpression from_wavefunctions = DefaultExpression::scaled("ecutwfc", 4.0);
+        item.defaults.set(DefaultStage::Numerical, from_wavefunctions);
         item.unit = "Ry";
         read_sync_double(input.ecutrho);
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            Input_para& input = para.input;
-            if (input.ecutrho <= 0.0)
-            {
-                input.ecutrho = 4.0 * input.ecutwfc;
-            }
-            if (input.nx * input.ny * input.nz == 0 && input.ecutrho / input.ecutwfc > 4 + 1e-8)
-            {
-                para.sys.double_grid = true;
-            }
-        };
+
         item.check_value = [](const Input_Item& item, const Parameter& para) {
             if (para.input.ecutrho / para.input.ecutwfc < 4 - 1e-8)
             {
@@ -1250,12 +1238,15 @@ updates structures smoothly enough for second-order extrapolation.)";
     }
     {
         Input_Item item("nx");
+        const int declared_default = 0;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "number of points along x axis for FFT grid";
         item.category = "Plane wave related variables";
         item.type = "Integer";
         item.description = "Number of smooth FFT grid points along x; `0` selects an automatic size from `4*ecutwfc`. "
                            "Set `nx`, `ny`, `nz` together. See `ecutrho` for double-grid selection.";
-        item.default_value = "0";
+
         item.read_value = [](const Input_Item& item, Parameter& para) {
             para.input.nx = intvalue;
         };
@@ -1270,12 +1261,15 @@ updates structures smoothly enough for second-order extrapolation.)";
     }
     {
         Input_Item item("ny");
+        const int declared_default = 0;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "number of points along y axis for FFT grid";
         item.category = "Plane wave related variables";
         item.type = "Integer";
         item.description = "Number of smooth FFT grid points along y; `0` selects an automatic size from `4*ecutwfc`. "
                            "Set `nx`, `ny`, `nz` together. See `ecutrho` for double-grid selection.";
-        item.default_value = "0";
+
         item.read_value = [](const Input_Item& item, Parameter& para) {
             para.input.ny = intvalue;
         };
@@ -1290,12 +1284,15 @@ updates structures smoothly enough for second-order extrapolation.)";
     }
     {
         Input_Item item("nz");
+        const int declared_default = 0;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "number of points along z axis for FFT grid";
         item.category = "Plane wave related variables";
         item.type = "Integer";
         item.description = "Number of smooth FFT grid points along z; `0` selects an automatic size from `4*ecutwfc`. "
                            "Set `nx`, `ny`, `nz` together. See `ecutrho` for double-grid selection.";
-        item.default_value = "0";
+
         item.read_value = [](const Input_Item& item, Parameter& para) {
             para.input.nz = intvalue;
         };
@@ -1310,6 +1307,9 @@ updates structures smoothly enough for second-order extrapolation.)";
     }
     {
         Input_Item item("ndx");
+        const int declared_default = 0;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "number of points along x axis for FFT dense grid";
         item.category = "Plane wave related variables";
         item.type = "Integer";
@@ -1317,18 +1317,9 @@ updates structures smoothly enough for second-order extrapolation.)";
                            "with each dimension at least as large as the corresponding smooth-grid dimension. "
                            "When double grids are enabled and these dimensions are omitted, they are calculated "
                            "from `ecutrho`.";
-        item.default_value = "0";
+
         read_sync_int(input.ndx);
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            // TODO: unlike the ecutrho/ecutwfc path, enabling double_grid here
-            // (and in the ndy/ndz blocks below) is not rejected for LCAO. It is
-            // currently harmless only because LCAO rejects USPP separately in
-            // uspp_support.cpp; revisit if LCAO gains USPP support.
-            if (para.input.ndx > para.input.nx)
-            {
-                para.sys.double_grid = true;
-            }
-        };
+
         item.check_value = [](const Input_Item& item, const Parameter& para) {
             if (!item.is_read())
             {
@@ -1347,6 +1338,9 @@ updates structures smoothly enough for second-order extrapolation.)";
     }
     {
         Input_Item item("ndy");
+        const int declared_default = 0;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "number of points along y axis for FFT dense grid";
         item.category = "Plane wave related variables";
         item.type = "Integer";
@@ -1354,14 +1348,9 @@ updates structures smoothly enough for second-order extrapolation.)";
                            "with each dimension at least as large as the corresponding smooth-grid dimension. "
                            "When double grids are enabled and these dimensions are omitted, they are calculated "
                            "from `ecutrho`.";
-        item.default_value = "0";
+
         read_sync_int(input.ndy);
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            if (para.input.ndy > para.input.ny)
-            {
-                para.sys.double_grid = true;
-            }
-        };
+
         item.check_value = [](const Input_Item& item, const Parameter& para) {
             if (!item.is_read()) {
                 return;
@@ -1379,6 +1368,9 @@ updates structures smoothly enough for second-order extrapolation.)";
     }
     {
         Input_Item item("ndz");
+        const int declared_default = 0;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "number of points along z axis for FFT dense grid";
         item.category = "Plane wave related variables";
         item.type = "Integer";
@@ -1386,14 +1378,9 @@ updates structures smoothly enough for second-order extrapolation.)";
                            "with each dimension at least as large as the corresponding smooth-grid dimension. "
                            "When double grids are enabled and these dimensions are omitted, they are calculated "
                            "from `ecutrho`.";
-        item.default_value = "0";
+
         read_sync_int(input.ndz);
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            if (para.input.ndz > para.input.nz)
-            {
-                para.sys.double_grid = true;
-            }
-        };
+
         item.check_value = [](const Input_Item& item, const Parameter& para) {
             if (!item.is_read()) {
                 return;
@@ -1411,17 +1398,23 @@ updates structures smoothly enough for second-order extrapolation.)";
     }
     {
         Input_Item item("pw_seed");
+        const int declared_default = 0;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "random seed for initializing wave functions";
         item.category = "Plane wave related variables";
         item.type = "Integer";
         item.description = "Specify the random seed to initialize wave functions. Only positive integers are available.";
-        item.default_value = "0";
+
         item.set_availability("basis_type==pw");
         read_sync_int(input.pw_seed);
         this->add_item(item);
     }
     {
         Input_Item item("diag_subspace");
+        const int declared_default = 0;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.domain.set_choices({"0", "1", "2"});
         item.domain.add_requirement("ks_solver==lobpcg", "diag_subspace in [0, 2]");
         item.annotation = "subspace diagonalization backend for dav_subspace and lobpcg";
@@ -1432,24 +1425,30 @@ updates structures smoothly enough for second-order extrapolation.)";
 * 0: LAPACK (cuSOLVER for LOBPCG on CUDA).
 * 1: GenELPA (dav_subspace only).
 * 2: ScaLAPACK.)";
-        item.default_value = "0";
+
         item.set_availability("basis_type==pw and (ks_solver==dav_subspace or ks_solver==lobpcg)");
         read_sync_int(input.diag_subspace);
         this->add_item(item);
     }
     {
         Input_Item item("erf_ecut");
+        const double declared_default = 0;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "the value of the constant energy cutoff";
         item.category = "Plane wave related variables";
         item.type = "Real";
         item.description = "Used in variable-cell molecular dynamics (or in stress calculation). See erf_sigma for details.";
-        item.default_value = "0.0";
+
         item.unit = "Ry";
         read_sync_double(input.erf_ecut);
         this->add_item(item);
     }
     {
         Input_Item item("fft_mode");
+        const int declared_default = 0;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.domain.set_choices({"0", "1", "2", "3"});
         item.annotation = "mode of FFTW";
         item.category = "Plane wave related variables";
@@ -1459,106 +1458,111 @@ updates structures smoothly enough for second-order extrapolation.)";
 * 1: FFTW_MEASURE
 * 2: FFTW_PATIENT
 * 3: FFTW_EXHAUSTIVE)";
-        item.default_value = "0";
+
         read_sync_int(input.fft_mode);
         this->add_item(item);
     }
     {
         Input_Item item("erf_height");
+        const double declared_default = 0;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "the height of the energy step for reciprocal vectors";
         item.category = "Plane wave related variables";
         item.type = "Real";
         item.description = "Used in variable-cell molecular dynamics (or in stress calculation). See erf_sigma for details.";
-        item.default_value = "0.0";
+
         item.unit = "Ry";
         read_sync_double(input.erf_height);
         this->add_item(item);
     }
     {
         Input_Item item("erf_sigma");
+        const double declared_default = 0.1;
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "the width of the energy step for reciprocal vectors";
         item.category = "Plane wave related variables";
         item.type = "Real";
         item.description = "In order to recover the accuracy of a constant energy cutoff calculation, the kinetic functional "
                           "is modified, which is used in variable-cell molecular dynamics (or in stress calculation).";
-        item.default_value = "0.1";
+
         item.unit = "Ry";
         read_sync_double(input.erf_sigma);
         this->add_item(item);
     }
     {
         Input_Item item("stru_file");
+        const std::string declared_default = "STRU";
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "the filename of file containing atom positions";
         item.category = "Input files";
         item.type = "String";
         item.description = "The name of the structure file containing various information about atom species, "
                           "including pseudopotential files, local orbitals files, cell information, atom positions, "
                           "and whether atoms should be allowed to move.";
-        item.default_value = "STRU";
+
         read_sync_string(input.stru_file);
         this->add_item(item);
     }
     {
         Input_Item item("kpoint_file");
+        const std::string declared_default = "KPT";
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.annotation = "the name of file containing k points";
         item.category = "Input files";
         item.type = "String";
         item.description = "The name of the k-point file that includes the k-point information of Brillouin zone.";
-        item.default_value = "KPT";
+
         read_sync_string(input.kpoint_file);
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            if (para.input.stru_file == "")
-            {
-                GlobalV::ofs_warning << "kpoint_file is set to KPT when stru_file is not set" << std::endl;
-                para.input.stru_file = "KPT";
-            }
-        };
+
         this->add_item(item);
     }
     {
         Input_Item item("pseudo_dir");
+        item.domain.allow_empty_string();
+        const std::string declared_default = "";
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
+        item.defaults.normalize("dir(value)");
         item.annotation = "the directory containing pseudo files";
         item.category = "Input files";
         item.type = "String";
         item.description = "The directory of pseudopotential files. This parameter is combined with the "
                           "pseudopotential filenames in the STRU file to form the complete pseudopotential file paths.";
-        item.default_value = "\"\"";
-        item.read_value = [](const Input_Item& item, Parameter& para) {
-            if(item.get_size() == 0)
-            {
-                para.input.pseudo_dir = "";
-            }
-            else
-            {
-                para.input.pseudo_dir = to_dir(strvalue);
-            }
-        };
-        sync_string(input.pseudo_dir);
+
+
+        read_sync_string(input.pseudo_dir);
         this->add_item(item);
     }
     {
         Input_Item item("orbital_dir");
+        item.domain.allow_empty_string();
+        const std::string declared_default = "";
+        const InputValue default_value(declared_default);
+        item.defaults.set(DefaultStage::Calculation, default_value);
+        item.defaults.normalize("dir(value)");
         item.annotation = "the directory containing orbital files";
         item.category = "Input files";
         item.type = "String";
         item.description = "The directory to save numerical atomic orbitals. This parameter is combined with "
                           "orbital filenames in the STRU file to form the complete orbital file paths.";
-        item.default_value = "\"\"";
-        item.read_value = [](const Input_Item& item, Parameter& para) {
-            if(item.get_size() == 0)
-            {
-                para.input.orbital_dir = "";
-            }
-            else
-            {
-                para.input.orbital_dir = to_dir(strvalue);
-            }
-        };
-        sync_string(input.orbital_dir);
+
+
+        read_sync_string(input.orbital_dir);
         this->add_item(item);
     }
     {
         Input_Item item("read_file_dir");
+        item.defaults.normalize("dir(value)");
+
+        const DefaultExpression resolved_default = DefaultExpression::formula("dir('OUT.' + suffix)");
+        item.defaults.set(DefaultStage::Numerical, resolved_default);
+        const std::string automatic_token = "auto";
+        const InputValue automatic_value(automatic_token);
+        item.defaults.automatic(automatic_value);
         item.annotation = "directory of files for reading";
         item.category = "Input files";
         item.type = "String";
@@ -1567,15 +1571,9 @@ updates structures smoothly enough for second-order extrapolation.)";
                            "the binary density file {suffix}-CHARGE-DENSITY.restart and performs inverse FFT onto the current grid. "
                            "The stored spin count must match the requested nspin exactly. "
                            "This reads ground-state density only; it does not resume a previous calculation.";
-        item.default_value = "OUT.$suffix";
+
         read_sync_string(input.read_file_dir);
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            if (para.input.read_file_dir == "auto")
-            {
-                para.input.read_file_dir = "OUT." + para.input.suffix;
-            }
-            para.input.read_file_dir = to_dir(para.input.read_file_dir);
-        };
+
         this->add_item(item);
     }
 }
