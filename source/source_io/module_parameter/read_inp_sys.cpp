@@ -172,7 +172,9 @@ void ReadInput::item_system()
 * gen_opt_abfs: generate opt-ABFs as discussed in this article
 * test_memory: obtain a rough estimation of memory consumption for the calculation
 * test_neighbour: obtain information of neighboring atoms (for LCAO basis only), please specify a positive search_radius manually)";
-        item.default_value = "scf";
+        const std::string default_name = "scf";
+        const InputValue default_value(default_name);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.read_value = [](const Input_Item& item, Parameter& para) {
             para.input.calculation = strvalue;
             std::string& calculation = para.input.calculation;
@@ -263,7 +265,9 @@ Socket mode always computes energy. Force and stress extraction follows cal_forc
 * `dfpt`: Density functional perturbation theory (DFPT; under development).
 
 [NOTE] Excited-state forces (`cal_force = 1`) and atomic relaxation with `ks-lr` or `lr` currently require `gamma_only = 1` and pseudopotentials without nonlinear core correction (NLCC). NLCC core-density response-force and XC-kernel derivative terms are not implemented; these force requests are rejected after reading the pseudopotentials, before force evaluation. Multi-k spectra and spectra with NLCC pseudopotentials remain available with `cal_force = 0`. Ground-state forces are unaffected by this LR restriction.)";
-        item.default_value = "ksdft";
+        const std::string default_name = "ksdft";
+        const InputValue default_value(default_name);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         read_sync_string(input.esolver_type);
         item.check_value = [](const Input_Item& item, const Parameter& para) {
             const std::vector<std::string> esolver_types = { "ksdft", "sdft", "ofdft", "tdofdft", "tddft", "lj", "dp", "nep", "snap", "lr", "ks-lr", "dfpt" };
@@ -434,7 +438,8 @@ Socket mode always computes energy. Force and stress extraction follows cal_forc
 See calculation requirements for the value required by each calculation type.
 If omitted, the required value is used; an explicit conflicting value is rejected.
 In socket_driver mode, this flag controls whether the returned frame advertises forces; it is not forced on by the socket protocol.)";
-        item.default_value = "False";
+        const InputValue default_value(false);
+        item.defaults.set(DefaultStage::Numerical, default_value);
         read_sync_bool(input.cal_force);
         this->add_item(item);
     }
@@ -836,7 +841,8 @@ Legal values are 0 and 1. For calculation=scf or relax, mem_saver must be 0; set
         item.type = "Boolean";
         item.description = R"(If set to True, calculate the stress at the end of the electronic iteration.
 In socket_driver mode, this flag independently controls whether the returned frame advertises stress/virial.)";
-        item.default_value = "False";
+        const InputValue default_value(false);
+        item.defaults.set(DefaultStage::Numerical, default_value);
         read_sync_bool(input.cal_stress);
         this->add_item(item);
     }
@@ -1189,26 +1195,14 @@ updates structures smoothly enough for second-order extrapolation.)";
                           "and the related force are calculated from plane wave basis set.\n"
                           "[NOTE] ecutwfc and ecutrho can be set simultaneously. If only one parameter is set, "
                           "abacus will automatically set another parameter based on the 4-time relationship.";
-        item.default_value = "50 for PW basis, 100 for LCAO basis";
+        const InputValue default_value(50.0);
+        item.defaults.set(DefaultStage::Numerical, default_value);
+        const DefaultExpression from_density = DefaultExpression::scaled("ecutrho", 0.25);
+        const InputValue lcao_default(100.0);
+        item.defaults.add_supplied_case("ecutrho", from_density);
+        item.defaults.add_omitted_case("ecutrho", "basis_type==lcao", lcao_default);
         item.unit = "Ry";
         read_sync_double(input.ecutwfc);
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            if (para.input.ecutwfc == 0)
-            { // 0 means no input value
-                if (para.input.ecutrho > 0)
-                {
-                    para.input.ecutwfc = para.input.ecutrho / 4.0;
-                }
-                else if (para.input.basis_type == "lcao")
-                {
-                    para.input.ecutwfc = 100;
-                }
-                else
-                {
-                    para.input.ecutwfc = 50;
-                }
-            }
-        };
         this->add_item(item);
     }
     {
@@ -1222,15 +1216,13 @@ updates structures smoothly enough for second-order extrapolation.)";
                            "With explicit `nx`, `ny`, `nz`, a denser `ndx`, `ndy`, `ndz` grid is required to use `ecutrho`; "
                            "otherwise the density basis uses `4*ecutwfc`, limited by the FFT grid. "
                            "For OFDFT, see `of_full_pw`.";
-        item.default_value = "4*ecutwfc";
+        const DefaultExpression from_wavefunctions = DefaultExpression::scaled("ecutwfc", 4.0);
+        item.defaults.set(DefaultStage::Numerical, from_wavefunctions);
         item.unit = "Ry";
         read_sync_double(input.ecutrho);
         item.reset_value = [](const Input_Item& item, Parameter& para) {
             Input_para& input = para.input;
-            if (input.ecutrho <= 0.0)
-            {
-                input.ecutrho = 4.0 * input.ecutwfc;
-            }
+            // Derived execution state; both cutoff INPUT values are already resolved.
             if (input.nx * input.ny * input.nz == 0 && input.ecutrho / input.ecutwfc > 4 + 1e-8)
             {
                 para.sys.double_grid = true;

@@ -20,19 +20,12 @@ void ReadInput::item_elec_stru()
         item.description = R"(Choose the basis set.
 * pw: Using plane-wave basis set only.
 * lcao: Using localized atomic orbital sets.
-* lcao_in_pw: Expand the localized atomic set in plane-wave basis, non-self-consistent field calculation not tested.)";
-        item.default_value = "pw";
+* lcao_in_pw: Expand the localized atomic set in plane-wave basis, non-self-consistent field calculation not tested. With towannier90 enabled, this representation is normalized to lcao before resolving defaults.)";
+        const std::string default_name = "pw";
+        const InputValue default_value(default_name);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.unit = "";
         read_sync_string(input.basis_type);
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            if (para.input.towannier90)
-            {
-                if (para.input.basis_type == "lcao_in_pw")
-                {
-                    para.input.basis_type = "lcao";
-                }
-            }
-        };
         this->add_item(item);
     }
     // Electronic Structure
@@ -476,7 +469,8 @@ The other way is only available when compiling with LIBXC, and it allows for sup
 * 4: Noncollinear or spin-orbit calculations. Set nspin to 4 explicitly when noncolin or lspinorb is enabled.
 * Note: With nspin=2 and no initial magnetization in STRU, a moment of 1.0 is autoset for every atom, unless symmetry is 1.
 * Note: With nspin=4 no moment is ever autoset. The calculation starts from zero magnetic moment and a warning is printed; set 'mag' explicitly in STRU for the magnetic atoms if a magnetic ground state is expected.)";
-        item.default_value = "1";
+        const InputValue default_value(1);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.unit = "";
         item.domain.set_choices({"1", "2", "4"});
         read_sync_int(input.nspin);
@@ -493,16 +487,13 @@ The other way is only available when compiling with LIBXC, and it allows for sup
 * `2`: Uses the regularized spin densities $\rho_{\pm}=\frac{|n+\rho_{\mathrm{core}}|\pm\min(S_{\eta}(r),|n+\rho_{\mathrm{core}}|)}{2}$, where $n$ is the valence electron density, $\rho_{\mathrm{core}}$ is the NLCC core density, and $r=|\boldsymbol{m}|$. With $x=r/\eta$ and fixed $\eta=10^{-3}\,\mathrm{electrons}/\mathrm{bohr}^{3}$, the $C^2$ mapping is $S_{\eta}(r)=\eta x^3(3x^2-8x+6)$ for $r\lt\eta$, and $S_{\eta}(r)=r$ otherwise. GGA gradients use these mapped densities. This regularization affects both LDA and GGA and can change energies and magnetic responses.
 
 When omitted, the value is `2` for `esolver_type=tddft` and `0` otherwise. Explicit values are preserved.)";
-        item.default_value = "`2` for `esolver_type=tddft`; `0` otherwise";
+        const InputValue default_value(0);
+        item.defaults.set(DefaultStage::Numerical, default_value);
+        const InputValue tddft_default(2);
+        item.defaults.add_case("esolver_type==tddft", tddft_default);
         item.unit = "";
         item.domain.set_choices({"0", "1", "2"});
         read_sync_int(input.gga_grad);
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            if (!item.is_read() && para.inp.esolver_type == "tddft")
-            {
-                para.input.gga_grad = 2;
-            }
-        };
         this->add_item(item);
     }
     {
@@ -593,26 +584,12 @@ A progressive tuning strategy might help, for example, 0.4 -> 0.1 -> 0.025.
 Note: For low-dimensional large systems, the setup of mixing_beta=0.1, mixing_ndim=20, and mixing_gg0=1.0 usually works well.
 
 For spin-polarized calculations (nspin=2 or nspin=4) that are difficult to converge, try reducing both mixing_beta and mixing_beta_mag simultaneously, e.g., mixing_beta=0.1 and mixing_beta_mag=0.1 or lower.)";
-        item.default_value = "0.8 for nspin=1, 0.4 for nspin=2 and nspin=4.";
+        const InputValue default_value(0.4);
+        item.defaults.set(DefaultStage::Numerical, default_value);
+        const InputValue unpolarized_default(0.8);
+        item.defaults.add_case("nspin==1", unpolarized_default);
         item.unit = "";
         read_sync_double(input.mixing_beta);
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            if (para.input.mixing_beta < 0.0)
-            {
-                if (para.input.nspin == 1)
-                {
-                    para.input.mixing_beta = 0.8;
-                }
-                else if (para.input.nspin == 2)
-                {
-                    para.input.mixing_beta = 0.4;
-                }
-                else if (para.input.nspin == 4) // I will add this
-                {
-                    para.input.mixing_beta = 0.4;
-                }
-            }
-        };
         this->add_item(item);
     }
     {
@@ -628,25 +605,14 @@ An explicit nonnegative value is preserved even when mixing_beta is omitted.
 
 If SCF convergence is difficult with spin polarization (nspin=2 or nspin=4), try reducing both mixing_beta and mixing_beta_mag simultaneously, e.g., mixing_beta=0.1 and mixing_beta_mag=0.1 or lower.)";
 
-        item.default_value = "4*mixing_beta, but the maximum value is 1.6.";
+        const InputValue default_value(-1.0);
+        item.defaults.set_inactive(DefaultStage::Numerical, default_value);
+        const DefaultExpression scaled_beta = DefaultExpression::scaled("mixing_beta", 4.0);
+        const InputValue capped_beta(1.6);
+        item.defaults.add_case("nspin in [2, 4] and mixing_beta<=0.4", scaled_beta);
+        item.defaults.add_case("nspin in [2, 4] and mixing_beta>0.4", capped_beta);
         item.unit = "";
         read_sync_double(input.mixing_beta_mag);
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            if (para.input.mixing_beta_mag < 0.0)
-            {
-                if (para.input.nspin == 2 || para.input.nspin == 4)
-                {
-                    if (para.input.mixing_beta <= 0.4)
-                    {
-                        para.input.mixing_beta_mag = 4 * para.input.mixing_beta;
-                    }
-                    else
-                    {
-                        para.input.mixing_beta_mag = 1.6; // 1.6 can be discussed
-                    }
-                }
-            }
-        };
         this->add_item(item);
     }
     {
@@ -664,26 +630,19 @@ For systems that are difficult to converge, one could try increasing the value o
     }
     {
         Input_Item item("mixing_restart");
+        item.domain.set_rule("value>=0");
         item.annotation = "threshold to restart mixing during SCF";
         item.category = "Electronic structure";
         item.type = "Real";
-        item.description = "If the density difference between input and output drho is smaller than mixing_restart, SCF will restart at next step which means SCF will restart by using output charge density from perivos iteration as input charge density directly, and start a new mixing. Notice that mixing_restart will only take effect once in one SCF.";
-        item.default_value = "0";
+        item.description = "If the density difference between input and output drho is smaller than mixing_restart, SCF will restart at next step which means SCF will restart by using output charge density from previous iteration as input charge density directly, and start a new mixing. Notice that mixing_restart will only take effect once in one SCF. An explicit nonnegative value is preserved, including zero to disable the threshold. Only omission selects the contextual DeltaSpin default.";
+        const InputValue default_value(0.0);
+        item.defaults.set(DefaultStage::Numerical, default_value);
+        const DefaultExpression spin_threshold = DefaultExpression::scaled("sc_scf_thr", 1.0);
+        const DefaultExpression density_threshold = DefaultExpression::scaled("scf_thr", 0.1);
+        item.defaults.add_case("sc_mag_switch==true and sc_scf_thr!=10", spin_threshold);
+        item.defaults.add_case("sc_mag_switch==true and sc_scf_thr==10", density_threshold);
         item.unit = "";
         read_sync_double(input.mixing_restart);
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            if (para.input.sc_mag_switch == 1)
-            {// for DeltaSpin calculation, the mixing_restart should be same as sc_scf_thr
-                if(para.input.sc_scf_thr != 10.0)
-                {
-                    para.input.mixing_restart = para.input.sc_scf_thr;
-                }
-                else
-                {// no mixing_restart until oscillation happen in PW base
-                    para.input.mixing_restart = para.input.scf_thr / 10.0;
-                }
-            }
-        };
         this->add_item(item);
     }
     {
@@ -831,7 +790,8 @@ Note: If gamma_only is set to 1, the KPT file will be overwritten. So make sure 
         item.category = "Electronic structure";
         item.type = "Integer";
         item.description = "Maximum number of electronic self-consistency iterations. In PW and LCAO RT-TDDFT, this controls initial-state calculations; real-time propagation uses the independent `td_scf_nmax` limit.";
-        item.default_value = "100";
+        const InputValue default_value(100);
+        item.defaults.set(DefaultStage::Numerical, default_value);
         item.unit = "";
         read_sync_int(input.scf_nmax);
         this->add_item(item);
@@ -843,31 +803,14 @@ Note: If gamma_only is set to 1, the KPT file will be overwritten. So make sure 
         item.category = "Electronic structure";
         item.type = "Real";
         item.description = "It's the density threshold for electronic iteration. It represents the charge density error between two sequential densities from electronic iterations. Usually for local orbitals, usually 1e-6 may be accurate enough. In non-self-consistent (nscf) calculations with the plane-wave basis, scf_thr also sets the diagonalization (eigenvalue) convergence threshold: diag_ethr is taken as 0.1*scf_thr/nelec, clamped to the range [1e-13, 1e-2]. A loose scf_thr can therefore leave the band eigenvalues under-converged; tighten scf_thr (e.g. to 1e-9 or smaller) when converged band energies are required.";
-        item.default_value = "1.0e-9 (plane-wave basis), or 1.0e-7 (localized atomic orbital basis).";
+        const InputValue default_value(1.0e-7);
+        item.defaults.set(DefaultStage::Numerical, default_value);
+        const InputValue pw_scf(1.0e-9);
+        const InputValue pw_nscf(1.0e-6);
+        item.defaults.add_case("basis_type==pw and calculation!=nscf", pw_scf);
+        item.defaults.add_case("basis_type==pw and calculation==nscf", pw_nscf);
         item.unit = "Ry if scf_thr_type=1, dimensionless if scf_thr_type=2";
         read_sync_double(input.scf_thr);
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            if (para.input.scf_thr == -1.0)
-            {
-                if (para.input.basis_type == "lcao" || para.input.basis_type == "lcao_in_pw")
-                {
-                    para.input.scf_thr = 1.0e-7;
-                }
-                else if (para.input.basis_type == "pw" && para.input.calculation != "nscf")
-                {
-                    para.input.scf_thr = 1.0e-9;
-                }
-                else if (para.input.basis_type == "pw" && para.input.calculation == "nscf")
-                {
-                    para.input.scf_thr = 1.0e-6;
-                    // In NSCF calculation, the diagonalization threshold is set
-                    // to 0.1*scf/nelec. In other words, the scf_thr is used to
-                    // control diagonalization convergence threthod in NSCF. In
-                    // this case, the default 1.0e-9 is too strict. renxi
-                    // 20230908
-                }
-            }
-        };
         this->add_item(item);
     }
     {
@@ -876,7 +819,8 @@ Note: If gamma_only is set to 1, the KPT file will be overwritten. So make sure 
         item.category = "Electronic structure";
         item.type = "Real";
         item.description = "It's the energy threshold for electronic iteration. It represents the total energy error between two sequential densities from electronic iterations.";
-        item.default_value = "-1.0. If the user does not set this parameter, it will not take effect.";
+        const InputValue default_value(-1.0);
+        item.defaults.set(DefaultStage::Numerical, default_value);
         item.unit = "eV";
         read_sync_double(input.scf_ene_thr);
         this->add_item(item);
@@ -891,22 +835,12 @@ Note: If gamma_only is set to 1, the KPT file will be overwritten. So make sure 
         item.description = R"(Choose the calculation method of convergence criterion.
 * 1: the criterion is defined in reciprocal space, which is used in SCF of PW basis with unit Ry.
 * 2: the criterion is defined in real space, where is the number of electron, which is used in SCF of LCAO with unit dimensionless.)";
-        item.default_value = "1 (plane-wave basis), or 2 (localized atomic orbital basis).";
+        const InputValue default_value(2);
+        item.defaults.set(DefaultStage::Numerical, default_value);
+        const InputValue pw_type(1);
+        item.defaults.add_case("basis_type==pw", pw_type);
         item.unit = "";
         read_sync_int(input.scf_thr_type);
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            if (para.input.scf_thr_type == -1)
-            {
-                if (para.input.basis_type == "lcao" || para.input.basis_type == "lcao_in_pw")
-                {
-                    para.input.scf_thr_type = 2;
-                }
-                else if (para.input.basis_type == "pw")
-                {
-                    para.input.scf_thr_type = 1;
-                }
-            }
-        };
         this->add_item(item);
     }
     {
@@ -930,7 +864,8 @@ Note: If gamma_only is set to 1, the KPT file will be overwritten. So make sure 
         item.category = "Electronic structure";
         item.type = "Real";
         item.description = "The slope threshold to determine if the SCF is stuck in a charge density oscillation. If the calculated slope is larger than scf_os_thr, stop the SCF.";
-        item.default_value = "-0.01";
+        const InputValue default_value(-0.01);
+        item.defaults.set(DefaultStage::Numerical, default_value);
         item.unit = "";
         read_sync_double(input.scf_os_thr);
         this->add_item(item);
@@ -975,7 +910,8 @@ Note: If gamma_only is set to 1, the KPT file will be overwritten. So make sure 
   * Requires full-relativistic pseudopotentials with has_so=true in the UPF header
 * False: Do not consider spin-orbit coupling effect.
 * Common Error: "no soc upf used for lspinorb calculation" - ensure you are using full-relativistic pseudopotentials)";
-        item.default_value = "False";
+        const InputValue default_value(false);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.unit = "";
         read_sync_bool(input.lspinorb);
         this->add_item(item);
@@ -999,7 +935,8 @@ Note: If gamma_only is set to 1, the KPT file will be overwritten. So make sure 
   * noncolin=1, lspinorb=1: Both non-collinear magnetism and SOC
 * Note: When nspin=4 and noncolin=0, only the z component of the initial magnetization in STRU is used; x/y components are ignored and a warning is printed.
 * Note: When nspin=4 and no initial magnetization is set in STRU, the calculation starts from zero magnetic moment; no automatic magnetization is assigned.)";
-        item.default_value = "False";
+        const InputValue default_value(false);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.unit = "";
         read_sync_bool(input.noncolin);
         this->add_item(item);

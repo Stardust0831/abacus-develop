@@ -76,6 +76,10 @@ class ReadInput
     /// Validate explicit domains, read values, resolve defaults and validate
     /// resolved domains. Return diagnostics before entering the calculation.
     std::string prepare_input(Parameter& param);
+    /// Attach requirement defaults to their targets and validate layer boundaries.
+    void initialize_defaults();
+    /// Resolve the migrated INPUT-only closure before any legacy consumers run.
+    std::string resolve_defaults(Parameter& param, InputValues& resolved);
     /**
      * @brief Resolve the primary H/S output options and their legacy aliases.
      *

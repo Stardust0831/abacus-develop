@@ -25,7 +25,8 @@ void ReadInput::item_others()
         item.category = "Spin-Constrained DFT";
         item.type = "Boolean";
         item.description = "Switch to control spin-constrained DFT calculation";
-        item.default_value = "False";
+        const InputValue default_value(false);
+        item.defaults.set(DefaultStage::Calculation, default_value);
         item.unit = "";
         read_sync_bool(input.sc_mag_switch);
         this->add_item(item);
@@ -112,7 +113,8 @@ void ReadInput::item_others()
         item.category = "Spin-Constrained DFT";
         item.type = "Real";
         item.description = "Convergence criterion ratio of lambda iteration in Spin-constrained DFT";
-        item.default_value = "1.0e-2";
+        const InputValue default_value(1.0e-3);
+        item.defaults.set(DefaultStage::Numerical, default_value);
         item.unit = "";
         item.set_availability("sc_mag_switch==true");
         read_sync_double(input.sc_drop_thr);
@@ -125,7 +127,8 @@ void ReadInput::item_others()
         item.category = "Spin-Constrained DFT";
         item.type = "Real";
         item.description = "Density error threshold for inner loop of spin-constrained SCF";
-        item.default_value = "1.0e-4";
+        const InputValue default_value(1.0e-3);
+        item.defaults.set(DefaultStage::Numerical, default_value);
         item.unit = "";
         item.set_availability("sc_mag_switch==true");
         read_sync_double(input.sc_scf_thr);

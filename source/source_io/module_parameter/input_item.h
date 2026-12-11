@@ -9,6 +9,7 @@
 #include "source_io/module_parameter/parameter.h"
 #include "source_io/module_parameter/availability.h"
 #include "source_io/module_parameter/input_domain.h"
+#include "source_io/module_parameter/input_default.h"
 namespace ModuleIO
 {
 class Input_Item
@@ -31,6 +32,7 @@ class Input_Item
         type = item.type;
         description = item.description;
         default_value = item.default_value;
+        defaults = item.defaults;
         unit = item.unit;
         domain = item.domain;
         availability_expr_ = item.availability_expr_;
@@ -52,6 +54,7 @@ class Input_Item
     std::string default_value; ///< default value as string
     std::string unit;          ///< unit of measurement (empty if none)
     InputDomain domain;       ///< shared runtime validation and legal-value metadata
+    InputDefault defaults;    ///< typed omission contract for migrated scalar parameters
 
     /// Require a configuration when the condition holds; fill omitted fixed values.
     void add_requirement(const std::string& when, const std::string& require)

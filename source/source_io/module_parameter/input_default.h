@@ -42,14 +42,19 @@ class InputDefault
   public:
     void set(DefaultStage stage, const InputValue& fallback);
     void set(DefaultStage stage, const DefaultExpression& fallback);
+    void set_inactive(DefaultStage stage, const InputValue& storage);
     void add_case(const std::string& when, const DefaultExpression& result);
+    void add_case(const std::string& when, const InputValue& result);
     void add_supplied_case(const std::string& supplied, const DefaultExpression& result);
     void add_omitted_case(const std::string& omitted, const std::string& when,
                           const DefaultExpression& result);
+    void add_omitted_case(const std::string& omitted, const std::string& when,
+                          const InputValue& result);
     void add_requirement(const std::string& owner, const InputRequirement& rule,
                          const std::string& target, AvailabilityValueKind kind);
     bool enabled() const;
     DefaultStage stage() const;
+    bool inactive_fallback() const;
     const DefaultExpression& fallback() const;
     const std::vector<DefaultCase>& cases() const;
     const std::vector<DefaultCase>& requirements() const;
@@ -57,6 +62,7 @@ class InputDefault
 
   private:
     DefaultStage stage_ = DefaultStage::Unmigrated;
+    bool inactive_fallback_ = false;
     DefaultExpression fallback_;
     std::vector<DefaultCase> cases_;
     std::vector<DefaultCase> requirements_;

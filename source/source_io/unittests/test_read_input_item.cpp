@@ -735,10 +735,6 @@ TEST_F(InputTest, Item_test)
     }
     { // ecutrho
         std::vector<std::pair<std::string, ModuleIO::Input_Item>>::iterator it = find_label("ecutrho", readinput.input_lists);
-        TestParameters::input(param).ecutwfc = 1;
-        TestParameters::input(param).ecutrho = 0;
-        it->second.reset_value(it->second, param);
-        EXPECT_EQ(TestParameters::input(param).ecutrho, 4);
         TestParameters::input(param).nx = 0;
         TestParameters::input(param).ecutrho = 5;
         TestParameters::input(param).ecutwfc = 1;
@@ -767,37 +763,6 @@ TEST_F(InputTest, Item_test)
         EXPECT_EXIT(check_item(it->second, param), ::testing::ExitedWithCode(1), "");
         output = testing::internal::GetCapturedStdout();
         EXPECT_THAT(output, testing::HasSubstr("NOTICE"));
-    }
-    { // scf_thr
-        std::vector<std::pair<std::string, ModuleIO::Input_Item>>::iterator it = find_label("scf_thr", readinput.input_lists);
-        TestParameters::input(param).scf_thr = -1;
-        TestParameters::input(param).basis_type = "lcao";
-        it->second.reset_value(it->second, param);
-        EXPECT_EQ(TestParameters::input(param).scf_thr, 1.0e-7);
-
-        TestParameters::input(param).scf_thr = -1;
-        TestParameters::input(param).basis_type = "pw";
-        TestParameters::input(param).calculation = "nscf";
-        it->second.reset_value(it->second, param);
-        EXPECT_EQ(TestParameters::input(param).scf_thr, 1.0e-6);
-
-        TestParameters::input(param).scf_thr = -1;
-        TestParameters::input(param).basis_type = "pw";
-        TestParameters::input(param).calculation = "scf";
-        it->second.reset_value(it->second, param);
-        EXPECT_EQ(TestParameters::input(param).scf_thr, 1.0e-9);
-    }
-    { // scf_thr_type
-        std::vector<std::pair<std::string, ModuleIO::Input_Item>>::iterator it = find_label("scf_thr_type", readinput.input_lists);
-        TestParameters::input(param).scf_thr_type = -1;
-        TestParameters::input(param).basis_type = "lcao";
-        it->second.reset_value(it->second, param);
-        EXPECT_EQ(TestParameters::input(param).scf_thr_type, 2);
-
-        TestParameters::input(param).scf_thr_type = -1;
-        TestParameters::input(param).basis_type = "pw";
-        it->second.reset_value(it->second, param);
-        EXPECT_EQ(TestParameters::input(param).scf_thr_type, 1);
     }
     { // init_wfc
         std::vector<std::pair<std::string, ModuleIO::Input_Item>>::iterator it = find_label("init_wfc", readinput.input_lists);
@@ -1537,11 +1502,6 @@ TEST_F(InputTest, Item_test)
     }
     { // basis_type
         std::vector<std::pair<std::string, ModuleIO::Input_Item>>::iterator it = find_label("basis_type", readinput.input_lists);
-        TestParameters::input(param).basis_type = "lcao_in_pw";
-        TestParameters::input(param).towannier90 = true;
-        it->second.reset_value(it->second, param);
-        EXPECT_EQ(TestParameters::input(param).basis_type, "lcao");
-
         TestParameters::input(param).basis_type = "gauss";
         testing::internal::CaptureStdout();
         EXPECT_EXIT(check_item(it->second, param), ::testing::ExitedWithCode(1), "");
@@ -2062,43 +2022,6 @@ TEST_F(InputTest, Item_test2)
         EXPECT_EXIT(check_item(it->second, param), ::testing::ExitedWithCode(1), "");
         output = testing::internal::GetCapturedStdout();
         EXPECT_THAT(output, testing::HasSubstr("NOTICE"));
-    }
-    { // mixing_beta
-        std::vector<std::pair<std::string, ModuleIO::Input_Item>>::iterator it = find_label("mixing_beta", readinput.input_lists);
-        TestParameters::input(param).mixing_beta_mag = 0.2;
-        TestParameters::input(param).mixing_gg0_mag = 0.7;
-        TestParameters::input(param).mixing_beta = -1;
-        TestParameters::input(param).nspin = 1;
-        it->second.reset_value(it->second, param);
-        EXPECT_EQ(TestParameters::input(param).mixing_beta, 0.8);
-
-        TestParameters::input(param).mixing_beta = -1;
-        TestParameters::input(param).nspin = 2;
-        it->second.reset_value(it->second, param);
-        EXPECT_EQ(TestParameters::input(param).mixing_beta, 0.4);
-        EXPECT_DOUBLE_EQ(TestParameters::input(param).mixing_beta_mag, 0.2);
-        EXPECT_DOUBLE_EQ(TestParameters::input(param).mixing_gg0_mag, 0.7);
-
-        TestParameters::input(param).mixing_beta = -1;
-        TestParameters::input(param).nspin = 4;
-        it->second.reset_value(it->second, param);
-        EXPECT_EQ(TestParameters::input(param).mixing_beta, 0.4);
-        EXPECT_DOUBLE_EQ(TestParameters::input(param).mixing_beta_mag, 0.2);
-        EXPECT_DOUBLE_EQ(TestParameters::input(param).mixing_gg0_mag, 0.7);
-    }
-    { // mixing_beta_mag
-        std::vector<std::pair<std::string, ModuleIO::Input_Item>>::iterator it = find_label("mixing_beta_mag", readinput.input_lists);
-        TestParameters::input(param).mixing_beta = 0.3;
-        TestParameters::input(param).mixing_beta_mag = -1;
-        TestParameters::input(param).nspin = 2;
-        it->second.reset_value(it->second, param);
-        EXPECT_EQ(TestParameters::input(param).mixing_beta_mag, 1.2);
-
-        TestParameters::input(param).mixing_beta = 0.5;
-        TestParameters::input(param).mixing_beta_mag = -1;
-        TestParameters::input(param).nspin = 2;
-        it->second.reset_value(it->second, param);
-        EXPECT_EQ(TestParameters::input(param).mixing_beta_mag, 1.6);
     }
     { // dip_cor_flag
         std::vector<std::pair<std::string, ModuleIO::Input_Item>>::iterator it = find_label("dip_cor_flag", readinput.input_lists);

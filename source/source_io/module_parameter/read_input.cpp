@@ -64,6 +64,21 @@ bool is_boolean_token(const std::string& token)
     return std::find(true_literals.begin(), true_literals.end(), lower) != true_literals.end()
            || std::find(false_literals.begin(), false_literals.end(), lower) != false_literals.end();
 }
+
+std::vector<DefaultNode> default_nodes(const std::vector<std::pair<std::string, Input_Item>>& items)
+{
+    std::vector<DefaultNode> nodes;
+    for (const std::pair<std::string, Input_Item>& entry : items)
+    {
+        if (!entry.second.defaults.enabled()) { continue; }
+        DefaultNode node;
+        node.name = entry.first;
+        node.kind = entry.second.domain.kind();
+        node.defaults = entry.second.defaults;
+        nodes.push_back(node);
+    }
+    return nodes;
+}
 } // namespace
 
 bool assume_as_boolean(const std::string& val)
@@ -240,6 +255,7 @@ ReadInput::ReadInput(const int& rank)
                                                  expressions);
         }
     }
+    initialize_defaults();
 }
 
 void ReadInput::read_parameters(Parameter& param, const std::string& filename_in)
@@ -264,7 +280,9 @@ void ReadInput::read_parameters(Parameter& param, const std::string& filename_in
         return;
     }
 
-    // 2. check the number of atom types from STRU file
+    // 2. Structure context is distinct from the completed INPUT-only layers.
+    // The first migration does not resolve structure/pseudopotential defaults.
+    // Check the number of atom types from STRU file.
     // set the global directories
     this->set_global_dir(param.inp, param.sys); 
     if (this->check_ntype_flag && this->rank == 0)
@@ -490,6 +508,68 @@ bool ReadInput::is_explicit(const std::string& label) const
                        [&label](const Input_Item* item) { return item->label == label; });
 }
 
+void ReadInput::initialize_defaults()
+{
+    for (std::pair<std::string, Input_Item>& target : input_lists)
+    {
+        if (!target.second.defaults.enabled()) { continue; }
+        const AvailabilityValueKind kind = target.second.domain.kind();
+        for (const std::pair<std::string, Input_Item>& owner : input_lists)
+        {
+            for (const InputRequirement& rule : owner.second.domain.requirements())
+            {
+                target.second.defaults.add_requirement(owner.first, rule, target.first, kind);
+            }
+        }
+        target.second.default_value = target.second.defaults.format();
+    }
+    const std::vector<DefaultNode> nodes = default_nodes(input_lists);
+    validate_default_schema(nodes);
+}
+
+std::string ReadInput::resolve_defaults(Parameter& param, InputValues& resolved)
+{
+    const std::vector<DefaultNode> nodes = default_nodes(input_lists);
+    InputValues supplied;
+    InputValues values;
+    for (const std::pair<std::string, Input_Item>& entry : input_lists)
+    {
+        if (entry.second.domain.bound()) { values[entry.first] = entry.second.domain.value(param); }
+        if (entry.second.defaults.enabled() && is_explicit(entry.first))
+        {
+            supplied[entry.first] = values.at(entry.first);
+        }
+    }
+    try
+    {
+        resolved = resolve_input_defaults(nodes, supplied);
+    }
+    catch (const std::exception& error)
+    {
+        return std::string("Cannot resolve INPUT defaults: ") + error.what()
+               + "\nSee https://abacus.deepmodeling.com/en/latest/developers_guide/input_default_layers.html\n";
+    }
+    for (const InputValues::value_type& value : resolved) { values[value.first] = value.second; }
+    std::string errors;
+    for (const std::pair<std::string, Input_Item>& entry : input_lists)
+    {
+        if (!entry.second.defaults.enabled()) { continue; }
+        errors += entry.second.domain.validate_resolved(entry.first, values);
+    }
+    if (!errors.empty()) { return errors; }
+    for (const std::pair<std::string, Input_Item>& entry : input_lists)
+    {
+        if (!entry.second.defaults.enabled() || is_explicit(entry.first)) { continue; }
+        // Migrated registrations have single-target scalar readers. Keep the
+        // existing typed storage/broadcast bindings; no reset callback runs here.
+        Input_Item default_input(entry.second);
+        const std::string value = resolved.at(entry.first).format();
+        default_input.str_values = {value};
+        default_input.read_value(default_input, param);
+    }
+    return "";
+}
+
 std::string ReadInput::prepare_input(Parameter& param)
 {
     // Validate original tokens before any reader or default hook can discard
@@ -573,8 +653,18 @@ std::string ReadInput::prepare_input(Parameter& param)
         if (item->domain.bound()) { supplied_values[item->label] = item->domain.value(param); }
     }
 
+    // Preserve the existing Wannier representation normalization before the
+    // calculation layer becomes immutable. It is not an omission default.
+    if (param.inp.towannier90 && param.inp.basis_type == "lcao_in_pw")
+    {
+        param.input.basis_type = "lcao";
+    }
+    InputValues layered_values;
+    errors = resolve_defaults(param, layered_values);
+    if (!errors.empty()) { return errors; }
+
     InputValues values;
-    const auto snapshot_values = [&]() {
+    const std::function<void()> snapshot_values = [&]() {
         for (const std::pair<std::string, Input_Item>& entry : this->input_lists)
         {
             if (entry.second.domain.bound()) { values[entry.first] = entry.second.domain.value(param); }
@@ -582,9 +672,9 @@ std::string ReadInput::prepare_input(Parameter& param)
     };
     snapshot_values();
 
-    // Resolve each selector before applying its requirements, in registration order.
-    // For example, calculation supplies scf_nmax before out_freq_elec reads it;
-    // symmetry and EXX correction expand their automatic values before selecting rules.
+    // Temporary legacy boundary. Migrated targets are already complete; old
+    // callbacks may consume them but must not write them. Unconverted defaults
+    // retain their existing ordering until their entire dependency closure moves.
     for (std::pair<std::string, ModuleIO::Input_Item>& input_item: this->input_lists)
     {
         Input_Item* resetvalue_item = &(input_item.second);
@@ -600,6 +690,7 @@ std::string ReadInput::prepare_input(Parameter& param)
             const std::vector<std::pair<std::string, Input_Item>>::const_iterator target = std::find_if(
                 input_lists.begin(), input_lists.end(),
                 [&required](const std::pair<std::string, Input_Item>& entry) { return entry.first == required.param; });
+            if (target->second.defaults.enabled()) { continue; }
             Input_Item default_input(target->second);
             default_input.str_values = required.values;
             default_input.read_value(default_input, param);
@@ -654,6 +745,16 @@ std::string ReadInput::prepare_input(Parameter& param)
     }
 
     snapshot_values();
+
+    for (const InputValues::value_type& value : layered_values)
+    {
+        if (values.at(value.first).format() != value.second.format())
+        {
+            const std::string actual = values.at(value.first).format();
+            errors += input_diagnostic(value.first, actual, "changed after resolution",
+                                       "A legacy callback rewrote a completed INPUT layer.");
+        }
+    }
 
     // Evaluate requirements with explicit values taking precedence over defaults,
     // so a reset cannot hide a conflicting user request.

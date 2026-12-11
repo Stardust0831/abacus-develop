@@ -342,6 +342,33 @@ std::string yaml_quote_if_needed(const std::string& value) {
     return result;
 }
 
+void emit_default_expression(std::ostream& os, const DefaultExpression& expression, const std::string& indent)
+{
+    if (expression.reference.empty())
+    {
+        const std::string value = expression.literal.format();
+        os << indent << "value: " << yaml_quote_if_needed(value) << "\n";
+    }
+    else
+    {
+        os << indent << "reference: " << yaml_quote_if_needed(expression.reference) << "\n";
+        os << indent << "factor: " << expression.factor << "\n";
+    }
+}
+
+void emit_default_cases(std::ostream& os, const std::vector<DefaultCase>& cases, const std::string& role)
+{
+    for (const DefaultCase& rule : cases)
+    {
+        const std::string when = rule.when.to_string();
+        os << "        - role: " << role << "\n";
+        os << "          when: " << yaml_quote_if_needed(when) << "\n";
+        if (!rule.supplied.empty()) { os << "          supplied: " << rule.supplied << "\n"; }
+        if (!rule.omitted.empty()) { os << "          omitted: " << rule.omitted << "\n"; }
+        if (!rule.required_by.empty()) { os << "          required_by: " << rule.required_by << "\n"; }
+        emit_default_expression(os, rule.result, "          ");
+    }
+}
 }  // anonymous namespace (YAML helpers)
 
 // Static member definitions
@@ -418,7 +445,8 @@ bool ParameterHelp::show_parameter_help(const std::string& key, std::ostream& os
     }
 
     if (!meta.default_value.empty()) {
-        os << "Default:   " << meta.default_value << "\n";
+        const std::string default_value = "Default:   " + meta.default_value;
+        os << word_wrap(default_value, MAX_WIDTH, INDENT_SIZE, 0) << "\n";
     }
 
     if (!meta.category.empty()) {
@@ -548,6 +576,20 @@ void ParameterHelp::generate_yaml(std::ostream& os) {
         }
 
         os << "    default_value: " << yaml_quote_if_needed(item.default_value) << "\n";
+        if (item.defaults.enabled())
+        {
+            const std::string stage = default_stage_name(item.defaults.stage());
+            os << "    default_resolution:\n      context: input\n      stage: " << stage << "\n";
+            os << "      fallback:\n";
+            if (item.defaults.inactive_fallback()) { os << "        inactive: true\n"; }
+            else { emit_default_expression(os, item.defaults.fallback(), "        "); }
+            if (!item.defaults.cases().empty() || !item.defaults.requirements().empty())
+            {
+                os << "      cases:\n";
+                emit_default_cases(os, item.defaults.requirements(), "required");
+                emit_default_cases(os, item.defaults.cases(), "default");
+            }
+        }
         os << "    unit: " << yaml_quote_if_needed(item.unit) << "\n";
         os << "    availability: " << yaml_quote_if_needed(item.get_availability()) << "\n";
     }

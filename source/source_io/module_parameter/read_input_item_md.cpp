@@ -25,7 +25,9 @@ void ReadInput::item_md()
 * npt: Nose-Hoover style NPT ensemble, see md_pmode in detail.
 * langevin: NVT ensemble with Langevin thermostat, see md_damp in detail.
 * msst: MSST method, see msst_direction, msst_vel, msst_qmass, msst_vis, msst_tscale in detail.)";
-        item.default_value = "nvt";
+        const std::string default_name = "nvt";
+        const InputValue default_value(default_name);
+        item.defaults.set(DefaultStage::Method, default_value);
         item.unit = "";
         read_sync_string(input.mdp.md_type);
         this->add_item(item);
@@ -85,7 +87,9 @@ void ReadInput::item_md()
 * rescaling: velocity Rescaling method 1, see md_tolerance in detail.
 * rescale_v: velocity Rescaling method 2, see md_nraise in detail.
 * csvr: Canonical Sampling through Velocity Rescaling, see md_csvr_tau in detail.)";
-        item.default_value = "nhc";
+        const std::string default_name = "nhc";
+        const InputValue default_value(default_name);
+        item.defaults.set(DefaultStage::Method, default_value);
         item.unit = "";
         read_sync_string(input.mdp.md_thermostat);
         this->add_item(item);
@@ -325,7 +329,8 @@ Note: It is a system-dependent empirical parameter, ranging from 1/(40*md_dt) to
         item.category = "Molecular dynamics";
         item.type = "Real";
         item.description = "The target pressure used in NPT ensemble simulations, the default value of md_plast is md_pfirst. If md_plast is set to be different from md_pfirst, ABACUS will automatically change the target pressure from md_pfirst to md_plast.";
-        item.default_value = "-1.0";
+        const InputValue default_value(-1.0);
+        item.defaults.set(DefaultStage::Numerical, default_value);
         item.unit = "kbar";
         read_sync_double(input.mdp.md_pfirst);
         this->add_item(item);
@@ -336,13 +341,9 @@ Note: It is a system-dependent empirical parameter, ranging from 1/(40*md_dt) to
         item.category = "Molecular dynamics";
         item.type = "Real";
         item.description = "The target pressure used in NPT ensemble simulations, the default value of md_plast is md_pfirst. If md_plast is set to be different from md_pfirst, ABACUS will automatically change the target pressure from md_pfirst to md_plast.";
-        item.default_value = "-1.0";
+        const DefaultExpression initial_pressure = DefaultExpression::scaled("md_pfirst", 1.0);
+        item.defaults.set(DefaultStage::Numerical, initial_pressure);
         item.unit = "kbar";
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            if (!item.is_read()) { // no md_plast in INPUT
-                para.input.mdp.md_plast = para.input.mdp.md_pfirst;
-}
-        };
         read_sync_double(input.mdp.md_plast);
         this->add_item(item);
     }

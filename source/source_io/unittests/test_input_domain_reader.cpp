@@ -712,4 +712,228 @@ TEST(InputDomainHelp, ExportsTheRuntimeRules)
     EXPECT_NE(spin.requirements.find("nspin==4"), std::string::npos);
 }
 
+TEST_F(InputDomainReaderTest, LayeredDeltaSpinDefaultsUseResolvedThresholdAndPreserveRequests)
+{
+    for (const std::string threshold : {"", "scf_thr 1e-9\n"})
+    {
+        const std::string fields = "nspin 2\nsc_mag_switch true\nsc_scf_thr 10\n" + threshold;
+        write_input(fields);
+        ModuleIO::ReadInput reader(0);
+        reader.check_ntype_flag = false;
+        Parameter input;
+        reader.read_parameters(input, filename);
+        EXPECT_DOUBLE_EQ(input.inp.scf_thr, 1e-9);
+        EXPECT_DOUBLE_EQ(input.inp.mixing_restart, 1e-10);
+        EXPECT_FALSE(reader.is_explicit("mixing_restart"));
+    }
+    for (const std::string restart : {"0", "0.02", "0.001"})
+    {
+        for (const bool reverse : {false, true})
+        {
+            const std::string request = "mixing_restart " + restart + "\n";
+            const std::string context = "nspin 2\nsc_mag_switch true\nsc_scf_thr 0.001\n";
+            const std::string fields = reverse ? request + context : context + request;
+            write_input(fields);
+            ModuleIO::ReadInput reader(0);
+            reader.check_ntype_flag = false;
+            Parameter input;
+            reader.read_parameters(input, filename);
+            const double expected = std::stod(restart);
+            EXPECT_DOUBLE_EQ(input.inp.mixing_restart, expected);
+            EXPECT_TRUE(reader.is_explicit("mixing_restart"));
+        }
+    }
+}
+
+TEST_F(InputDomainReaderTest, LayeredDefaultsPreserveLegalZeroFalseAndNegativeValues)
+{
+    write_input("mixing_beta 0\ncal_force false\ncal_stress false\n"
+                "scf_ene_thr -1\nscf_os_thr -0.02\nmd_pfirst 2\nmd_plast -7\n");
+    ModuleIO::ReadInput reader(0);
+    reader.check_ntype_flag = false;
+    Parameter input;
+    reader.read_parameters(input, filename);
+    EXPECT_DOUBLE_EQ(input.inp.mixing_beta, 0.0);
+    EXPECT_FALSE(input.inp.cal_force);
+    EXPECT_FALSE(input.inp.cal_stress);
+    EXPECT_DOUBLE_EQ(input.inp.scf_ene_thr, -1.0);
+    EXPECT_DOUBLE_EQ(input.inp.scf_os_thr, -0.02);
+    EXPECT_DOUBLE_EQ(input.mdp.md_plast, -7.0);
+    EXPECT_TRUE(reader.is_explicit("md_plast"));
+
+    reader.clear();
+    write_input("md_pfirst -3\n");
+    Parameter omitted;
+    reader.read_parameters(omitted, filename);
+    EXPECT_DOUBLE_EQ(omitted.mdp.md_plast, -3.0);
+    EXPECT_FALSE(reader.is_explicit("md_plast"));
+}
+
+TEST_F(InputDomainReaderTest, LayeredCutoffsSelectForwardAndReverseDependencies)
+{
+    struct Cutoffs
+    {
+        std::string fields;
+        double wavefunctions;
+        double density;
+    };
+    const std::vector<Cutoffs> cases = {
+        {"", 50.0, 200.0}, {"ecutwfc 30\n", 30.0, 120.0},
+        {"ecutrho 320\n", 80.0, 320.0}, {"ecutrho 320\necutwfc 40\n", 40.0, 320.0},
+        {"ecutwfc 40\necutrho 320\n", 40.0, 320.0}};
+    for (const Cutoffs& test : cases)
+    {
+        std::ofstream out(filename);
+        out << "INPUT_PARAMETERS\nntype 1\n" << test.fields;
+        out.close();
+        ModuleIO::ReadInput reader(0);
+        reader.check_ntype_flag = false;
+        Parameter input;
+        reader.read_parameters(input, filename);
+        EXPECT_DOUBLE_EQ(input.inp.ecutwfc, test.wavefunctions);
+        EXPECT_DOUBLE_EQ(input.inp.ecutrho, test.density);
+        const bool double_grid = test.density > 4.0 * test.wavefunctions;
+        EXPECT_EQ(input.globalv.double_grid, double_grid);
+    }
+    for (const std::string fields : {"basis_type lcao\n", "basis_type lcao\necutrho 320\n"})
+    {
+        std::ofstream out(filename);
+        out << "INPUT_PARAMETERS\nntype 1\n" << fields;
+        out.close();
+        ModuleIO::ReadInput reader(0);
+        reader.check_ntype_flag = false;
+        Parameter input;
+        reader.read_parameters(input, filename);
+        const double expected = reader.is_explicit("ecutrho") ? 80.0 : 100.0;
+        EXPECT_DOUBLE_EQ(input.inp.ecutwfc, expected);
+        const double expected_rho = 4.0 * expected;
+        EXPECT_DOUBLE_EQ(input.inp.ecutrho, expected_rho);
+    }
+}
+
+TEST_F(InputDomainReaderTest, LayeredScfAndMagneticDefaultsReplaceIndividualResetHooks)
+{
+    for (const std::string basis : {"pw", "lcao"})
+    {
+        for (const std::string calculation : {"scf", "nscf"})
+        {
+            const std::string fields = "calculation " + calculation + "\n";
+            write_input(fields, basis);
+            ModuleIO::ReadInput reader(0);
+            reader.check_ntype_flag = false;
+            Parameter input;
+            reader.read_parameters(input, filename);
+            const double pw_threshold = calculation == "nscf" ? 1e-6 : 1e-9;
+            const double threshold = basis == "lcao" ? 1e-7 : pw_threshold;
+            const int threshold_type = basis == "lcao" ? 2 : 1;
+            EXPECT_DOUBLE_EQ(input.inp.scf_thr, threshold);
+            EXPECT_EQ(input.inp.scf_thr_type, threshold_type);
+        }
+    }
+    for (const double beta : {0.3, 0.5})
+    {
+        const std::string fields = "nspin 2\nmixing_beta " + std::to_string(beta) + "\n";
+        write_input(fields);
+        ModuleIO::ReadInput reader(0);
+        reader.check_ntype_flag = false;
+        Parameter input;
+        reader.read_parameters(input, filename);
+        const double expected = beta <= 0.4 ? 4.0 * beta : 1.6;
+        EXPECT_DOUBLE_EQ(input.inp.mixing_beta_mag, expected);
+    }
+    std::ofstream out(filename);
+    out << "INPUT_PARAMETERS\nntype 1\nbasis_type lcao_in_pw\n"
+           "towannier90 true\ncalculation nscf\n";
+    out.close();
+    ModuleIO::ReadInput reader(0);
+    reader.check_ntype_flag = false;
+    Parameter normalized;
+    reader.read_parameters(normalized, filename);
+    EXPECT_EQ(normalized.inp.basis_type, "lcao");
+    EXPECT_DOUBLE_EQ(normalized.inp.scf_thr, 1e-7);
+    EXPECT_DOUBLE_EQ(normalized.inp.ecutwfc, 100.0);
+}
+
+TEST_F(InputDomainReaderTest, LayeredRequirementsFeedLaterDefaultsAndRejectExplicitConflicts)
+{
+    write_input("calculation nscf\n");
+    ModuleIO::ReadInput reader(0);
+    reader.check_ntype_flag = false;
+    Parameter nscf;
+    reader.read_parameters(nscf, filename);
+    EXPECT_EQ(nscf.inp.scf_nmax, 1);
+    EXPECT_EQ(nscf.inp.out_freq_elec, 1);
+    EXPECT_DOUBLE_EQ(nscf.inp.scf_thr, 1e-6);
+
+    for (const std::string ensemble : {"npt", "msst"})
+    {
+        const std::string fields = "calculation md\nmd_tfirst 300\nmd_type " + ensemble + "\n";
+        write_input(fields);
+        ModuleIO::ReadInput md_reader(0);
+        md_reader.check_ntype_flag = false;
+        Parameter md;
+        md_reader.read_parameters(md, filename);
+        EXPECT_TRUE(md.inp.cal_stress);
+        EXPECT_TRUE(md.inp.cal_force);
+        const std::string conflict = fields + "cal_stress false\n";
+        const std::string error = reject_input(conflict);
+        EXPECT_NE(error.find("Requires cal_stress==true"), std::string::npos);
+    }
+    const std::string error = reject_input("calculation nscf\nscf_nmax 100\n");
+    EXPECT_NE(error.find("Requires scf_nmax==1"), std::string::npos);
+}
+
+TEST_F(InputDomainReaderTest, LayeredDefaultsRejectInvalidTokensBeforeDerivation)
+{
+    for (const std::string value : {"-1", "nan", "1junk", "", "0 1"})
+    {
+        const std::string fields = "nspin 2\nsc_mag_switch true\nmixing_restart " + value + "\n";
+        const std::string error = reject_input(fields);
+        EXPECT_NE(error.find("mixing_restart"), std::string::npos);
+        EXPECT_NE(error.find("input-main.html#mixing-restart"), std::string::npos);
+    }
+    const std::string error = reject_input("ecutrho 0\n");
+    EXPECT_NE(error.find("Expected one finite Real satisfying value>0"), std::string::npos);
+}
+
+TEST_F(InputDomainReaderTest, LayeredDefaultsRoundTripThroughWrittenInput)
+{
+    write_input("nspin 2\nsc_mag_switch true\nsc_scf_thr 10\nmd_pfirst -3\n");
+    ModuleIO::ReadInput reader(0);
+    reader.check_ntype_flag = false;
+    Parameter first;
+    reader.read_parameters(first, filename);
+    const std::string written = filename + ".written";
+    reader.write_parameters(first, written);
+    ModuleIO::ReadInput rereader(0);
+    rereader.check_ntype_flag = false;
+    Parameter second;
+    rereader.read_parameters(second, written);
+    EXPECT_DOUBLE_EQ(second.inp.mixing_restart, first.inp.mixing_restart);
+    EXPECT_DOUBLE_EQ(second.inp.scf_thr, first.inp.scf_thr);
+    EXPECT_DOUBLE_EQ(second.inp.ecutrho, first.inp.ecutrho);
+    EXPECT_DOUBLE_EQ(second.mdp.md_plast, first.mdp.md_plast);
+}
+
+TEST_F(InputDomainReaderTest, DefaultMetadataComesFromExecutableDeclarations)
+{
+    const ModuleIO::ParameterMetadata restart = ModuleIO::ParameterHelp::get_metadata("mixing_restart");
+    EXPECT_NE(restart.default_value.find("0.1*scf_thr"), std::string::npos);
+    const ModuleIO::ParameterMetadata pressure = ModuleIO::ParameterHelp::get_metadata("md_plast");
+    EXPECT_EQ(pressure.default_value, "md_pfirst");
+    const ModuleIO::ParameterMetadata spin = ModuleIO::ParameterHelp::get_metadata("sc_scf_thr");
+    const ModuleIO::ParameterMetadata drop = ModuleIO::ParameterHelp::get_metadata("sc_drop_thr");
+    EXPECT_EQ(spin.default_value, "0.001");
+    EXPECT_EQ(drop.default_value, "0.001");
+    const ModuleIO::ParameterMetadata stress = ModuleIO::ParameterHelp::get_metadata("cal_stress");
+    EXPECT_NE(stress.default_value.find("required by md_type"), std::string::npos);
+    std::ostringstream yaml;
+    ModuleIO::ParameterHelp::generate_yaml(yaml);
+    const std::string dump = yaml.str();
+    EXPECT_NE(dump.find("default_resolution:"), std::string::npos);
+    EXPECT_NE(dump.find("supplied: ecutrho"), std::string::npos);
+    EXPECT_NE(dump.find("required_by: md_type"), std::string::npos);
+    EXPECT_NE(dump.find("inactive: true"), std::string::npos);
+}
+
 } // namespace

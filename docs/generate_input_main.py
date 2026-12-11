@@ -201,6 +201,47 @@ def format_requirements(name: str, requirements: str,
     return '\n'.join(lines)
 
 
+def format_default_resolution(resolution: dict, name_anchors: Dict[str, str]) -> str:
+    """Render the executable omission contract without interpreting prose defaults."""
+    def reference(name):
+        anchor = name_anchors.get(name)
+        return f"[`{name}`]({anchor})" if anchor else f"`{name}`"
+
+    def result(rule):
+        if rule.get('inactive'):
+            return 'Inactive; no public default'
+        if 'reference' in rule:
+            factor = rule.get('factor', 1)
+            prefix = '' if factor == 1 else f'{factor:g} × '
+            return prefix + reference(rule['reference'])
+        value = rule['value']
+        if isinstance(value, bool):
+            value = str(value).lower()
+        elif isinstance(value, float):
+            value = f'{value:.12g}'
+        return '`' + escape_md_text(str(value)).replace('|', '&#124;') + '`'
+
+    cases = resolution.get('cases', [])
+    if not cases:
+        return '- **Default**: ' + result(resolution['fallback'])
+    lines = ['- **Default**: Selected only when this parameter is omitted.', '',
+             '| Condition | Value |', '| --- | --- |']
+    for rule in cases:
+        condition = link_availability(escape_md_text(rule.get('when', '')), name_anchors)
+        if rule.get('supplied'):
+            condition = reference(rule['supplied']) + ' is explicitly supplied'
+        if rule.get('omitted'):
+            condition = reference(rule['omitted']) + ' is omitted and ' + condition
+        condition = condition or 'Always'
+        if rule.get('role') == 'required':
+            condition += ' (required by ' + reference(rule['required_by']) + ')'
+        lines.append(f'| {condition} | {result(rule)} |')
+    lines.append('| Otherwise | ' + result(resolution['fallback']) + ' |')
+    if any(rule.get('role') == 'required' for rule in cases):
+        lines.extend(['', 'Requirements also apply to explicit input and take precedence over ordinary defaults.'])
+    return '\n'.join(lines) + '\n'
+
+
 def generate_parameter_markdown(param: Dict[str, str],
                                 name_anchors: Dict[str, str]) -> str:
     """
@@ -245,7 +286,9 @@ def generate_parameter_markdown(param: Dict[str, str],
             lines.append(f"- **Description**: {desc}")
 
     # Default
-    if param.get('default_value', '') != '':
+    if param.get('default_resolution'):
+        lines.extend(['', format_default_resolution(param['default_resolution'], name_anchors), ''])
+    elif param.get('default_value', '') != '':
         default_text = escape_md_text(str(param['default_value']))
         lines.append(f"- **Default**: {default_text}")
 

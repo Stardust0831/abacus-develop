@@ -208,6 +208,13 @@ void InputDefault::set(const DefaultStage stage, const DefaultExpression& fallba
 {
     stage_ = stage;
     fallback_ = fallback;
+    inactive_fallback_ = false;
+}
+
+void InputDefault::set_inactive(const DefaultStage stage, const InputValue& storage)
+{
+    set(stage, storage);
+    inactive_fallback_ = true;
 }
 
 void InputDefault::add_case(const std::string& when, const DefaultExpression& result)
@@ -216,6 +223,12 @@ void InputDefault::add_case(const std::string& when, const DefaultExpression& re
     rule.when = parse_availability(when);
     rule.result = result;
     cases_.push_back(rule);
+}
+
+void InputDefault::add_case(const std::string& when, const InputValue& result)
+{
+    const DefaultExpression expression = DefaultExpression::value(result);
+    add_case(when, expression);
 }
 
 void InputDefault::add_supplied_case(const std::string& supplied, const DefaultExpression& result)
@@ -234,6 +247,13 @@ void InputDefault::add_omitted_case(const std::string& omitted, const std::strin
     rule.when = parse_availability(when);
     rule.result = result;
     cases_.push_back(rule);
+}
+
+void InputDefault::add_omitted_case(const std::string& omitted, const std::string& when,
+                                   const InputValue& result)
+{
+    const DefaultExpression expression = DefaultExpression::value(result);
+    add_omitted_case(omitted, when, expression);
 }
 
 void InputDefault::add_requirement(const std::string& owner, const InputRequirement& rule,
@@ -263,6 +283,7 @@ void InputDefault::add_requirement(const std::string& owner, const InputRequirem
 
 bool InputDefault::enabled() const { return stage_ != DefaultStage::Unmigrated; }
 DefaultStage InputDefault::stage() const { return stage_; }
+bool InputDefault::inactive_fallback() const { return inactive_fallback_; }
 const DefaultExpression& InputDefault::fallback() const { return fallback_; }
 const std::vector<DefaultCase>& InputDefault::cases() const { return cases_; }
 const std::vector<DefaultCase>& InputDefault::requirements() const { return requirements_; }
@@ -279,7 +300,8 @@ std::string InputDefault::format() const
         text += rule.result.format() + " when " + case_condition(rule) + "; ";
     }
     if (!text.empty()) { text += "otherwise "; }
-    return text + fallback_.format();
+    const std::string fallback = inactive_fallback_ ? "inactive (no public default)" : fallback_.format();
+    return text + fallback;
 }
 
 std::string default_stage_name(const DefaultStage stage)
