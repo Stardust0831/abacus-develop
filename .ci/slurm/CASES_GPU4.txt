@@ -1,0 +1,3 @@
+tests_basic_nao_multik/scf_bisecuo
+05_rtTDDFT/12_NO_re_TDDFT
+tests_pw_ksdft/scf_bpcg_kpar_bndpar_ocp

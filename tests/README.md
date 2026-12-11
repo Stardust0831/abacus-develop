@@ -48,6 +48,13 @@ default, while GPU cases are selected with `-f CASES_GPU.txt`.
 When you add/rename a test case, add/remove its directory name in the relevant
 `CASES_*.txt` of its category, otherwise it will not be picked up.
 
+The [remote GPU validation workflow](../.ci/slurm/README.md#configuration)
+maintains its SAI selection in `.ci/slurm/CASES_*.txt`, grouped by allocation.
+Those lists contain `suite/case` paths relative to `tests/`, one per line.
+When renaming a selected case, also update its SAI list. The remote worker
+uses the existing Autotest runner and case references; the dedicated
+cuSOLVERMp case retains its direct MPI runner.
+
 ## How to run tests
 
 1. Set the ABACUS executable. The recommended way is a single environment

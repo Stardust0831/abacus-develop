@@ -4,6 +4,7 @@ import io
 import importlib.util
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -40,7 +41,14 @@ def valid_result():
 
 
 class ConfigTests(unittest.TestCase):
-    def test_current_matrix_is_loaded_from_ini(self):
+    def write_config(self, directory, text):
+        path = Path(directory) / "config.ini"
+        path.write_text(text, encoding="utf-8")
+        for manifest in ROOT.glob("CASES_*.txt"):
+            shutil.copy2(manifest, path.parent / manifest.name)
+        return path
+
+    def test_current_matrix_is_loaded_from_case_lists(self):
         config = runner.load_config()
         self.assertEqual(len(config.cases), 57)
         self.assertEqual(list(config.resources), ["gpu2", "gpu4", "gpu4x2", "pw_gpu1"])
@@ -75,6 +83,15 @@ class ConfigTests(unittest.TestCase):
             [("scf_stoall", "gpu2"), ("md_stoall", "gpu2"), ("scf_kg_ks100", "pw_gpu1")],
         )
         self.assertTrue(all(case.runner == "autotest_gpu" for case in sdft_cases))
+        self.assertEqual(
+            [case.case_id for case in config.cases if case.runner == "cusolvermp"],
+            ["05_rtTDDFT/00_NO_Si48_CUSOLVERMP_TDDFT_GPU"],
+        )
+        for case in config.cases:
+            directory = ROOT.parents[1] / "tests" / case.suite / case.name
+            self.assertTrue((directory / "INPUT").is_file(), case.case_id)
+            if case.runner != "cusolvermp":
+                self.assertTrue((directory / "result.ref").is_file(), case.case_id)
         self.assertEqual(config.site.name, "Open Source Supercomputing Center of SAI")
         self.assertEqual(config.site.url, "https://www.open-sai.com/")
         self.assertEqual(config.site.acknowledgement, "Computing resources were provided by")
@@ -89,23 +106,75 @@ class ConfigTests(unittest.TestCase):
     def test_resource_names_are_not_hardcoded(self):
         text = (ROOT / "config.ini").read_text(encoding="utf-8")
         text = text.replace("resource.gpu2", "resource.single", 1)
-        text = text.replace("resource = gpu2", "resource = single")
         with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / "config.ini"
-            path.write_text(text, encoding="utf-8")
-            self.assertIn("single", runner.load_config(path).resources)
+            path = self.write_config(directory, text)
+            config = runner.load_config(path)
+            self.assertIn("single", config.resources)
+            self.assertEqual(sum(case.resource == "single" for case in config.cases), 18)
 
-    def test_unknown_resource_and_noncontiguous_case_fail(self):
+    def test_invalid_case_configuration_fails(self):
         original = (ROOT / "config.ini").read_text(encoding="utf-8")
         for text in (
-            original.replace("resource = gpu2", "resource = missing", 1),
-            original.replace("[case.002]", "[case.999]", 1),
+            original.replace("runner = autotest_gpu", "runner = missing", 1),
+            original.replace("CASES_GPU2.txt", "../CASES_GPU2.txt", 1),
+            original.replace("CASES_GPU2.txt", "/CASES_GPU2.txt", 1),
+            original.replace("CASES_GPU2.txt", "CASES_GPU2.ini", 1),
+            original.replace("cases_file = CASES_GPU2.txt\n", "", 1),
+            original + "\n[case.001]\nsuite = legacy\n",
         ):
-            with tempfile.TemporaryDirectory() as directory:
-                path = Path(directory) / "config.ini"
-                path.write_text(text, encoding="utf-8")
+            with self.subTest(text=text), tempfile.TemporaryDirectory() as directory:
+                path = self.write_config(directory, text)
                 with self.assertRaises(ValueError):
                     runner.load_config(path)
+
+    def test_case_lists_are_relative_to_config_and_preserve_order(self):
+        original = (ROOT / "config.ini").read_text(encoding="utf-8")
+        expected = runner.load_config().cases
+        with tempfile.TemporaryDirectory() as directory:
+            path = self.write_config(directory, original)
+            for manifest in path.parent.glob("CASES_*.txt"):
+                entries = manifest.read_text(encoding="utf-8").splitlines()
+                manifest.write_text(
+                    "# Selected cases\n\n  # Comment\n" +
+                    "\n".join("  " + entry + "  \n" for entry in entries) + "\n",
+                    encoding="utf-8",
+                )
+            self.assertEqual(runner.load_config(path).cases, expected)
+
+    def test_malformed_case_list_entries_fail_with_location(self):
+        original = (ROOT / "config.ini").read_text(encoding="utf-8")
+        for entry in (
+            "case", "/suite/case", "../case", "suite/..", "suite/nested/case",
+            "suite/case extra", "suite/case # inline comment",
+        ):
+            with self.subTest(entry=entry), tempfile.TemporaryDirectory() as directory:
+                path = self.write_config(directory, original)
+                (path.parent / "CASES_GPU2.txt").write_text("# Comment\n" + entry + "\n", encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, r"invalid case in .*CASES_GPU2.txt:2"):
+                    runner.load_config(path)
+
+    def test_duplicate_cases_within_and_across_lists_fail(self):
+        original = (ROOT / "config.ini").read_text(encoding="utf-8")
+        for destination in ("CASES_GPU2.txt", "CASES_GPU4.txt"):
+            with self.subTest(destination=destination), tempfile.TemporaryDirectory() as directory:
+                path = self.write_config(directory, original)
+                entry = (path.parent / "CASES_GPU2.txt").read_text(encoding="utf-8").splitlines()[0]
+                with (path.parent / destination).open("a", encoding="utf-8") as stream:
+                    stream.write(entry + "\n")
+                with self.assertRaisesRegex(ValueError, "duplicate case"):
+                    runner.load_config(path)
+
+    def test_empty_or_missing_case_list_fails(self):
+        original = (ROOT / "config.ini").read_text(encoding="utf-8")
+        with tempfile.TemporaryDirectory() as directory:
+            path = self.write_config(directory, original)
+            manifest = path.parent / "CASES_GPU2.txt"
+            manifest.write_text("# No cases\n\n", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "empty case list"):
+                runner.load_config(path)
+            manifest.unlink()
+            with self.assertRaises(FileNotFoundError):
+                runner.load_config(path)
 
     def test_invalid_remote_configuration_fails(self):
         original = (ROOT / "config.ini").read_text(encoding="utf-8")
@@ -115,8 +184,7 @@ class ConfigTests(unittest.TestCase):
             original.replace("allowed_project_roots = /home, /org", "allowed_project_roots = /home, relative", 1),
         ):
             with tempfile.TemporaryDirectory() as directory:
-                path = Path(directory) / "config.ini"
-                path.write_text(text, encoding="utf-8")
+                path = self.write_config(directory, text)
                 with self.assertRaises(ValueError):
                     runner.load_config(path)
 
