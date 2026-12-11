@@ -123,9 +123,15 @@ endif()
 # Pure typed declarations/evaluation are also used at the atomic boundary.
 add_library(
   input_defaults STATIC
-  module_parameter/availability.cpp module_parameter/availability_validator.cpp
-  module_parameter/input_domain.cpp module_parameter/input_default.cpp
-  module_parameter/input_default_atomic.cpp)
+  module_parameter/availability.cpp
+  module_parameter/availability_validator.cpp
+  module_parameter/input_domain.cpp
+  module_parameter/input_default.cpp
+  module_parameter/input_default_atomic.cpp
+  module_parameter/input_default_expression.cpp
+  module_parameter/input_default_operations.cpp
+  module_parameter/input_default_schema.cpp
+  module_parameter/input_default_resolver.cpp)
 
 add_library(
   io_input OBJECT
