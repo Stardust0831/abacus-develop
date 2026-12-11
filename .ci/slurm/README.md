@@ -1,6 +1,6 @@
 # Remote GPU validation
 
-This workflow rebuilds one committed ABACUS revision on a remote GPU cluster, runs the test matrix in `config.ini` through Slurm, and reports each build and test group separately. It is a functional test, not a benchmark.
+This workflow rebuilds one committed ABACUS revision on a remote GPU cluster, runs the cases in `CASES_*.txt` using the Slurm allocations in `config.ini`, and reports each build and test group separately. It is a functional test, not a benchmark.
 
 The maintained setup runs at the [Open Source Supercomputing Center of SAI](https://www.open-sai.com/). The same client can be configured for another Slurm cluster.
 
@@ -88,16 +88,38 @@ python3 .ci/slurm/runner.py run --help
 
 ## Configuration
 
-`config.ini` is validated before jobs are submitted.
+`config.ini` and its case lists are validated before jobs are submitted.
 
 - `[site]`: the resource acknowledgement, site name, and public URL shown at the end of result reports. Change these values for another cluster.
 - `[remote]`: SSH `host`, `port`, `user`, `project_root`, and comma-separated `allowed_project_roots`. The project root may use `~/` or an absolute path, but its remote resolved path must be below one of the allowed roots. Prefixes are also resolved remotely, so aliases such as `/home` pointing to `/org` are accepted.
 - `[cluster]`: Slurm `partition`, absolute `mapping_root` for the MPI mapping script, `disable_nccl_ib` (`true` or `false`), and `poll_seconds` (1-300).
 - `[build]`: build-job `qos`, `nodes`, `tasks_per_node`, `gpus_per_node`, and `time_seconds`.
-- `[resource.NAME]`: the same allocation fields plus `parallelism`, the maximum number of array tasks running at once. Each resource must have a case. There is one rank per GPU and no resource may exceed 16 GPUs.
-- `[case.NNN]`: contiguous, zero-padded sections with `suite`, `name`, `resource`, and `runner` (`autotest`, `autotest_gpu`, or `cusolvermp`). `autotest_gpu` copies the case into an isolated working directory and changes only `device` to `gpu` before running the normal reference comparisons.
+- `[resource.NAME]`: the same allocation fields plus `parallelism`, the maximum number of array tasks running at once, `cases_file`, and `runner`. There is one rank per GPU and no resource may exceed 16 GPUs.
+- `cases_file`: a `.txt` filename beside `config.ini`. Each nonempty, non-comment line contains one `suite/case` path relative to `tests/`. Blank lines and lines starting with `#` are ignored; inline comments and extra columns are not supported. Every list must contain at least one case, and duplicate cases within or across lists are rejected. List order determines the Slurm array task order.
+- `runner`: `autotest`, `autotest_gpu`, or `cusolvermp`, applied to every case in that resource's list. `autotest_gpu` copies the case into an isolated working directory and changes only `device` to `gpu` before running the normal reference comparisons.
 
-Resource labels are generated, not configured separately. A single-node resource is shown as `N GPU` or `N GPUs`; a multi-node resource is shown as `N nodes / M GPUs`. Thus `gpu1`, `gpu2`, and `gpu4` display `1 GPU`, `2 GPUs`, and `4 GPUs`; `gpu4x2` displays `2 nodes / 8 GPUs`. Test results are reported by their `tests/` folder even though Slurm arrays remain grouped by resource. `case.032` is `05_rtTDDFT/00_NO_Si48_CUSOLVERMP_TDDFT_GPU`; it uses `gpu4x2` and the `cusolvermp` runner.
+The maintained SAI selection has 57 cases:
+
+| Case list | Resource | MPI ranks / GPUs | Runner | Cases |
+| --- | --- | --- | --- | --- |
+| `CASES_GPU2.txt` | `gpu2` | 2 / 2, one node | `autotest_gpu` | 18 |
+| `CASES_GPU4.txt` | `gpu4` | 4 / 4, one node | `autotest_gpu` | 3 |
+| `CASES_GPU4X2.txt` | `gpu4x2` | 8 / 8, two nodes | `cusolvermp` | 1 |
+| `CASES_PW_GPU1.txt` | `pw_gpu1` | 1 / 1, one node | `autotest_gpu` | 35 |
+
+For example, `CASES_GPU4.txt` contains:
+
+```text
+tests_basic_nao_multik/scf_bisecuo
+05_rtTDDFT/12_NO_re_TDDFT
+tests_pw_ksdft/scf_bpcg_kpar_bndpar_ocp
+```
+
+These lists use the same one-case-per-line convention as the category `CASES_CPU.txt` and `CASES_GPU.txt` files. They describe the SAI selection separately because its case coverage and MPI layouts differ from the general CUDA workflow. Add or remove a case in the list for its required allocation; keep runner and allocation settings in `config.ini`. To use a different runner with the same allocation, define another resource with its own list.
+
+The existing worker writes each Autotest case's directory name to an isolated `CASES.task.txt` and invokes `Autotest.sh -f CASES.task.txt` from that category directory. References, per-case thresholds, input layouts, and property collectors remain with the original cases. `CASES_GPU4X2.txt` selects `05_rtTDDFT/00_NO_Si48_CUSOLVERMP_TDDFT_GPU`, which retains its direct MPI execution and exit-status check rather than Autotest reference comparisons. All cases use `OMP_NUM_THREADS=1`.
+
+Resource labels are generated, not configured separately. A single-node resource is shown as `N GPU` or `N GPUs`; a multi-node resource is shown as `N nodes / M GPUs`. Thus `pw_gpu1`, `gpu2`, and `gpu4` display `1 GPU`, `2 GPUs`, and `4 GPUs`; `gpu4x2` displays `2 nodes / 8 GPUs`. Test results are reported by their `tests/` folder even though Slurm arrays remain grouped by resource.
 
 ## Results and retention
 
