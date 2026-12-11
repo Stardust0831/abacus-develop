@@ -148,7 +148,7 @@ def classify_callback(block, mutations):
     if any(item["kind"] == "execution state" for item in mutations):
         roles.append("derived execution state")
     code = mask(block)
-    if "WARNING_QUIT" in code:
+    if "WARNING_QUIT" in code or "get_device_flag" in code:
         roles.append("validation")
     if "std::ofstream" in code:
         roles.append("file IO")

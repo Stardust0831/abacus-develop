@@ -6,6 +6,12 @@
     "contract": "Zero is a declared automatic selector. Atomic facts enter the same evaluator at the pseudopotential/orbital boundary; ParamUpdater publishes its three results. The declarations also generate help and manual formulas."
   },
   {
+    "parameters": ["device"],
+    "kind": "runtime capability validation",
+    "sources": ["source/source_io/module_parameter/read_input.cpp", "source/source_base/module_device/device.cpp"],
+    "contract": "The literal default is cpu. An explicit gpu request is retained; a runtime probe rejects unavailable GPUs through the shared parser error path before device initialization. This check does not select or overwrite an INPUT default."
+  },
+  {
     "parameters": ["dft_functional"],
     "kind": "public automatic mode; module state",
     "sources": ["source/source_cell/read_pp_ucell.cpp"],

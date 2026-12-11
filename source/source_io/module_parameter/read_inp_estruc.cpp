@@ -34,7 +34,10 @@ void ReadInput::item_elec_stru()
     {
         Input_Item item("ks_solver");
 
-        const DefaultExpression resolved_default = DefaultExpression::formula("select(basis_type == 'pw', 'dav_subspace', select(device == 'gpu', 'cusolver', select(context_elpa, 'genelpa', select(context_mpi, 'scalapack_gvx', 'lapack'))))");
+        const DefaultExpression resolved_default = DefaultExpression::formula(
+            "select(basis_type == 'pw', 'dav_subspace', select(basis_type == 'lcao_in_pw', 'lapack', "
+            "select(device == 'gpu', 'cusolver', select(context_elpa, 'genelpa', "
+            "select(context_mpi, 'scalapack_gvx', 'lapack')))))");
         item.defaults.set(DefaultStage::Numerical, resolved_default);
         const std::string automatic_token = "default";
         const InputValue automatic_value(automatic_token);

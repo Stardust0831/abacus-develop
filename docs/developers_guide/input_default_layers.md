@@ -68,7 +68,7 @@ legacy additions; no reset is executed. The upstream baseline contains **83**
 callbacks, touching **100** distinct INPUT fields through assignments, vector
 mutations and known vector helpers. The earlier pilot left 74 callbacks.
 The census classifies 73 callbacks as INPUT default/normalization, seven as
-derived execution state, five as validation, one as file IO and three as no-op;
+derived execution state, six as validation, one as file IO and three as no-op;
 these roles overlap when a callback had several responsibilities.
 
 `Input_para` and `MD_para` initializers still make raw objects safe. They are
@@ -149,6 +149,10 @@ are essential complementary checks.
   replaced with a precision/flag default.
 - Wannier `lcao_in_pw` normalization occurs before cutoff resolution, so both
   omitted cutoffs use the normalized LCAO defaults (100/400 Ry).
+- Without Wannier normalization, `lcao_in_pw` now supplies its only supported
+  solver, `lapack`, when omitted. Previously this path left `default` unresolved
+  and required an explicit solver. GPU availability remains runtime validation
+  and rejects through the shared error broadcast before device initialization.
 - Documentation reflects actual prior fixed values, including `sc_scf_thr`
   and `sc_drop_thr` at 0.001. No convergence threshold is retuned.
 

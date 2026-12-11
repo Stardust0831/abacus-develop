@@ -85,6 +85,8 @@ foreach(
         bse_requirement_conflict
         md_force_default
         unsupported_libxc_cuda
+        unavailable_gpu
+        lcao_in_pw_solver
         dftu_default
         dftu_fll
         dftu_amf
@@ -108,6 +110,12 @@ foreach(
         out_mat_exx_extra_token
         valid)
   if(input_case STREQUAL "unsupported_libxc_cuda" AND ENABLE_LIBXC_CUDA)
+    continue()
+  endif()
+  if(input_case STREQUAL "unavailable_gpu"
+     AND (USE_CUDA
+          OR USE_ROCM
+          OR ENABLE_LIBRI_GPU))
     continue()
   endif()
   add_test(

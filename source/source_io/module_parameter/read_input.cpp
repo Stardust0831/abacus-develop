@@ -651,7 +651,7 @@ std::string ReadInput::prepare_input(Parameter& param)
     if (!errors.empty()) { return errors; }
 
 #if !defined(ABACUS_LIBXC_CUDA) || !defined(__CUDA)
-    // Return a shared input error before the device reset hook probes rank 0 for a GPU.
+    // Return a shared input error before probing rank 0 for a GPU.
     if (param.inp.device == "gpu" && param.inp.device_xc == "gpu")
     {
         return "device_xc gpu requires ABACUS built with -DENABLE_LIBXC_CUDA=ON.\nSee "
@@ -665,6 +665,14 @@ std::string ReadInput::prepare_input(Parameter& param)
     const DefaultContext input_context = default_context(param);
     errors = resolve_defaults(param, layered_values, input_context, DefaultStage::Numerical);
     if (!errors.empty()) { return errors; }
+
+    // Availability is a runtime capability check, not an INPUT default. Return
+    // the error through the common broadcast before any rank initializes a device.
+    if (param.inp.device == "gpu" && !base_device::information::probe_gpu_availability())
+    {
+        return input_diagnostic("device", "gpu", "supplied",
+                                "No available GPU was found; check the build, hardware/drivers or set device=cpu.");
+    }
 
     InputValues values;
     const std::function<void()> snapshot_values = [&]() {

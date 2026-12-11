@@ -71,6 +71,13 @@ elseif(INPUT_CASE STREQUAL "unsupported_libxc_cuda")
   set(expected
       "device_xc gpu requires ABACUS built with -DENABLE_LIBXC_CUDA=ON.")
   set(expected_manual "input-main.html#device-xc")
+elseif(INPUT_CASE STREQUAL "unavailable_gpu")
+  string(APPEND contents "device gpu\n")
+  set(expected "No available GPU was found")
+  set(expected_manual "input-main.html#device")
+elseif(INPUT_CASE STREQUAL "lcao_in_pw_solver")
+  set(contents "INPUT_PARAMETERS\nbasis_type lcao_in_pw\nntype 1\n")
+  set(expected_exit 0)
 elseif(INPUT_CASE STREQUAL "out_dmk_zero_precision")
   string(APPEND contents "out_dmk 1 0\n")
   set(expected

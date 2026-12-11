@@ -1003,6 +1003,7 @@ In socket_driver mode, this flag independently controls whether the returned fra
         const InputValue default_value(declared_default);
         item.defaults.set(DefaultStage::Calculation, default_value);
         item.domain.set_choices({"cpu", "gpu"});
+        item.domain.add_requirement("device==gpu", "basis_type!=lcao_in_pw");
         item.annotation = "the computing device for ABACUS";
         item.category = "System variables";
         item.type = "String";
