@@ -24,6 +24,7 @@ struct ParameterMetadata {
     std::string requirements;
     std::string allowed_values; // Rendered from the runtime domain; empty if not declared
     std::string name_lowercase; // Pre-computed lowercase for fast fuzzy matching
+    bool empty_string = false;
 };
 
 /**

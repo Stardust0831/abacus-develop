@@ -24,9 +24,7 @@ void ReadInput::item_bse()
     }
     {
         Input_Item item("bse_spin_types");
-        const std::vector<std::string> declared_default = {"singlet", "triplet"};
-        const InputValue default_value(declared_default);
-        item.defaults.set(DefaultStage::Calculation, default_value);
+
         const std::vector<std::string> spin_defaults = {"singlet", "triplet"};
         const InputValue spin_default(spin_defaults);
         item.defaults.set(DefaultStage::Calculation, spin_default);

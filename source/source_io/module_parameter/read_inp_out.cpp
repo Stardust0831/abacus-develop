@@ -14,7 +14,7 @@ void ReadInput::item_output()
         Input_Item item("out_freq_ion");
         const int declared_default = 0;
         const InputValue default_value(declared_default);
-        item.defaults.set(DefaultStage::Calculation, default_value);
+
         item.defaults.set(DefaultStage::Numerical, default_value);
         const DefaultExpression conditional_1 = DefaultExpression::formula("out_freq_td");
         item.defaults.add_formula_case("supplied(out_freq_td) and esolver_type == 'tddft' and out_freq_td > 0", conditional_1);
@@ -56,9 +56,7 @@ void ReadInput::item_output()
     }
     {
         Input_Item item("out_freq_elec");
-        const int declared_default = 0;
-        const InputValue default_value(declared_default);
-        item.defaults.set(DefaultStage::Calculation, default_value);
+
         const DefaultExpression resolved_default = DefaultExpression::formula("scf_nmax");
         item.defaults.set(DefaultStage::Numerical, resolved_default);
         const int automatic_token = 0;
@@ -79,7 +77,7 @@ void ReadInput::item_output()
         Input_Item item("out_chg");
         const std::vector<int> declared_default = {0, 3};
         const InputValue default_value(declared_default);
-        item.defaults.set(DefaultStage::Calculation, default_value);
+
         item.defaults.set(DefaultStage::Numerical, default_value);
         const std::vector<int> charge_values = {1, 3};
         const InputValue charge_default(charge_values);
@@ -170,7 +168,6 @@ In molecular dynamics calculations, the output frequency is controlled by out_fr
         item.domain.tuple({AvailabilityValueKind::Integer, AvailabilityValueKind::Integer}, {1, 2}, false);
         item.defaults.partial(default_value);
 
-
         sync_intvec(input.out_pot, 2, 0);
         this->add_item(item);
     }
@@ -251,7 +248,7 @@ The optional second integer controls the output precision. If not provided, the 
         Input_Item item("out_dmr");
         const std::vector<int> declared_default = {0, 8};
         const InputValue default_value(declared_default);
-        item.defaults.set(DefaultStage::Calculation, default_value);
+
         item.defaults.set(DefaultStage::Numerical, default_value);
         const std::vector<int> npz_values = {2, 8};
         const InputValue npz_default(npz_values);
@@ -487,7 +484,7 @@ The LDOS is evaluated once after all ionic steps finish; the cube header records
         Input_Item item("out_stru");
         const std::vector<int> declared_default = {1, 1};
         const InputValue default_value(declared_default);
-        item.defaults.set(DefaultStage::Calculation, default_value);
+
         item.defaults.set(DefaultStage::Numerical, default_value);
         const std::vector<int> off_values = {0, 1};
         const InputValue off_default(off_values);
@@ -522,9 +519,7 @@ The LDOS is evaluated once after all ionic steps finish; the cube header records
     }
     {
         Input_Item item("out_level");
-        const std::string declared_default = "ie";
-        const InputValue default_value(declared_default);
-        item.defaults.set(DefaultStage::Calculation, default_value);
+
         const DefaultExpression resolved_default = DefaultExpression::formula("select(calculation == 'md', 'm', 'ie')");
         item.defaults.set(DefaultStage::Numerical, resolved_default);
         item.annotation = "ie(for electrons); i(for ions);";
@@ -549,7 +544,7 @@ The LDOS is evaluated once after all ionic steps finish; the cube header records
         Input_Item item("out_hsk");
         const std::vector<int> declared_default = {0, 8};
         const InputValue default_value(declared_default);
-        item.defaults.set(DefaultStage::Calculation, default_value);
+
         item.defaults.set(DefaultStage::Numerical, default_value);
         const DefaultExpression conditional_1 = DefaultExpression::formula("out_mat_hs");
         item.defaults.add_formula_case("supplied(out_mat_hs)", conditional_1);
@@ -625,7 +620,7 @@ When out_app_flag is 2, g followed by the one-based ionic-step index is inserted
         Input_Item item("out_hsr");
         const std::vector<int> declared_default = {0, 8};
         const InputValue default_value(declared_default);
-        item.defaults.set(DefaultStage::Calculation, default_value);
+
         item.defaults.set(DefaultStage::Numerical, default_value);
         const DefaultExpression conditional_1 = DefaultExpression::formula("out_mat_hs2");
         item.defaults.add_formula_case("supplied(out_mat_hs2)", conditional_1);
@@ -697,7 +692,7 @@ For binary output, each file uses the same basename as text output with a .dat s
         Input_Item item("out_mat_tk");
         const std::vector<int> declared_default = {0, 8};
         const InputValue default_value(declared_default);
-        item.defaults.set(DefaultStage::Calculation, default_value);
+
         item.defaults.set(DefaultStage::Numerical, default_value);
         const DefaultExpression conditional_1 = DefaultExpression::formula("out_mat_h_t");
         item.defaults.add_formula_case("supplied(out_mat_h_t)", conditional_1);
@@ -919,7 +914,7 @@ For binary output, each file uses the same basename as text output with a .dat s
         Input_Item item("out_mat_vnlk");
         const std::vector<int> declared_default = {0, 8};
         const InputValue default_value(declared_default);
-        item.defaults.set(DefaultStage::Calculation, default_value);
+
         item.defaults.set(DefaultStage::Numerical, default_value);
         const DefaultExpression conditional_1 = DefaultExpression::formula("out_mat_h_vnl");
         item.defaults.add_formula_case("supplied(out_mat_h_vnl)", conditional_1);
@@ -963,7 +958,7 @@ For binary output, each file uses the same basename as text output with a .dat s
         Input_Item item("out_mat_vlk");
         const std::vector<int> declared_default = {0, 8};
         const InputValue default_value(declared_default);
-        item.defaults.set(DefaultStage::Calculation, default_value);
+
         item.defaults.set(DefaultStage::Numerical, default_value);
         const DefaultExpression conditional_1 = DefaultExpression::formula("out_mat_h_vl");
         item.defaults.add_formula_case("supplied(out_mat_h_vl)", conditional_1);
@@ -1007,7 +1002,7 @@ For binary output, each file uses the same basename as text output with a .dat s
         Input_Item item("out_mat_vhk");
         const std::vector<int> declared_default = {0, 8};
         const InputValue default_value(declared_default);
-        item.defaults.set(DefaultStage::Calculation, default_value);
+
         item.defaults.set(DefaultStage::Numerical, default_value);
         const DefaultExpression conditional_1 = DefaultExpression::formula("out_mat_h_vh");
         item.defaults.add_formula_case("supplied(out_mat_h_vh)", conditional_1);
@@ -1051,7 +1046,7 @@ For binary output, each file uses the same basename as text output with a .dat s
         Input_Item item("out_mat_vxck");
         const std::vector<int> declared_default = {0, 8};
         const InputValue default_value(declared_default);
-        item.defaults.set(DefaultStage::Calculation, default_value);
+
         item.defaults.set(DefaultStage::Numerical, default_value);
         const DefaultExpression conditional_1 = DefaultExpression::formula("out_mat_h_vxc");
         item.defaults.add_formula_case("supplied(out_mat_h_vxc)", conditional_1);
@@ -1095,7 +1090,7 @@ For binary output, each file uses the same basename as text output with a .dat s
         Input_Item item("out_mat_exxk");
         const std::vector<int> declared_default = {0, 8};
         const InputValue default_value(declared_default);
-        item.defaults.set(DefaultStage::Calculation, default_value);
+
         item.defaults.set(DefaultStage::Numerical, default_value);
         const DefaultExpression conditional_1 = DefaultExpression::formula("out_mat_h_exx");
         item.defaults.add_formula_case("supplied(out_mat_h_exx)", conditional_1);
@@ -1308,7 +1303,7 @@ The circle order of the charge density on real space grids is: x is the outer lo
         Input_Item item("out_eband");
         const bool declared_default = false;
         const InputValue default_value(declared_default);
-        item.defaults.set(DefaultStage::Calculation, default_value);
+
         item.defaults.set(DefaultStage::Numerical, default_value);
         const DefaultExpression conditional_1 = DefaultExpression::formula("out_eband_terms");
         item.defaults.add_formula_case("supplied(out_eband_terms)", conditional_1);
@@ -1514,9 +1509,7 @@ For more information, refer to the documentation of out_mat_r, out_hsr, out_mat_
     {
         Input_Item item("rpa_outdir");
         item.defaults.normalize("dir(value)");
-        const std::string declared_default = "OUT.librpa";
-        const InputValue default_value(declared_default);
-        item.defaults.set(DefaultStage::Calculation, default_value);
+
         const DefaultExpression resolved_default = DefaultExpression::formula("dir('OUT.librpa')");
         item.defaults.set(DefaultStage::Numerical, resolved_default);
         item.annotation = "output directory for librpa";

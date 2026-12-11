@@ -33,9 +33,7 @@ void ReadInput::item_elec_stru()
     // Electronic Structure
     {
         Input_Item item("ks_solver");
-        const std::string declared_default = "default";
-        const InputValue default_value(declared_default);
-        item.defaults.set(DefaultStage::Calculation, default_value);
+
         const DefaultExpression resolved_default = DefaultExpression::formula("select(basis_type == 'pw', 'dav_subspace', select(device == 'gpu', 'cusolver', select(context_elpa, 'genelpa', select(context_mpi, 'scalapack_gvx', 'lapack'))))");
         item.defaults.set(DefaultStage::Numerical, resolved_default);
         const std::string automatic_token = "default";
@@ -508,9 +506,7 @@ When omitted, the value is `2` for `esolver_type=tddft` and `0` otherwise. Expli
         Input_Item item("smearing_sigma");
         item.defaults.require("abs(smearing_sigma - smearing_sigma_temp * 3.166815e-6) <= 1e-12 * max(1.0, abs(smearing_sigma))",
                               "smearing_sigma and smearing_sigma_temp specify inconsistent widths.");
-        const double declared_default = 0.015;
-        const InputValue default_value(declared_default);
-        item.defaults.set(DefaultStage::Calculation, default_value);
+
         const DefaultExpression resolved_default = DefaultExpression::formula("select(supplied(smearing_sigma_temp), smearing_sigma_temp * 3.166815e-6, 0.015)");
         item.defaults.set(DefaultStage::Numerical, resolved_default);
         item.annotation = "energy range for smearing";
@@ -527,9 +523,7 @@ When omitted, the value is `2` for `esolver_type=tddft` and `0` otherwise. Expli
         //`smearing_sigma` = 1/2 *kB* `smearing_sigma_temp`.
         // NOTE: Use 'item' as the variable name for automatic documentation generation.
         Input_Item item("smearing_sigma_temp");
-        const double declared_default = 0.01 / 3.166815e-6;
-        const InputValue default_value(declared_default);
-        item.defaults.set(DefaultStage::Calculation, default_value);
+
         const DefaultExpression resolved_default = DefaultExpression::formula("smearing_sigma / 3.166815e-6");
         item.defaults.set(DefaultStage::Numerical, resolved_default);
         item.category = "Electronic structure";
@@ -538,8 +532,7 @@ When omitted, the value is `2` for `esolver_type=tddft` and `0` otherwise. Expli
 
         item.unit = "K";
         read_sync_double(input.smearing_sigma_temp);
-        // only to set smearing_sigma, so no need to write to output INPUT file
-        // or bcast.
+        // Independent original requests make the unit alias order-independent.
         this->add_item(item);
     }
     {
@@ -873,9 +866,7 @@ Note: If gamma_only is set to 1, the KPT file will be overwritten. So make sure 
     }
     {
         Input_Item item("scf_os_ndim");
-        const int declared_default = 0;
-        const InputValue default_value(declared_default);
-        item.defaults.set(DefaultStage::Calculation, default_value);
+
         const DefaultExpression resolved_default = DefaultExpression::formula("mixing_ndim");
         item.defaults.set(DefaultStage::Numerical, resolved_default);
         const int automatic_token = 0;
@@ -989,7 +980,7 @@ Use case: When experimental or high-level theoretical results suggest that the S
         Input_Item item("pw_diag_thr");
         const double declared_default = 0.01;
         const InputValue default_value(declared_default);
-        item.defaults.set(DefaultStage::Calculation, default_value);
+
         const DefaultExpression conditional_0 = DefaultExpression::formula("0.00001");
         item.defaults.add_formula_case("calculation == 'get_s' and basis_type == 'pw'", conditional_0);
         item.defaults.set(DefaultStage::Numerical, default_value);
@@ -1126,9 +1117,7 @@ Use case: When experimental or high-level theoretical results suggest that the S
     }
     {
         Input_Item item("lcao_ecut");
-        const double declared_default = 0.0;
-        const InputValue default_value(declared_default);
-        item.defaults.set(DefaultStage::Calculation, default_value);
+
         const DefaultExpression resolved_default = DefaultExpression::formula("select(basis_type == 'lcao', ecutwfc, 0.0)");
         item.defaults.set(DefaultStage::Numerical, resolved_default);
         const double automatic_token = 0.0;
@@ -1194,7 +1183,7 @@ Use case: When experimental or high-level theoretical results suggest that the S
         item.annotation = "input search radius (Bohr)";
         item.category = "Numerical atomic orbitals related variables";
         item.type = "Real";
-        item.description = "Searching radius in finding the neighbouring atoms. By default the radius will be automatically determined by the cutoffs of orbitals and nonlocal beta projectors.";
+        item.description = "Retained legacy input. The current LCAO neighbor search derives its radius from orbital and nonlocal-projector cutoffs and does not consume this value; an explicit value therefore does not override that radius.";
 
         item.unit = "Bohr";
         read_sync_double(input.search_radius);
@@ -1275,9 +1264,7 @@ Use case: When experimental or high-level theoretical results suggest that the S
     }
     {
         Input_Item item("bessel_nao_ecut");
-        const std::string declared_default = "default";
-        const InputValue default_value(declared_default);
-        item.defaults.set(DefaultStage::Calculation, default_value);
+
         const DefaultExpression resolved_default = DefaultExpression::formula("str(ecutwfc)");
         item.defaults.set(DefaultStage::Numerical, resolved_default);
         const std::string automatic_token = "default";

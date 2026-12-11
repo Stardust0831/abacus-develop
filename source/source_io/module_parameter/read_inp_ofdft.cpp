@@ -38,8 +38,8 @@ void ReadInput::item_ofdft()
 * xwm: XWM functional
 * lkt: Luo-Karasiev-Trickey (LKT) functional
 * ml: Machine learning KEDF
-* mpn: MPN KEDF (automatically sets ml parameters)
-* cpn5: CPN5 KEDF (automatically sets ml parameters))";
+* mpn: MPN KEDF (fills omitted ml parameters from the preset)
+* cpn5: CPN5 KEDF (fills omitted ml parameters from the preset))";
 
         item.unit = "";
         item.set_availability("esolver_type==ofdft");
@@ -216,7 +216,7 @@ void ReadInput::item_ofdft()
         item.annotation = "the average density of system, used in WT KEDF, in Bohr^-3";
         item.category = "OFDFT: orbital free density functional theory";
         item.type = "Real";
-        item.description = "The average density of system.";
+        item.description = "Reference density for the WT kernel. Zero selects nelec divided by the cell volume at kernel initialization. A nonzero value requires of_hold_rho0=true; omitted of_hold_rho0 is filled accordingly.";
 
         item.unit = "Bohr^-3";
         item.set_availability("esolver_type==ofdft and of_kinetic==wt");
@@ -407,12 +407,12 @@ Note: Even dimensions may cause slight errors in FFT. It should be ignorable in 
         Input_Item item("of_ml_feg");
         const int declared_default = 0;
         const InputValue default_value(declared_default);
-        item.defaults.set(DefaultStage::Calculation, default_value);
+
         const int preset_0 = 3;
         const InputValue preset_value_0(preset_0);
         const DefaultExpression preset_expression_0 = DefaultExpression::value(preset_value_0);
         item.defaults.add_formula_case("supplied(of_kinetic) and requested(of_kinetic) == 'mpn'", preset_expression_0);
-        item.defaults.set(DefaultStage::Numerical, default_value);
+
         const int preset_2 = 3;
         const InputValue preset_value_2(preset_2);
         const DefaultExpression preset_expression_2 = DefaultExpression::value(preset_value_2);
@@ -435,12 +435,12 @@ Note: Even dimensions may cause slight errors in FFT. It should be ignorable in 
         Input_Item item("of_ml_nkernel");
         const int declared_default = 1;
         const InputValue default_value(declared_default);
-        item.defaults.set(DefaultStage::Calculation, default_value);
+
         const int preset_0 = 1;
         const InputValue preset_value_0(preset_0);
         const DefaultExpression preset_expression_0 = DefaultExpression::value(preset_value_0);
         item.defaults.add_formula_case("supplied(of_kinetic) and requested(of_kinetic) == 'mpn'", preset_expression_0);
-        item.defaults.set(DefaultStage::Numerical, default_value);
+
         const int preset_2 = 5;
         const InputValue preset_value_2(preset_2);
         const DefaultExpression preset_expression_2 = DefaultExpression::value(preset_value_2);
@@ -459,19 +459,17 @@ Note: Even dimensions may cause slight errors in FFT. It should be ignorable in 
     }
     {
         Input_Item item("of_ml_kernel");
-        const std::vector<int> declared_default = {1};
-        const InputValue default_value(declared_default);
-        item.defaults.set(DefaultStage::Calculation, default_value);
+
         const std::vector<int> preset_0 = {1};
         const InputValue preset_value_0(preset_0);
         const DefaultExpression preset_expression_0 = DefaultExpression::value(preset_value_0);
         item.defaults.add_formula_case("supplied(of_kinetic) and requested(of_kinetic) == 'mpn'", preset_expression_0);
-        item.defaults.set(DefaultStage::Numerical, default_value);
+
         const std::vector<int> preset_2 = {1, 1, 1, 1, 1};
         const InputValue preset_value_2(preset_2);
         const DefaultExpression preset_expression_2 = DefaultExpression::value(preset_value_2);
         item.defaults.add_formula_case("supplied(of_kinetic) and requested(of_kinetic) == 'cpn5'", preset_expression_2);
-        item.defaults.set(DefaultStage::Numerical, default_value);
+
         const DefaultExpression resolved_default = DefaultExpression::formula("repeat(1, of_ml_nkernel)");
         item.defaults.set(DefaultStage::Numerical, resolved_default);
         const DefaultExpression vector_length = DefaultExpression::formula("of_ml_nkernel");
@@ -494,20 +492,17 @@ Note: Even dimensions may cause slight errors in FFT. It should be ignorable in 
     }
     {
         Input_Item item("of_ml_kernel_scaling");
-        const std::vector<double> declared_default = {
-        1.0};
-        const InputValue default_value(declared_default);
-        item.defaults.set(DefaultStage::Calculation, default_value);
+
         const std::vector<double> preset_0 = {1.0};
         const InputValue preset_value_0(preset_0);
         const DefaultExpression preset_expression_0 = DefaultExpression::value(preset_value_0);
         item.defaults.add_formula_case("supplied(of_kinetic) and requested(of_kinetic) == 'mpn'", preset_expression_0);
-        item.defaults.set(DefaultStage::Numerical, default_value);
+
         const std::vector<double> preset_2 = {2.0, 1.5, 1.0, 0.75, 0.5};
         const InputValue preset_value_2(preset_2);
         const DefaultExpression preset_expression_2 = DefaultExpression::value(preset_value_2);
         item.defaults.add_formula_case("supplied(of_kinetic) and requested(of_kinetic) == 'cpn5'", preset_expression_2);
-        item.defaults.set(DefaultStage::Numerical, default_value);
+
         const DefaultExpression resolved_default = DefaultExpression::formula("repeat(1.0, of_ml_nkernel)");
         item.defaults.set(DefaultStage::Numerical, resolved_default);
         const DefaultExpression vector_length = DefaultExpression::formula("of_ml_nkernel");
@@ -527,19 +522,17 @@ Note: Even dimensions may cause slight errors in FFT. It should be ignorable in 
     }
     {
         Input_Item item("of_ml_yukawa_alpha");
-        const std::vector<double> declared_default = {1.0};
-        const InputValue default_value(declared_default);
-        item.defaults.set(DefaultStage::Calculation, default_value);
+
         const std::vector<double> preset_0 = {1.0};
         const InputValue preset_value_0(preset_0);
         const DefaultExpression preset_expression_0 = DefaultExpression::value(preset_value_0);
         item.defaults.add_formula_case("supplied(of_kinetic) and requested(of_kinetic) == 'mpn'", preset_expression_0);
-        item.defaults.set(DefaultStage::Numerical, default_value);
+
         const std::vector<double> preset_2 = {1.0, 1.0, 1.0, 1.0, 1.0};
         const InputValue preset_value_2(preset_2);
         const DefaultExpression preset_expression_2 = DefaultExpression::value(preset_value_2);
         item.defaults.add_formula_case("supplied(of_kinetic) and requested(of_kinetic) == 'cpn5'", preset_expression_2);
-        item.defaults.set(DefaultStage::Numerical, default_value);
+
         const DefaultExpression resolved_default = DefaultExpression::formula("repeat(1.0, of_ml_nkernel)");
         item.defaults.set(DefaultStage::Numerical, resolved_default);
         const DefaultExpression vector_length = DefaultExpression::formula("of_ml_nkernel");
@@ -559,9 +552,7 @@ Note: Even dimensions may cause slight errors in FFT. It should be ignorable in 
     }
     {
         Input_Item item("of_ml_kernel_file");
-        const std::vector<std::string> declared_default = {"none"};
-        const InputValue default_value(declared_default);
-        item.defaults.set(DefaultStage::Calculation, default_value);
+
         const DefaultExpression resolved_default = DefaultExpression::formula("repeat('none', of_ml_nkernel)");
         item.defaults.set(DefaultStage::Numerical, resolved_default);
         const DefaultExpression vector_length = DefaultExpression::formula("of_ml_nkernel");
@@ -588,12 +579,12 @@ Note: Even dimensions may cause slight errors in FFT. It should be ignorable in 
         Input_Item item("of_ml_gamma");
         const bool declared_default = false;
         const InputValue default_value(declared_default);
-        item.defaults.set(DefaultStage::Calculation, default_value);
+
         const bool preset_0 = false;
         const InputValue preset_value_0(preset_0);
         const DefaultExpression preset_expression_0 = DefaultExpression::value(preset_value_0);
         item.defaults.add_formula_case("supplied(of_kinetic) and requested(of_kinetic) == 'mpn'", preset_expression_0);
-        item.defaults.set(DefaultStage::Numerical, default_value);
+
         const bool preset_2 = false;
         const InputValue preset_value_2(preset_2);
         const DefaultExpression preset_expression_2 = DefaultExpression::value(preset_value_2);
@@ -613,12 +604,12 @@ Note: Even dimensions may cause slight errors in FFT. It should be ignorable in 
         Input_Item item("of_ml_p");
         const bool declared_default = false;
         const InputValue default_value(declared_default);
-        item.defaults.set(DefaultStage::Calculation, default_value);
+
         const bool preset_0 = false;
         const InputValue preset_value_0(preset_0);
         const DefaultExpression preset_expression_0 = DefaultExpression::value(preset_value_0);
         item.defaults.add_formula_case("supplied(of_kinetic) and requested(of_kinetic) == 'mpn'", preset_expression_0);
-        item.defaults.set(DefaultStage::Numerical, default_value);
+
         const bool preset_2 = false;
         const InputValue preset_value_2(preset_2);
         const DefaultExpression preset_expression_2 = DefaultExpression::value(preset_value_2);
@@ -638,12 +629,12 @@ Note: Even dimensions may cause slight errors in FFT. It should be ignorable in 
         Input_Item item("of_ml_q");
         const bool declared_default = false;
         const InputValue default_value(declared_default);
-        item.defaults.set(DefaultStage::Calculation, default_value);
+
         const bool preset_0 = false;
         const InputValue preset_value_0(preset_0);
         const DefaultExpression preset_expression_0 = DefaultExpression::value(preset_value_0);
         item.defaults.add_formula_case("supplied(of_kinetic) and requested(of_kinetic) == 'mpn'", preset_expression_0);
-        item.defaults.set(DefaultStage::Numerical, default_value);
+
         const bool preset_2 = false;
         const InputValue preset_value_2(preset_2);
         const DefaultExpression preset_expression_2 = DefaultExpression::value(preset_value_2);
@@ -663,12 +654,12 @@ Note: Even dimensions may cause slight errors in FFT. It should be ignorable in 
         Input_Item item("of_ml_tanhp");
         const bool declared_default = false;
         const InputValue default_value(declared_default);
-        item.defaults.set(DefaultStage::Calculation, default_value);
+
         const bool preset_0 = true;
         const InputValue preset_value_0(preset_0);
         const DefaultExpression preset_expression_0 = DefaultExpression::value(preset_value_0);
         item.defaults.add_formula_case("supplied(of_kinetic) and requested(of_kinetic) == 'mpn'", preset_expression_0);
-        item.defaults.set(DefaultStage::Numerical, default_value);
+
         const bool preset_2 = true;
         const InputValue preset_value_2(preset_2);
         const DefaultExpression preset_expression_2 = DefaultExpression::value(preset_value_2);
@@ -688,12 +679,12 @@ Note: Even dimensions may cause slight errors in FFT. It should be ignorable in 
         Input_Item item("of_ml_tanhq");
         const bool declared_default = false;
         const InputValue default_value(declared_default);
-        item.defaults.set(DefaultStage::Calculation, default_value);
+
         const bool preset_0 = false;
         const InputValue preset_value_0(preset_0);
         const DefaultExpression preset_expression_0 = DefaultExpression::value(preset_value_0);
         item.defaults.add_formula_case("supplied(of_kinetic) and requested(of_kinetic) == 'mpn'", preset_expression_0);
-        item.defaults.set(DefaultStage::Numerical, default_value);
+
         const bool preset_2 = false;
         const InputValue preset_value_2(preset_2);
         const DefaultExpression preset_expression_2 = DefaultExpression::value(preset_value_2);
@@ -713,12 +704,12 @@ Note: Even dimensions may cause slight errors in FFT. It should be ignorable in 
         Input_Item item("of_ml_chi_p");
         const double declared_default = 1.0;
         const InputValue default_value(declared_default);
-        item.defaults.set(DefaultStage::Calculation, default_value);
+
         const double preset_0 = 0.2;
         const InputValue preset_value_0(preset_0);
         const DefaultExpression preset_expression_0 = DefaultExpression::value(preset_value_0);
         item.defaults.add_formula_case("supplied(of_kinetic) and requested(of_kinetic) == 'mpn'", preset_expression_0);
-        item.defaults.set(DefaultStage::Numerical, default_value);
+
         const double preset_2 = 0.2;
         const InputValue preset_value_2(preset_2);
         const DefaultExpression preset_expression_2 = DefaultExpression::value(preset_value_2);
@@ -738,12 +729,12 @@ Note: Even dimensions may cause slight errors in FFT. It should be ignorable in 
         Input_Item item("of_ml_chi_q");
         const double declared_default = 1.0;
         const InputValue default_value(declared_default);
-        item.defaults.set(DefaultStage::Calculation, default_value);
+
         const double preset_0 = 0.1;
         const InputValue preset_value_0(preset_0);
         const DefaultExpression preset_expression_0 = DefaultExpression::value(preset_value_0);
         item.defaults.add_formula_case("supplied(of_kinetic) and requested(of_kinetic) == 'mpn'", preset_expression_0);
-        item.defaults.set(DefaultStage::Numerical, default_value);
+
         const double preset_2 = 0.1;
         const InputValue preset_value_2(preset_2);
         const DefaultExpression preset_expression_2 = DefaultExpression::value(preset_value_2);
@@ -761,19 +752,17 @@ Note: Even dimensions may cause slight errors in FFT. It should be ignorable in 
     }
     {
         Input_Item item("of_ml_gammanl");
-        const std::vector<int> declared_default = {0};
-        const InputValue default_value(declared_default);
-        item.defaults.set(DefaultStage::Calculation, default_value);
+
         const std::vector<int> preset_0 = {0};
         const InputValue preset_value_0(preset_0);
         const DefaultExpression preset_expression_0 = DefaultExpression::value(preset_value_0);
         item.defaults.add_formula_case("supplied(of_kinetic) and requested(of_kinetic) == 'mpn'", preset_expression_0);
-        item.defaults.set(DefaultStage::Numerical, default_value);
+
         const std::vector<int> preset_2 = {0, 0, 0, 0, 0};
         const InputValue preset_value_2(preset_2);
         const DefaultExpression preset_expression_2 = DefaultExpression::value(preset_value_2);
         item.defaults.add_formula_case("supplied(of_kinetic) and requested(of_kinetic) == 'cpn5'", preset_expression_2);
-        item.defaults.set(DefaultStage::Numerical, default_value);
+
         const DefaultExpression resolved_default = DefaultExpression::formula("repeat(0, of_ml_nkernel)");
         item.defaults.set(DefaultStage::Numerical, resolved_default);
         const DefaultExpression vector_length = DefaultExpression::formula("of_ml_nkernel");
@@ -793,19 +782,17 @@ Note: Even dimensions may cause slight errors in FFT. It should be ignorable in 
     }
     {
         Input_Item item("of_ml_pnl");
-        const std::vector<int> declared_default = {0};
-        const InputValue default_value(declared_default);
-        item.defaults.set(DefaultStage::Calculation, default_value);
+
         const std::vector<int> preset_0 = {0};
         const InputValue preset_value_0(preset_0);
         const DefaultExpression preset_expression_0 = DefaultExpression::value(preset_value_0);
         item.defaults.add_formula_case("supplied(of_kinetic) and requested(of_kinetic) == 'mpn'", preset_expression_0);
-        item.defaults.set(DefaultStage::Numerical, default_value);
+
         const std::vector<int> preset_2 = {0, 0, 0, 0, 0};
         const InputValue preset_value_2(preset_2);
         const DefaultExpression preset_expression_2 = DefaultExpression::value(preset_value_2);
         item.defaults.add_formula_case("supplied(of_kinetic) and requested(of_kinetic) == 'cpn5'", preset_expression_2);
-        item.defaults.set(DefaultStage::Numerical, default_value);
+
         const DefaultExpression resolved_default = DefaultExpression::formula("repeat(0, of_ml_nkernel)");
         item.defaults.set(DefaultStage::Numerical, resolved_default);
         const DefaultExpression vector_length = DefaultExpression::formula("of_ml_nkernel");
@@ -825,19 +812,17 @@ Note: Even dimensions may cause slight errors in FFT. It should be ignorable in 
     }
     {
         Input_Item item("of_ml_qnl");
-        const std::vector<int> declared_default = {0};
-        const InputValue default_value(declared_default);
-        item.defaults.set(DefaultStage::Calculation, default_value);
+
         const std::vector<int> preset_0 = {0};
         const InputValue preset_value_0(preset_0);
         const DefaultExpression preset_expression_0 = DefaultExpression::value(preset_value_0);
         item.defaults.add_formula_case("supplied(of_kinetic) and requested(of_kinetic) == 'mpn'", preset_expression_0);
-        item.defaults.set(DefaultStage::Numerical, default_value);
+
         const std::vector<int> preset_2 = {0, 0, 0, 0, 0};
         const InputValue preset_value_2(preset_2);
         const DefaultExpression preset_expression_2 = DefaultExpression::value(preset_value_2);
         item.defaults.add_formula_case("supplied(of_kinetic) and requested(of_kinetic) == 'cpn5'", preset_expression_2);
-        item.defaults.set(DefaultStage::Numerical, default_value);
+
         const DefaultExpression resolved_default = DefaultExpression::formula("repeat(0, of_ml_nkernel)");
         item.defaults.set(DefaultStage::Numerical, resolved_default);
         const DefaultExpression vector_length = DefaultExpression::formula("of_ml_nkernel");
@@ -857,19 +842,17 @@ Note: Even dimensions may cause slight errors in FFT. It should be ignorable in 
     }
     {
         Input_Item item("of_ml_xi");
-        const std::vector<int> declared_default = {0};
-        const InputValue default_value(declared_default);
-        item.defaults.set(DefaultStage::Calculation, default_value);
+
         const std::vector<int> preset_0 = {0};
         const InputValue preset_value_0(preset_0);
         const DefaultExpression preset_expression_0 = DefaultExpression::value(preset_value_0);
         item.defaults.add_formula_case("supplied(of_kinetic) and requested(of_kinetic) == 'mpn'", preset_expression_0);
-        item.defaults.set(DefaultStage::Numerical, default_value);
+
         const std::vector<int> preset_2 = {0, 0, 0, 0, 0};
         const InputValue preset_value_2(preset_2);
         const DefaultExpression preset_expression_2 = DefaultExpression::value(preset_value_2);
         item.defaults.add_formula_case("supplied(of_kinetic) and requested(of_kinetic) == 'cpn5'", preset_expression_2);
-        item.defaults.set(DefaultStage::Numerical, default_value);
+
         const DefaultExpression resolved_default = DefaultExpression::formula("repeat(0, of_ml_nkernel)");
         item.defaults.set(DefaultStage::Numerical, resolved_default);
         const DefaultExpression vector_length = DefaultExpression::formula("of_ml_nkernel");
@@ -889,19 +872,17 @@ Note: Even dimensions may cause slight errors in FFT. It should be ignorable in 
     }
     {
         Input_Item item("of_ml_tanhxi");
-        const std::vector<int> declared_default = {0};
-        const InputValue default_value(declared_default);
-        item.defaults.set(DefaultStage::Calculation, default_value);
+
         const std::vector<int> preset_0 = {1};
         const InputValue preset_value_0(preset_0);
         const DefaultExpression preset_expression_0 = DefaultExpression::value(preset_value_0);
         item.defaults.add_formula_case("supplied(of_kinetic) and requested(of_kinetic) == 'mpn'", preset_expression_0);
-        item.defaults.set(DefaultStage::Numerical, default_value);
+
         const std::vector<int> preset_2 = {1, 1, 1, 1, 1};
         const InputValue preset_value_2(preset_2);
         const DefaultExpression preset_expression_2 = DefaultExpression::value(preset_value_2);
         item.defaults.add_formula_case("supplied(of_kinetic) and requested(of_kinetic) == 'cpn5'", preset_expression_2);
-        item.defaults.set(DefaultStage::Numerical, default_value);
+
         const DefaultExpression resolved_default = DefaultExpression::formula("repeat(0, of_ml_nkernel)");
         item.defaults.set(DefaultStage::Numerical, resolved_default);
         const DefaultExpression vector_length = DefaultExpression::formula("of_ml_nkernel");
@@ -921,19 +902,17 @@ Note: Even dimensions may cause slight errors in FFT. It should be ignorable in 
     }
     {
         Input_Item item("of_ml_tanhxi_nl");
-        const std::vector<int> declared_default = {0};
-        const InputValue default_value(declared_default);
-        item.defaults.set(DefaultStage::Calculation, default_value);
+
         const std::vector<int> preset_0 = {1};
         const InputValue preset_value_0(preset_0);
         const DefaultExpression preset_expression_0 = DefaultExpression::value(preset_value_0);
         item.defaults.add_formula_case("supplied(of_kinetic) and requested(of_kinetic) == 'mpn'", preset_expression_0);
-        item.defaults.set(DefaultStage::Numerical, default_value);
+
         const std::vector<int> preset_2 = {1, 1, 1, 1, 1};
         const InputValue preset_value_2(preset_2);
         const DefaultExpression preset_expression_2 = DefaultExpression::value(preset_value_2);
         item.defaults.add_formula_case("supplied(of_kinetic) and requested(of_kinetic) == 'cpn5'", preset_expression_2);
-        item.defaults.set(DefaultStage::Numerical, default_value);
+
         const DefaultExpression resolved_default = DefaultExpression::formula("repeat(0, of_ml_nkernel)");
         item.defaults.set(DefaultStage::Numerical, resolved_default);
         const DefaultExpression vector_length = DefaultExpression::formula("of_ml_nkernel");
@@ -953,19 +932,17 @@ Note: Even dimensions may cause slight errors in FFT. It should be ignorable in 
     }
     {
         Input_Item item("of_ml_tanh_pnl");
-        const std::vector<int> declared_default = {0};
-        const InputValue default_value(declared_default);
-        item.defaults.set(DefaultStage::Calculation, default_value);
+
         const std::vector<int> preset_0 = {0};
         const InputValue preset_value_0(preset_0);
         const DefaultExpression preset_expression_0 = DefaultExpression::value(preset_value_0);
         item.defaults.add_formula_case("supplied(of_kinetic) and requested(of_kinetic) == 'mpn'", preset_expression_0);
-        item.defaults.set(DefaultStage::Numerical, default_value);
+
         const std::vector<int> preset_2 = {0, 0, 0, 0, 0};
         const InputValue preset_value_2(preset_2);
         const DefaultExpression preset_expression_2 = DefaultExpression::value(preset_value_2);
         item.defaults.add_formula_case("supplied(of_kinetic) and requested(of_kinetic) == 'cpn5'", preset_expression_2);
-        item.defaults.set(DefaultStage::Numerical, default_value);
+
         const DefaultExpression resolved_default = DefaultExpression::formula("repeat(0, of_ml_nkernel)");
         item.defaults.set(DefaultStage::Numerical, resolved_default);
         const DefaultExpression vector_length = DefaultExpression::formula("of_ml_nkernel");
@@ -985,19 +962,17 @@ Note: Even dimensions may cause slight errors in FFT. It should be ignorable in 
     }
     {
         Input_Item item("of_ml_tanh_qnl");
-        const std::vector<int> declared_default = {0};
-        const InputValue default_value(declared_default);
-        item.defaults.set(DefaultStage::Calculation, default_value);
+
         const std::vector<int> preset_0 = {0};
         const InputValue preset_value_0(preset_0);
         const DefaultExpression preset_expression_0 = DefaultExpression::value(preset_value_0);
         item.defaults.add_formula_case("supplied(of_kinetic) and requested(of_kinetic) == 'mpn'", preset_expression_0);
-        item.defaults.set(DefaultStage::Numerical, default_value);
+
         const std::vector<int> preset_2 = {0, 0, 0, 0, 0};
         const InputValue preset_value_2(preset_2);
         const DefaultExpression preset_expression_2 = DefaultExpression::value(preset_value_2);
         item.defaults.add_formula_case("supplied(of_kinetic) and requested(of_kinetic) == 'cpn5'", preset_expression_2);
-        item.defaults.set(DefaultStage::Numerical, default_value);
+
         const DefaultExpression resolved_default = DefaultExpression::formula("repeat(0, of_ml_nkernel)");
         item.defaults.set(DefaultStage::Numerical, resolved_default);
         const DefaultExpression vector_length = DefaultExpression::formula("of_ml_nkernel");
@@ -1017,19 +992,17 @@ Note: Even dimensions may cause slight errors in FFT. It should be ignorable in 
     }
     {
         Input_Item item("of_ml_tanhp_nl");
-        const std::vector<int> declared_default = {0};
-        const InputValue default_value(declared_default);
-        item.defaults.set(DefaultStage::Calculation, default_value);
+
         const std::vector<int> preset_0 = {1};
         const InputValue preset_value_0(preset_0);
         const DefaultExpression preset_expression_0 = DefaultExpression::value(preset_value_0);
         item.defaults.add_formula_case("supplied(of_kinetic) and requested(of_kinetic) == 'mpn'", preset_expression_0);
-        item.defaults.set(DefaultStage::Numerical, default_value);
+
         const std::vector<int> preset_2 = {1, 1, 1, 1, 1};
         const InputValue preset_value_2(preset_2);
         const DefaultExpression preset_expression_2 = DefaultExpression::value(preset_value_2);
         item.defaults.add_formula_case("supplied(of_kinetic) and requested(of_kinetic) == 'cpn5'", preset_expression_2);
-        item.defaults.set(DefaultStage::Numerical, default_value);
+
         const DefaultExpression resolved_default = DefaultExpression::formula("repeat(0, of_ml_nkernel)");
         item.defaults.set(DefaultStage::Numerical, resolved_default);
         const DefaultExpression vector_length = DefaultExpression::formula("of_ml_nkernel");
@@ -1049,19 +1022,17 @@ Note: Even dimensions may cause slight errors in FFT. It should be ignorable in 
     }
     {
         Input_Item item("of_ml_tanhq_nl");
-        const std::vector<int> declared_default = {0};
-        const InputValue default_value(declared_default);
-        item.defaults.set(DefaultStage::Calculation, default_value);
+
         const std::vector<int> preset_0 = {0};
         const InputValue preset_value_0(preset_0);
         const DefaultExpression preset_expression_0 = DefaultExpression::value(preset_value_0);
         item.defaults.add_formula_case("supplied(of_kinetic) and requested(of_kinetic) == 'mpn'", preset_expression_0);
-        item.defaults.set(DefaultStage::Numerical, default_value);
+
         const std::vector<int> preset_2 = {0, 0, 0, 0, 0};
         const InputValue preset_value_2(preset_2);
         const DefaultExpression preset_expression_2 = DefaultExpression::value(preset_value_2);
         item.defaults.add_formula_case("supplied(of_kinetic) and requested(of_kinetic) == 'cpn5'", preset_expression_2);
-        item.defaults.set(DefaultStage::Numerical, default_value);
+
         const DefaultExpression resolved_default = DefaultExpression::formula("repeat(0, of_ml_nkernel)");
         item.defaults.set(DefaultStage::Numerical, resolved_default);
         const DefaultExpression vector_length = DefaultExpression::formula("of_ml_nkernel");
@@ -1081,19 +1052,17 @@ Note: Even dimensions may cause slight errors in FFT. It should be ignorable in 
     }
     {
         Input_Item item("of_ml_chi_xi");
-        const std::vector<double> declared_default = {1.0};
-        const InputValue default_value(declared_default);
-        item.defaults.set(DefaultStage::Calculation, default_value);
+
         const std::vector<double> preset_0 = {1.0};
         const InputValue preset_value_0(preset_0);
         const DefaultExpression preset_expression_0 = DefaultExpression::value(preset_value_0);
         item.defaults.add_formula_case("supplied(of_kinetic) and requested(of_kinetic) == 'mpn'", preset_expression_0);
-        item.defaults.set(DefaultStage::Numerical, default_value);
+
         const std::vector<double> preset_2 = {0.6, 0.8, 1.0, 1.5, 3.0};
         const InputValue preset_value_2(preset_2);
         const DefaultExpression preset_expression_2 = DefaultExpression::value(preset_value_2);
         item.defaults.add_formula_case("supplied(of_kinetic) and requested(of_kinetic) == 'cpn5'", preset_expression_2);
-        item.defaults.set(DefaultStage::Numerical, default_value);
+
         const DefaultExpression resolved_default = DefaultExpression::formula("repeat(1.0, of_ml_nkernel)");
         item.defaults.set(DefaultStage::Numerical, resolved_default);
         const DefaultExpression vector_length = DefaultExpression::formula("of_ml_nkernel");
@@ -1113,19 +1082,17 @@ Note: Even dimensions may cause slight errors in FFT. It should be ignorable in 
     }
     {
         Input_Item item("of_ml_chi_pnl");
-        const std::vector<double> declared_default = {1.0};
-        const InputValue default_value(declared_default);
-        item.defaults.set(DefaultStage::Calculation, default_value);
+
         const std::vector<double> preset_0 = {0.2};
         const InputValue preset_value_0(preset_0);
         const DefaultExpression preset_expression_0 = DefaultExpression::value(preset_value_0);
         item.defaults.add_formula_case("supplied(of_kinetic) and requested(of_kinetic) == 'mpn'", preset_expression_0);
-        item.defaults.set(DefaultStage::Numerical, default_value);
+
         const std::vector<double> preset_2 = {0.2, 0.2, 0.2, 0.2, 0.2};
         const InputValue preset_value_2(preset_2);
         const DefaultExpression preset_expression_2 = DefaultExpression::value(preset_value_2);
         item.defaults.add_formula_case("supplied(of_kinetic) and requested(of_kinetic) == 'cpn5'", preset_expression_2);
-        item.defaults.set(DefaultStage::Numerical, default_value);
+
         const DefaultExpression resolved_default = DefaultExpression::formula("repeat(1.0, of_ml_nkernel)");
         item.defaults.set(DefaultStage::Numerical, resolved_default);
         const DefaultExpression vector_length = DefaultExpression::formula("of_ml_nkernel");
@@ -1145,19 +1112,17 @@ Note: Even dimensions may cause slight errors in FFT. It should be ignorable in 
     }
     {
         Input_Item item("of_ml_chi_qnl");
-        const std::vector<double> declared_default = {1.0};
-        const InputValue default_value(declared_default);
-        item.defaults.set(DefaultStage::Calculation, default_value);
+
         const std::vector<double> preset_0 = {0.1};
         const InputValue preset_value_0(preset_0);
         const DefaultExpression preset_expression_0 = DefaultExpression::value(preset_value_0);
         item.defaults.add_formula_case("supplied(of_kinetic) and requested(of_kinetic) == 'mpn'", preset_expression_0);
-        item.defaults.set(DefaultStage::Numerical, default_value);
+
         const std::vector<double> preset_2 = {0.1, 0.1, 0.1, 0.1, 0.1};
         const InputValue preset_value_2(preset_2);
         const DefaultExpression preset_expression_2 = DefaultExpression::value(preset_value_2);
         item.defaults.add_formula_case("supplied(of_kinetic) and requested(of_kinetic) == 'cpn5'", preset_expression_2);
-        item.defaults.set(DefaultStage::Numerical, default_value);
+
         const DefaultExpression resolved_default = DefaultExpression::formula("repeat(1.0, of_ml_nkernel)");
         item.defaults.set(DefaultStage::Numerical, resolved_default);
         const DefaultExpression vector_length = DefaultExpression::formula("of_ml_nkernel");

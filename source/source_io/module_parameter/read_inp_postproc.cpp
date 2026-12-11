@@ -506,9 +506,7 @@ void ReadInput::item_postprocess()
     }
     {
         Input_Item item("out_wannier_spn");
-        const bool declared_default = false;
-        const InputValue default_value(declared_default);
-        item.defaults.set(DefaultStage::Calculation, default_value);
+
         const DefaultExpression resolved_default = DefaultExpression::formula("towannier90 and calculation == 'nscf' and supplied(basis_type) and requested(basis_type) == 'lcao' and wannier_method == 2 and nspin == 4");
         item.defaults.set(DefaultStage::Numerical, resolved_default);
         item.annotation = "write Wannier90 spin matrices";

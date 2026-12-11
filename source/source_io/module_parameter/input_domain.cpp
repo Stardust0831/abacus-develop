@@ -244,6 +244,8 @@ void InputDomain::bind(const Kind kind, const std::function<InputValue(const Par
     getter_ = getter;
 }
 void InputDomain::scalar() { scalar_ = true; }
+void InputDomain::allow_empty_string() { allow_empty_string_ = true; }
+bool InputDomain::accepts_empty_string() const { return allow_empty_string_; }
 
 void InputDomain::tuple(const std::vector<Kind>& fields, const std::vector<int>& counts,
                         const bool boolean_integer)
@@ -325,8 +327,9 @@ std::vector<AvailabilityCondition> InputDomain::choice_defaults(const InputValue
 }
 bool InputDomain::empty() const { return !scalar_; }
 bool InputDomain::bound() const { return static_cast<bool>(getter_); }
-bool InputDomain::can_write(const Parameter& input) const
+bool InputDomain::can_write(const Parameter& input, const InputValues& values) const
 {
+    if (!evaluate_input_condition(active_when_, values)) { return false; }
     if (empty() || !bound()) { return true; }
     const InputValue resolved = value(input);
     return accepts(resolved);
@@ -352,6 +355,10 @@ std::string InputDomain::format_requirements() const
 
 void InputDomain::validate_schema(const std::string& label, const std::map<std::string, Kind>& types) const
 {
+    if (allow_empty_string_ && kind_ != Kind::String)
+    {
+        throw std::invalid_argument("Empty string syntax requires String storage: " + label);
+    }
     if (is_tuple())
     {
         if (!bound() || (kind_ != Kind::IntegerVector && kind_ != Kind::RealVector && kind_ != Kind::StringVector))
@@ -412,6 +419,7 @@ std::string InputDomain::expected() const
 
 std::string InputDomain::validate_explicit(const std::string& label, const std::vector<std::string>& tokens) const
 {
+    if (allow_empty_string_ && tokens.empty()) { return ""; }
     if (is_tuple())
     {
         try { parse_tuple(tokens); return ""; }

@@ -51,9 +51,7 @@ void ReadInput::item_md()
         Input_Item item("md_dt");
         item.defaults.require("esolver_type != 'tddft' or abs(md_dt - td_dt * estep_per_md) <= 1e-12 * max(1.0, abs(md_dt))",
                               "md_dt must equal td_dt * estep_per_md when both time steps are supplied.");
-        const double declared_default = 1.0;
-        const InputValue default_value(declared_default);
-        item.defaults.set(DefaultStage::Calculation, default_value);
+
         const DefaultExpression resolved_default = DefaultExpression::formula("select(esolver_type == 'tddft' and supplied(td_dt), td_dt * estep_per_md, 1.0)");
         item.defaults.set(DefaultStage::Numerical, resolved_default);
         item.annotation = "time step";
@@ -115,9 +113,7 @@ Note that md_tlast is only used in NVT/NPT simulations. If md_tlast is unset or 
     }
     {
         Input_Item item("md_tlast");
-        const double declared_default = -1.0;
-        const InputValue default_value(declared_default);
-        item.defaults.set(DefaultStage::Calculation, default_value);
+
         const DefaultExpression resolved_default = DefaultExpression::formula("md_tfirst");
         item.defaults.set(DefaultStage::Numerical, resolved_default);
         item.annotation = "temperature last";
@@ -238,9 +234,7 @@ A structure frame with velocities is required for {istep}. New runs write it to 
     }
     {
         Input_Item item("md_tfreq");
-        const double declared_default = 0.0;
-        const InputValue default_value(declared_default);
-        item.defaults.set(DefaultStage::Calculation, default_value);
+
         const DefaultExpression resolved_default = DefaultExpression::formula("select(calculation == 'md', 1.0 / (40 * md_dt), 0.0)");
         item.defaults.set(DefaultStage::Numerical, resolved_default);
         const double automatic_token = 0.0;
@@ -373,9 +367,7 @@ Note: It is a system-dependent empirical parameter, ranging from 1/(40*md_dt) to
     }
     {
         Input_Item item("md_pfreq");
-        const double declared_default = 0.0;
-        const InputValue default_value(declared_default);
-        item.defaults.set(DefaultStage::Calculation, default_value);
+
         const DefaultExpression resolved_default = DefaultExpression::formula("select(calculation == 'md', 1.0 / (400 * md_dt), 0.0)");
         item.defaults.set(DefaultStage::Numerical, resolved_default);
         const double automatic_token = 0.0;

@@ -62,12 +62,13 @@ void cal_nbands(const int& nelec, const int& nlocal, const std::vector<double>& 
 
     ModuleBase::GlobalFunc::OUT(GlobalV::ofs_running, "Occupied electronic states", occupied_bands);
 
-    if (nbands == 0)
+    const bool automatic_bands = nbands == 0;
+    const double electrons = nspin == 2 ? nelec_spin[0] + nelec_spin[1] : nelec;
+    const double imbalance = nspin == 2 ? nelec_spin[0] - nelec_spin[1] : 0.0;
+    nbands = ModuleIO::resolve_band_count(nbands, electrons, imbalance, esolver_type,
+                                          lspinorb, nspin, basis_type, nlocal);
+    if (automatic_bands)
     {
-        const double electrons = nspin == 2 ? nelec_spin[0] + nelec_spin[1] : nelec;
-        const double imbalance = nspin == 2 ? nelec_spin[0] - nelec_spin[1] : 0.0;
-        nbands = ModuleIO::resolve_band_count(nbands, electrons, imbalance, esolver_type,
-                                              lspinorb, nspin, basis_type, nlocal);
         ModuleBase::GlobalFunc::AUTO_SET("NBANDS", nbands);
     }
     else

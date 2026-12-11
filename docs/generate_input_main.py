@@ -285,6 +285,8 @@ def generate_parameter_markdown(param: Dict[str, str],
 
     if param.get('value_rule'):
         lines.append('- **Legal range**: ' + link_availability(str(param['value_rule']), name_anchors))
+    if param.get('empty_string'):
+        lines.append('- **Empty value**: A bare keyword explicitly supplies an empty string.')
 
     if param.get('requirements'):
         lines.extend(['', format_requirements(param['name'], str(param['requirements']), name_anchors), ''])

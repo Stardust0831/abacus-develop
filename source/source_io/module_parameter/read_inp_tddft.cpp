@@ -515,9 +515,7 @@ Only effective for `lin_solver=gmres`; ignored otherwise.)";
     // real time TDDFT
     {
         Input_Item item("td_dt");
-        const double declared_default = -1.0;
-        const InputValue default_value(declared_default);
-        item.defaults.set(DefaultStage::Calculation, default_value);
+
         const DefaultExpression resolved_default = DefaultExpression::formula("select(esolver_type == 'tddft', md_dt / estep_per_md, -1.0)");
         item.defaults.set(DefaultStage::Numerical, resolved_default);
         const double automatic_token = -1.0;
@@ -528,7 +526,7 @@ Only effective for `lin_solver=gmres`; ignored otherwise.)";
         item.annotation = "time step for evolving wavefunction";
         item.category = "Real-Time TDDFT (Common)";
         item.type = "Real";
-        item.description = R"(The time step used for electronic propagation. If `td_dt` is not specified, it is set to `md_dt / estep_per_md`. If `td_dt` is specified explicitly, `md_dt` is reset to `td_dt * estep_per_md`.)";
+        item.description = R"(The time step used for electronic propagation. For RT-TDDFT, omitted `td_dt` resolves to `md_dt / estep_per_md`; an explicit `td_dt` supplies an omitted `md_dt` as `td_dt * estep_per_md`. When both are explicit they must agree, otherwise INPUT is rejected.)";
 
         item.unit = "fs";
         item.set_availability("esolver_type==tddft");
@@ -790,9 +788,7 @@ See M. Stengel, M. Royo, and E. Artacho, Phys. Rev. Lett. 136, 196401 (2026), fo
     }
     {
         Input_Item item("td_efield_amp");
-        const std::vector<double> declared_default = {0.25};
-        const InputValue default_value(declared_default);
-        item.defaults.set(DefaultStage::Calculation, default_value);
+
         const DefaultExpression resolved_default = DefaultExpression::formula("repeat(0.25, select(td_stype == 3 or init_vecpot, 0, size(td_ttype)))");
         item.defaults.set(DefaultStage::Numerical, resolved_default);
         item.annotation = "electric-field amplitude of each component";
@@ -1102,9 +1098,7 @@ For an electric field with supersine shape, the analytic vector potential along 
             }
             parse_expression(tokens, para.input.td_supsine_tstart);
         };
-        const std::vector<int> declared_default = {1};
-        const InputValue default_value(declared_default);
-        item.defaults.set(DefaultStage::Calculation, default_value);
+
         const DefaultExpression resolved_default = DefaultExpression::formula("repeat(td_tstart, 1)");
         item.defaults.set(DefaultStage::Numerical, resolved_default);
         item.annotation = "start boundary step of the supersine pulse";
@@ -1136,9 +1130,7 @@ For an electric field with supersine shape, the analytic vector potential along 
             }
             parse_expression(tokens, para.input.td_supsine_tend);
         };
-        const std::vector<int> declared_default = {1000};
-        const InputValue default_value(declared_default);
-        item.defaults.set(DefaultStage::Calculation, default_value);
+
         const DefaultExpression resolved_default = DefaultExpression::formula("repeat(td_tend, 1)");
         item.defaults.set(DefaultStage::Numerical, resolved_default);
         item.annotation = "end boundary step of the supersine pulse";
@@ -1286,9 +1278,7 @@ void ReadInput::item_lr_tddft()
     }
     {
         Input_Item item("lr_init_xc_kernel");
-        const std::vector<std::string> declared_default = {};
-        const InputValue default_value(declared_default);
-        item.defaults.set(DefaultStage::Calculation, default_value);
+
         const std::vector<std::string> kernel_defaults = {"default"};
         const InputValue kernel_default(kernel_defaults);
         item.defaults.set(DefaultStage::Calculation, kernel_default);
@@ -1604,9 +1594,7 @@ At `nspin = 2` this selects only the relaxation target; single-point runs still 
     }
     {
         Input_Item item("abs_wavelen_range");
-        const std::vector<double> declared_default = {};
-        const InputValue default_value(declared_default);
-        item.defaults.set(DefaultStage::Calculation, default_value);
+
         const DefaultExpression vector_length = DefaultExpression::formula("2");
         item.defaults.shape(vector_length, false);
         const std::vector<double> filled_values(2, 0.0);
@@ -1646,9 +1634,7 @@ At `nspin = 2` this selects only the relaxation target; single-point runs still 
     {
         Input_Item item("abs_gauge");
         const DefaultExpression optical_default = DefaultExpression::formula("select(context_mpi and (esolver_type == 'lr' or esolver_type == 'ks-lr') and xc_kernel != 'bse' and basis_type == 'lcao' and not gamma_only and ri_hartree_benchmark == 'none' and (lower(dft_functional) == 'hf' or lower(dft_functional) == 'pbe0' or lower(dft_functional) == 'b3lyp' or lower(dft_functional) == 'hse' or lower(dft_functional) == 'scan0' or lower(dft_functional) == 'muller' or lower(dft_functional) == 'power' or lower(dft_functional) == 'cwp22' or lower(dft_functional) == 'wp22' or lower(dft_functional) == 'lc_pbe' or lower(dft_functional) == 'lc_wpbe' or lower(dft_functional) == 'lrc_wpbe' or lower(dft_functional) == 'lrc_wpbeh' or lower(dft_functional) == 'cam_pbeh'), 'velocity_comm', 'velocity')");
-        const std::string declared_default = "velocity";
-        const InputValue default_value(declared_default);
-        item.defaults.set(DefaultStage::Calculation, default_value);
+
         item.defaults.set(DefaultStage::Numerical, optical_default);
         item.annotation = "optical gauge for transition dipoles and absorption";
         item.category = "Linear Response TDDFT";

@@ -78,7 +78,7 @@ class CalAtomsInfo
         AtomsInfoResult result;
 
         double structure_magnetization = 0.0;
-        for (int it = 0; it < ntype; ++it)
+        for (int it = 0; nspin == 2 && it < ntype; ++it)
         {
             for (int ia = 0; ia < atoms[it].na; ++ia)
             {

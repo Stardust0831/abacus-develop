@@ -59,6 +59,8 @@ class InputDomain
               const std::function<void(Parameter&, const InputValue&)>& setter);
     void assign(Parameter& input, const InputValue& value) const;
     void scalar();
+    void allow_empty_string();
+    bool accepts_empty_string() const;
     void tuple(const std::vector<AvailabilityValueKind>& fields,
                const std::vector<int>& counts, bool boolean_integer);
     bool is_tuple() const;
@@ -78,7 +80,7 @@ class InputDomain
     bool empty() const;
     bool bound() const;
     bool assignable() const { return static_cast<bool>(setter_); }
-    bool can_write(const Parameter& input) const;
+    bool can_write(const Parameter& input, const InputValues& values) const;
     AvailabilityValueKind kind() const;
     InputValue value(const Parameter& input) const;
     std::string format_choices() const;
@@ -99,6 +101,7 @@ class InputDomain
     std::function<InputValue(const Parameter&)> getter_;
     std::function<void(Parameter&, const InputValue&)> setter_;
     bool scalar_ = false;
+    bool allow_empty_string_ = false;
     std::vector<AvailabilityValueKind> tuple_fields_;
     std::vector<int> tuple_counts_;
     bool tuple_boolean_integer_ = false;

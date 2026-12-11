@@ -26,7 +26,7 @@ void ReadInput::item_sccs()
         Input_Item item("sccs_epsilon");
         const double declared_default = 1.0;
         const InputValue default_value(declared_default);
-        item.defaults.set(DefaultStage::Calculation, default_value);
+
         item.defaults.set(DefaultStage::Numerical, default_value);
         const DefaultExpression conditional_1 = DefaultExpression::formula("1.0");
         item.defaults.add_formula_case("sccs_preset == 'vacuum'", conditional_1);
@@ -50,7 +50,7 @@ void ReadInput::item_sccs()
         Input_Item item("sccs_rho_min");
         const double declared_default = 1e-4;
         const InputValue default_value(declared_default);
-        item.defaults.set(DefaultStage::Calculation, default_value);
+
         item.defaults.set(DefaultStage::Numerical, default_value);
         const DefaultExpression conditional_1 = DefaultExpression::formula("0.0001");
         item.defaults.add_formula_case("sccs_preset == 'vacuum'", conditional_1);
@@ -74,7 +74,7 @@ void ReadInput::item_sccs()
         Input_Item item("sccs_rho_max");
         const double declared_default = 5e-3;
         const InputValue default_value(declared_default);
-        item.defaults.set(DefaultStage::Calculation, default_value);
+
         item.defaults.set(DefaultStage::Numerical, default_value);
         const DefaultExpression conditional_1 = DefaultExpression::formula("0.005");
         item.defaults.add_formula_case("sccs_preset == 'vacuum'", conditional_1);
@@ -98,7 +98,7 @@ void ReadInput::item_sccs()
         Input_Item item("sccs_gamma");
         const double declared_default = 0.0;
         const InputValue default_value(declared_default);
-        item.defaults.set(DefaultStage::Calculation, default_value);
+
         item.defaults.set(DefaultStage::Numerical, default_value);
         const DefaultExpression conditional_1 = DefaultExpression::formula("0.0");
         item.defaults.add_formula_case("sccs_preset == 'vacuum'", conditional_1);
@@ -122,7 +122,7 @@ void ReadInput::item_sccs()
         Input_Item item("sccs_pressure");
         const double declared_default = 0.0;
         const InputValue default_value(declared_default);
-        item.defaults.set(DefaultStage::Calculation, default_value);
+
         item.defaults.set(DefaultStage::Numerical, default_value);
         const DefaultExpression conditional_1 = DefaultExpression::formula("0.0");
         item.defaults.add_formula_case("sccs_preset == 'vacuum'", conditional_1);

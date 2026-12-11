@@ -73,6 +73,7 @@ foreach(
   ITEMS missing_file
         structure_defaults
         structure_vector_mismatch
+        structure_vector_token
         structure_type_mismatch
         missing_header
         unknown_parameter

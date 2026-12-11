@@ -226,7 +226,7 @@ InputValue formula_operation(const std::string& op, const std::vector<InputValue
         {
             std::transform(text.begin(), text.end(), text.begin(), [](unsigned char c) { return std::tolower(c); });
         }
-        if (op == "dir" && (text.empty() || text.back() != '/')) { text += '/'; }
+        if (op == "dir" && !text.empty() && text.back() != '/') { text += '/'; }
         return InputValue(text);
     }
     if (op == "not") { const bool result = !scalar_boolean(first); return InputValue(result); }

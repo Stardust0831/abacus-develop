@@ -15,9 +15,7 @@ void ReadInput::item_exx()
     // EXX
     {
         Input_Item item("exx_fock_alpha");
-        const std::vector<std::string> declared_default = {"default"};
-        const InputValue default_value(declared_default);
-        item.defaults.set(DefaultStage::Calculation, default_value);
+
         const DefaultExpression resolved_default = DefaultExpression::formula("repeat('', 0)");
         item.defaults.set(DefaultStage::Numerical, resolved_default);
         const std::vector<std::string> automatic_token = {"default"};
@@ -65,9 +63,7 @@ void ReadInput::item_exx()
     }
     {
         Input_Item item("exx_erfc_alpha");
-        const std::vector<std::string> declared_default = {"default"};
-        const InputValue default_value(declared_default);
-        item.defaults.set(DefaultStage::Calculation, default_value);
+
         const DefaultExpression resolved_default = DefaultExpression::formula("repeat('', 0)");
         item.defaults.set(DefaultStage::Numerical, resolved_default);
         const std::vector<std::string> automatic_token = {"default"};
@@ -99,9 +95,7 @@ void ReadInput::item_exx()
     }
     {
         Input_Item item("exx_erfc_omega");
-        const std::vector<std::string> declared_default = {"default"};
-        const InputValue default_value(declared_default);
-        item.defaults.set(DefaultStage::Calculation, default_value);
+
         const DefaultExpression resolved_default = DefaultExpression::formula("repeat('', 0)");
         item.defaults.set(DefaultStage::Numerical, resolved_default);
         const std::vector<std::string> automatic_token = {"default"};
@@ -190,9 +184,7 @@ void ReadInput::item_exx()
     }
     {
         Input_Item item("exx_fock_lambda");
-        const std::vector<std::string> declared_default = {"default"};
-        const InputValue default_value(declared_default);
-        item.defaults.set(DefaultStage::Calculation, default_value);
+
         const DefaultExpression resolved_default = DefaultExpression::formula("repeat('0.3', size(exx_fock_alpha))");
         item.defaults.set(DefaultStage::Numerical, resolved_default);
         const std::vector<std::string> automatic_token = {"default"};
@@ -377,9 +369,7 @@ masking is unsupported.)";
     }
     {
         Input_Item item("exx_ccp_rmesh_times");
-        const std::string declared_default = "default";
-        const InputValue default_value(declared_default);
-        item.defaults.set(DefaultStage::Calculation, default_value);
+
         const DefaultExpression resolved_default = DefaultExpression::formula("select((lower(dft_functional) == 'hf' or lower(dft_functional) == 'pbe0' or lower(dft_functional) == 'scan0' or lower(dft_functional) == 'muller' or lower(dft_functional) == 'power' or lower(dft_functional) == 'wp22'), '5', select((lower(dft_functional) == 'hse' or lower(dft_functional) == 'cwp22'), '1.5', '1'))");
         item.defaults.set(DefaultStage::Numerical, resolved_default);
         const std::string automatic_token = "default";
@@ -463,9 +453,7 @@ masking is unsupported.)";
     }
     {
         Input_Item item("exx_real_number");
-        const std::string declared_default = "default";
-        const InputValue default_value(declared_default);
-        item.defaults.set(DefaultStage::Calculation, default_value);
+
         const DefaultExpression resolved_default = DefaultExpression::formula("select(gamma_only and basis_type == 'lcao', '1', '0')");
         item.defaults.set(DefaultStage::Numerical, resolved_default);
         const std::string automatic_token = "default";
@@ -485,9 +473,7 @@ masking is unsupported.)";
     }
     {
         Input_Item item("exx_singularity_correction");
-        const std::string declared_default = "default";
-        const InputValue default_value(declared_default);
-        item.defaults.set(DefaultStage::Calculation, default_value);
+
         const DefaultExpression resolved_default = DefaultExpression::formula("select((lower(dft_functional) == 'hf' or lower(dft_functional) == 'pbe0' or lower(dft_functional) == 'b3lyp' or lower(dft_functional) == 'scan0' or lower(dft_functional) == 'muller' or lower(dft_functional) == 'power' or lower(dft_functional) == 'wp22' or lower(dft_functional) == 'lc_pbe' or lower(dft_functional) == 'lc_wpbe' or lower(dft_functional) == 'lrc_wpbe' or lower(dft_functional) == 'lrc_wpbeh' or lower(dft_functional) == 'cam_pbeh'), select(basis_type == 'pw', 'gygi', 'spencer'), select((lower(dft_functional) == 'hse' or lower(dft_functional) == 'cwp22'), 'limits', 'default'))");
         item.defaults.set(DefaultStage::Numerical, resolved_default);
         const std::string automatic_token = "default";
@@ -772,6 +758,7 @@ SOC, spin constraints, force/stress, restart, EXX, U ramping, Yukawa U, occupati
         item.defaults.require("dftu_dc != 'mixed' or supplied(dftu_alpha)",
                               "dftu_dc mixed requires an explicit finite dftu_alpha");
         item.set_availability("dftu_dc==mixed");
+        item.domain.set_active_when("dftu_dc==mixed");
         item.annotation = "fixed FLL weight for mixed Full DFT+U";
         item.category = "DFT+U correction";
         item.type = "Real";
@@ -823,9 +810,7 @@ SOC, spin constraints, force/stress, restart, EXX, U ramping, Yukawa U, occupati
     }
     {
         Input_Item item("orbital_corr");
-        const std::vector<int> declared_default = {};
-        const InputValue default_value(declared_default);
-        item.defaults.set(DefaultStage::Calculation, default_value);
+
         const DefaultExpression resolved_default = DefaultExpression::formula("repeat(-1, ntype)");
         item.defaults.set(DefaultStage::Structure, resolved_default);
         item.defaults.require("dft_plus_u == 0 or count(orbital_corr, -1) < size(orbital_corr)",
@@ -876,9 +861,7 @@ SOC, spin constraints, force/stress, restart, EXX, U ramping, Yukawa U, occupati
     }
     {
         Input_Item item("hubbard_u");
-        const std::vector<double> declared_default = {};
-        const InputValue default_value(declared_default);
-        item.defaults.set(DefaultStage::Calculation, default_value);
+
         const DefaultExpression resolved_default = DefaultExpression::formula("repeat(0.0, ntype)");
         item.defaults.set(DefaultStage::Structure, resolved_default);
         const DefaultExpression vector_length = DefaultExpression::formula("ntype");
@@ -988,7 +971,7 @@ SOC, spin constraints, force/stress, restart, EXX, U ramping, Yukawa U, occupati
         Input_Item item("init_occ_mat");
         const int declared_default = 0;
         const InputValue default_value(declared_default);
-        item.defaults.set(DefaultStage::Calculation, default_value);
+
         item.defaults.set(DefaultStage::Numerical, default_value);
         const DefaultExpression conditional_1 = DefaultExpression::formula("omc");
         item.defaults.add_formula_case("supplied(omc)", conditional_1);
@@ -1025,9 +1008,7 @@ SOC, spin constraints, force/stress, restart, EXX, U ramping, Yukawa U, occupati
     }
     {
         Input_Item item("onsite_radius");
-        const double declared_default = 0.0;
-        const InputValue default_value(declared_default);
-        item.defaults.set(DefaultStage::Calculation, default_value);
+
         const DefaultExpression resolved_default = DefaultExpression::formula("select(dft_plus_u == 1 or sc_mag_switch or (basis_type == 'pw' and esolver_type == 'tddft' and nspin == 4 and td_out_mag == 'onsite'), 3.0, 0.0)");
         item.defaults.set(DefaultStage::Numerical, resolved_default);
         item.domain.set_rule("value>0");

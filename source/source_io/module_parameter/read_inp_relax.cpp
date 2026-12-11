@@ -51,9 +51,7 @@ void ReadInput::item_relax()
     }
     {
         Input_Item item("relax_nmax");
-        const int declared_default = -1;
-        const InputValue default_value(declared_default);
-        item.defaults.set(DefaultStage::Calculation, default_value);
+
         const DefaultExpression resolved_default = DefaultExpression::formula("select(calculation == 'relax' or calculation == 'cell-relax', 50, select(calculation == 'md', -1, 1))");
         item.defaults.set(DefaultStage::Numerical, resolved_default);
         const int automatic_token = -1;
@@ -88,9 +86,7 @@ void ReadInput::item_relax()
         Input_Item item("force_thr");
         item.defaults.require("abs(force_thr_ev - force_thr * 13.6058 / 0.529177) <= 1e-12 * max(1.0, abs(force_thr_ev))",
                               "force_thr and force_thr_ev specify inconsistent thresholds.");
-        const double declared_default = -1;
-        const InputValue default_value(declared_default);
-        item.defaults.set(DefaultStage::Calculation, default_value);
+
         const DefaultExpression resolved_default = DefaultExpression::formula("select(supplied(force_thr_ev), force_thr_ev / 13.6058 * 0.529177, 0.001)");
         item.defaults.set(DefaultStage::Numerical, resolved_default);
         const double automatic_token = -1.0;
@@ -111,9 +107,7 @@ void ReadInput::item_relax()
     }
     {
         Input_Item item("force_thr_ev");
-        const double declared_default = -1;
-        const InputValue default_value(declared_default);
-        item.defaults.set(DefaultStage::Calculation, default_value);
+
         const DefaultExpression resolved_default = DefaultExpression::formula("force_thr * 13.6058 / 0.529177");
         item.defaults.set(DefaultStage::Numerical, resolved_default);
         const double automatic_token = -1.0;

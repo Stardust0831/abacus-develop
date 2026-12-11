@@ -406,6 +406,7 @@ void ParameterHelp::build_registry() {
         meta.allowed_values = item.domain.format_choices();
         meta.value_rule = item.domain.format_rule();
         meta.requirements = item.domain.format_requirements();
+        meta.empty_string = item.domain.accepts_empty_string();
 
         // Pre-compute lowercase name for fast fuzzy matching
         meta.name_lowercase = to_lowercase(item.label);
@@ -453,6 +454,7 @@ bool ParameterHelp::show_parameter_help(const std::string& key, std::ostream& os
         const std::string default_value = "Default:   " + meta.default_value;
         os << word_wrap(default_value, MAX_WIDTH, INDENT_SIZE, 0) << "\n";
     }
+    if (meta.empty_string) { os << "Empty value: a bare keyword supplies an empty string.\n"; }
 
     if (!meta.category.empty()) {
         os << "Category:  " << meta.category << "\n";
@@ -549,6 +551,7 @@ void ParameterHelp::generate_yaml(std::ostream& os) {
         os << "  - name: " << yaml_quote_if_needed(item.label) << "\n";
         os << "    category: " << yaml_quote_if_needed(item.category) << "\n";
         os << "    type: " << yaml_quote_if_needed(item.type) << "\n";
+        if (item.domain.accepts_empty_string()) { os << "    empty_string: true\n"; }
 
         if (!item.domain.choices().empty()) {
             os << "    allowed_values: [";

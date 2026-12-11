@@ -272,9 +272,7 @@ When false (default), both the direction and magnitude of the magnetic moment ar
     }
     {
         Input_Item item("qo_strategy");
-        const std::vector<std::string> declared_default = {};
-        const InputValue default_value(declared_default);
-        item.defaults.set(DefaultStage::Calculation, default_value);
+
         const DefaultExpression resolved_default = DefaultExpression::formula("repeat(select(qo_basis == 'hydrogen', 'energy-valence', 'all'), ntype)");
         item.defaults.set(DefaultStage::Structure, resolved_default);
         const DefaultExpression vector_length = DefaultExpression::formula("ntype");
@@ -299,9 +297,7 @@ When false (default), both the direction and magnitude of the magnetic moment ar
     }
     {
         Input_Item item("qo_screening_coeff");
-        const std::vector<double> declared_default = {};
-        const InputValue default_value(declared_default);
-        item.defaults.set(DefaultStage::Calculation, default_value);
+
         const DefaultExpression resolved_default = DefaultExpression::formula("repeat(0.1, ntype)");
         item.defaults.set(DefaultStage::Structure, resolved_default);
         const DefaultExpression vector_length = DefaultExpression::formula("ntype");

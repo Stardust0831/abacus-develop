@@ -1,152 +1,179 @@
-# Layered INPUT defaults: first implementation
+# Layered INPUT default resolution
 
-This implementation begins the migration proposed in
-[issue #7719](https://github.com/deepmodeling/abacus-develop/issues/7719) and
-[fork design #41](https://github.com/Stardust0831/abacus-develop/pull/41).
-It runs through `ReadInput::read_parameters`, including `--check-input` and
-ordinary calculations. It covers the 26 scalar registrations listed below;
-it is not a complete replacement of legacy default writers.
+The implementation for [issue #7719](https://github.com/deepmodeling/abacus-develop/issues/7719)
+uses one typed omission contract for **all 640 public registrations**, plus the
+internal `init_wfc_file_format` component. It extends
+[design #41](https://github.com/Stardust0831/abacus-develop/pull/41) and the
+threshold/vector work in [#39](https://github.com/Stardust0831/abacus-develop/pull/39)
+and [#40](https://github.com/Stardust0831/abacus-develop/pull/40).
 
-## Resolution contract
+This is registration and INPUT-write coverage, not numerical acceptance of
+every feature or replacement of every scientific module's automatic algorithm.
+The source census and runtime-policy inventory below make that distinction
+executable and reviewable.
 
-1. Record keyword presence independently of token contents, then validate the
-   original tokens before readers or defaults run. Explicit zero, false, and
-   legal negative values are requests, not omission markers.
-2. Perform the existing `towannier90`/`lcao_in_pw` representation normalization
-   before resolving the calculation layer. Preserve its existing semantics;
-   this is not permission for ordinary defaults to overwrite explicit input.
-3. Resolve **calculation choices**, then **method choices**, then **numerical
-   settings**. Every migrated dependency must have a declaration in this
-   closed set. A declaration may depend on its own layer or an earlier layer,
-   never on a later layer or an unconverted storage initializer.
-4. Within a layer, resolve the dependencies of the selected expressions.
-   Conditions short-circuit; an explicit value is a fixed root. Detect cycles,
-   overlapping cases, missing or mistyped references, nonfinite results, and
-   nonintegral/out-of-range integer results. Ordering in INPUT and ordering of
-   registrations do not determine the result.
-5. Collect existing default-filling requirements **at their targets**. For
-   example, `calculation=nscf` supplies `scf_nmax=1` before consumers read it;
-   `md_type=npt/msst` can supply `cal_stress=true` after method selection.
-   Simultaneous conflicting required defaults fail rather than choosing the
-   last writer. Explicit requests bypass default filling and remain subject
-   to the existing requirement validation.
-6. Validate the resolved scalar domains, then assign through the existing
-   single-target scalar readers. Run remaining legacy callbacks as a temporary
-   compatibility boundary. Reject a legacy write that changes a migrated
-   value after resolution. Finish the existing requirement/domain checks.
+## Contract and phases
 
-The engine accepts immutable typed values and returns typed results. It has
-no mutable `Parameter` access, global dependencies, or parameter-name dispatch.
-`ReadInput` retains the existing storage and broadcast bindings. The first
-expression vocabulary is deliberately small: typed constants, references, and
-constant multiplication. More complex formulas and providers are future work.
+`ReadInput::read_parameters` is the normal entry for calculations and
+`--check-input`. It records keyword presence independently of the value,
+validates original tokens, snapshots each explicit request before an alias can
+write shared storage, and resolves a dependency graph. A legal explicit zero,
+false, or negative value remains explicit. Only automatic markers declared by
+that parameter select automatic resolution (for example `ntype=0` and
+`ks_solver=default`). Representation conversions and physical adjustments are
+declared separately; `nelec_delta` still adds to an explicit electron count.
 
-## Declaration and documentation
+| Phase | Public registrations | Available facts |
+| --- | ---: | --- |
+| Calculation | 523 | Fixed literals and calculation selectors |
+| Method | 2 | MD integrator/thermostat selection |
+| Numerical | 107 | Resolved INPUT dependencies and typed build/process facts |
+| Structure | 5 | STRU species count: `ntype`, `orbital_corr`, `hubbard_u`, `qo_strategy`, `qo_screening_coeff` |
+| Atomic | 3 | Valence electrons, initial magnetization, orbital count: `nelec`, `nupdown`, `nbands` |
 
-`Input_Item::defaults` is the authoritative omission contract for migrated
-parameters. `DefaultStage` is independent of the manual's category. Constant
-values, conditions, references and factors generate both runtime values and
-documentation; handwritten `default_value` strings are removed from these
-registrations. Existing member initializers still make raw storage safe, but
-the reader assigns omitted migrated values from the declarations each time.
-Direct consumers that bypass `read_parameters` are not covered by this change.
+The internal file-format component belongs to Numerical and is excluded from
+public INPUT/help/manual. The phase is an evaluation boundary, not the manual
+category: fixed numerical constants can be available in Calculation.
 
-For example, the `mixing_restart` registration declares:
+Within a phase, selected dependencies resolve before consumers regardless of
+registration or line order. Conditions and `select` short-circuit. Schema and
+evaluation checks reject unknown references, later-phase dependencies, cycles,
+ambiguous rules, conflicting requirement defaults, wrong types, nonfinite
+numbers and nonintegral/out-of-range integer results. `InputDefault` carries
+data and parsed expressions, never a callback with mutable `Parameter` access.
+The expression vocabulary includes arithmetic, comparisons, selection,
+string normalization, repetition, indexing/counting and rounding.
 
-```cpp
-const InputValue default_value(0.0);
-item.defaults.set(DefaultStage::Numerical, default_value);
-const DefaultExpression spin_threshold = DefaultExpression::scaled("sc_scf_thr", 1.0);
-const DefaultExpression density_threshold = DefaultExpression::scaled("scf_thr", 0.1);
-item.defaults.add_case("sc_mag_switch==true and sc_scf_thr!=10", spin_threshold);
-item.defaults.add_case("sc_mag_switch==true and sc_scf_thr==10", density_threshold);
+`DefaultContext` supplies explicit build/process/structure facts.
+`AtomicDefaultContext` supplies valence, magnetization and local-orbital counts
+at the pseudopotential boundary. Before then the three atomic declarations
+retain their documented automatic markers, so `--check-input` does not claim
+to know the final electron or band counts. The same scientific declarations
+are used by the registry and the cell consumers through `input_defaults`.
+`ParamUpdater` publishes these three results; the audit checks that no other
+direct post-parser INPUT writes have appeared.
+
+Root resolves structure-sized vectors before broadcasting their actual lengths
+and contents. `set_globalv` separately derives execution state such as
+double-grid use, LCAO pools, two-Fermi mode, and Hubbard-U units/ramping.
+Domain, capability and scientific compatibility checks remain validation;
+descriptive availability alone does not cause defaults or rejection.
+
+## Declarations and storage
+
+Every registration requires a default declaration and typed getter/setter.
+The constructor rejects a missing binding/declaration or any remaining
+`reset_value` callback. The callback member exists only to diagnose accidental
+legacy additions; no reset is executed. The upstream baseline contains **83**
+callbacks, touching 91 distinct INPUT fields through direct assignments, plus
+vector-helper and execution-state operations. The earlier pilot left 74.
+Validation-only/no-op callbacks are classified separately in the census.
+
+`Input_para` and `MD_para` initializers still make raw objects safe. They are
+not the normal parser's default source. A regression poisons every registered
+storage field before a normal read and compares all 641 resulting values with
+a fresh read. The source audit compares simple fixed defaults with baseline
+initializers and exports every remaining expression for review. Unregistered
+legacy/debug storage is listed separately and is not counted as public INPUT.
+
+All 45 positional tuples declare legal token counts and their optional tail.
+The common tuple parser rejects partially parsed or malformed optional tokens;
+the resolver completes only omitted components. Variable-length vectors use
+declared cardinality and optional singleton repetition. No root-side default
+resize silently discards an explicit list of the wrong length.
+
+Aliases have explicit precedence or consistency constraints. Canonical output
+keywords win over old names; the original alias request remains available for
+provenance, and capability validation reads the effective canonical output.
+Unit aliases such as `force_thr_ev`/`force_thr` and
+`smearing_sigma_temp`/`smearing_sigma` must agree if both are explicit.
+Coupled `md_dt`/`td_dt` fill the missing partner and reject inconsistent pairs.
+OFDFT and SCCS presets fill omitted targets.
+
+Empty strings are part of the syntax contract for `pseudo_dir`, `orbital_dir`,
+`dfpt_qfile` and `dfpt_asr`; the generic reader records a bare keyword even at
+EOF. An empty `dfpt_asr` is a declared automatic marker selecting `no`.
+Empty strings/lists and inactive private storage are omitted from written
+INPUT. Numeric output uses enough precision for round trips.
+`mixing_beta_mag` in inactive spin contexts and `dftu_alpha` outside mixed DC
+have no public default; mixed DC requires an explicit alpha.
+
+## Help, manual and audit
+
+The declaration generates CLI default prose and structured YAML (phase,
+fallback, cases, automatic markers, vector shape, tuple tails, aliases,
+normalizers, constraints and pending context). `generate_input_main.py` renders
+that YAML. Handwritten `default_value` assignments are forbidden by the audit.
+Generated YAML and reference Markdown remain build artifacts.
+
+Run from the repository root after building the executable:
+
+```bash
+build/abacus --generate-parameters-yaml > docs/parameters.yaml
+python3 docs/generate_input_main.py docs/parameters.yaml
+python3 tools/03_code_analysis/check_input_defaults.py \
+  --base e592db8e9651bd2eb69a571c3cc9728418f03267 \
+  --yaml docs/parameters.yaml \
+  --manual docs/advanced/input_files/input-main.md \
+  --abacus build/abacus --output input-default-census.json
+python3 -m unittest discover -s docs -p test_generate_input_main.py -v
 ```
 
-The engine protects explicit values once, without per-callback `is_read()`
-guards. Thus explicit `mixing_restart=0.02` or `0` survives DeltaSpin defaults;
-omitted restart uses `1e-10` for PW SCF with `sc_scf_thr=10`, whether `scf_thr`
-is omitted or explicitly `1e-9`. This replaces the local threshold-resolution
-approach in [fork #39](https://github.com/Stardust0831/abacus-develop/pull/39).
+The census contains one row per registration with its current source location,
+storage, baseline initializer, old callback body and writes, explicit reader
+writes and executable declaration. It checks all public names against YAML,
+each generated manual section, every `-h` default, missing/duplicate/shadowed
+declarations and the three reviewed external writes. It also lists
+unregistered storage and the owners in
+`tools/03_code_analysis/input_default_runtime.json`. It is a source audit,
+not whole-program C++ alias analysis; the storage-poison and real-entry tests
+are essential complementary checks.
 
-Help receives generated default prose, wrapped to the normal CLI width. YAML
-also exports a `default_resolution` mapping containing the INPUT context,
-stage, typed fallback, and cases with `when`, `supplied`/`omitted`,
-`value`/`reference`/`factor`, and `required_by` where relevant. The manual
-generator renders these structured cases with links to their dependencies.
-Generated YAML and reference Markdown remain build artifacts, not source files.
-An inactive fallback can retain a private storage sentinel without advertising
-that sentinel as a legal public input (currently `mixing_beta_mag` at `nspin=1`).
+## Compatibility differences
 
-## Migrated scope
+- Explicit legal values survive former sentinel/preset resets. This includes
+  zero mixing restart, false preset switches, negative pressure and explicit
+  vector components. Automatic selectors remain automatic only where declared.
+- Contradictory coupled time steps or unit aliases reject instead of depending
+  on line order. QO with explicit disabled H(k) output, per-atom SCCS widths
+  with symmetry 1, incompatible wavefunction initialization, and an explicit
+  invalid PW GPU pool layout reject instead of silently changing the request.
+- DFT+U with all orbital channels disabled rejects rather than silently
+  disabling DFT+U. Nonzero `nupdown` requires `nspin=2`.
+- Malformed optional tuple components reject rather than being swallowed or
+  replaced with a precision/flag default.
+- Wannier `lcao_in_pw` normalization occurs before cutoff resolution, so both
+  omitted cutoffs use the normalized LCAO defaults (100/400 Ry).
+- Documentation reflects actual prior fixed values, including `sc_scf_thr`
+  and `sc_drop_thr` at 0.001. No convergence threshold is retuned.
 
-| Layer | Registrations |
-| --- | --- |
-| Calculation | `calculation`, `esolver_type`, `basis_type`, `nspin`, `noncolin`, `lspinorb`, `sc_mag_switch` |
-| Method | `md_type`, `md_thermostat` |
-| Numerical | `cal_force`, `cal_stress`, `scf_nmax`, `scf_thr`, `scf_thr_type`, `scf_ene_thr`, `scf_os_thr`, `gga_grad`, `mixing_beta`, `mixing_beta_mag`, `mixing_restart`, `sc_scf_thr`, `sc_drop_thr`, `ecutwfc`, `ecutrho`, `md_pfirst`, `md_plast` |
+## Runtime policies and verification limits
 
-The cutoff pair follows the original request: explicit `ecutrho` can supply an
-omitted `ecutwfc`; otherwise the basis default supplies `ecutwfc`, then
-`ecutrho=4*ecutwfc`. Both explicit cutoffs survive and still undergo the existing
-ratio checks. The remaining `ecutrho` callback sets only internal double-grid
-state; it no longer writes cutoff inputs.
+Public automatic modes remain distinct from omitted INPUT. Examples include
+pseudopotential XC selection, D3 damping datasets, lattice-dependent FFT grids,
+LCAO distribution retries, EXX grid safety limits, DOS energy windows,
+response-state orbital windows, WT reference density, MD restart temperatures,
+and stochastic seeds/spectral bounds. Their owning modules derive state from
+the resolved request; they do not overwrite INPUT. These algorithms and table
+lookups are inventoried, not disguised as generic default callbacks.
+`search_radius` is a retained keyword with no production consumer in this
+baseline; help now states that its explicit value does not override LCAO's
+derived neighbor radius.
 
-One ordering change affects the Wannier compatibility path: with
-`basis_type=lcao_in_pw`, `towannier90=true`, and both cutoffs omitted, the
-normalized LCAO choice now selects `ecutwfc=100` and `ecutrho=400`. The old
-registration order chose `50`/`200` before normalizing the basis to LCAO.
-Explicit cutoffs are preserved in either representation.
+Focused CTest targets are `MODULE_IO_input_default`,
+`MODULE_IO_input_default_atomic`, `MODULE_IO_input_domain_reader`,
+`MODULE_IO_read_input_serial`, and `MODULE_IO_read_item_serial`.
+Normal-reader cases cover presets, aliases, partial tuples, invalid conflicts,
+poisoned storage, written INPUT, STRU vectors and process context. Synthetic
+GPU/build facts exercise declarations without claiming GPU execution.
+The MPI parser driver checks all-rank broadcasts and shutdown markers; a
+standalone driver is required because ordinary Autotest reference comparisons
+cannot prove that every rank reaches finalization on rejection.
 
-Manual corrections preserve existing omission behavior: PW NSCF `scf_thr` is
-`1e-6`; `md_plast` follows `md_pfirst`; force and stress requirements appear on
-their targets; `sc_scf_thr` and `sc_drop_thr` are both `0.001`, matching their
-previous runtime initializers. No scientific threshold is retuned here.
-
-## Context and remaining migration
-
-Resolution layers are not interchangeable with context boundaries:
-
-| Boundary | Current implementation and remaining work |
-| --- | --- |
-| INPUT | The 26 declarations above resolve on rank zero before legacy consumers. Errors return through the existing shared input-error broadcast. |
-| Structure | `set_global_dir` and `check_ntype` still run after INPUT preparation. Type counts, vector cardinality/defaults, restart structure and pseudopotential/orbital facts are not inferred by this engine. |
-| Runtime | Process/device capability checks, rank-local setup and device initialization retain their existing paths. No new provider reads process count, hardware or globals during scalar resolution. |
-| Validation | Domain checks and requirements remain legality contracts. Descriptive availability does not become automatic rejection, and a default formula does not become a required equality. |
-
-Unconverted callbacks and consumers retain their historical behavior. In
-particular, this draft does **not** complete:
-
-- Coupled `md_dt`/`td_dt` resolution and explicit conflict detection, temperature
-  automatic modes, thermostat/barostat frequencies, or MD presets.
-- Full solver/build defaults, symmetry/EXX chains, OFDFT/SCCS presets and the
-  other remaining reset callbacks.
-- Vector requests, shape checks before root-side resizing, or the DFT+U list
-  work in [fork #40](https://github.com/Stardust0831/abacus-develop/pull/40).
-- Unit aliases and independent original requests before shared readers write
-  common storage (for example `smearing_sigma_temp`/`smearing_sigma`).
-- Structure/pseudopotential providers for electron count, bands and functional
-  selection; public automatic options such as `diago_proc=0`; later scientific
-  module writes and iterative state.
-- A complete updated census of every registration, or removal of the legacy
-  default mechanism. The old #41 inventory is historical, not current coverage.
-
-Extend by migrating a whole dependency closure, adding it to the table above,
-and removing its old default writes. The schema validator rejects references
-to unconverted parameters, so later structure/runtime support needs explicit
-context contracts rather than silently treating raw initializers as ready.
-
-## Verification entry points
-
-Use the existing CMake/CTest targets `MODULE_IO_input_default` and
-`MODULE_IO_input_domain_reader`. Engine tests permute registration order and
-exercise selected dependencies, cycles, layer violations, ambiguity, conflicts
-and numeric errors. Reader tests use `read_parameters`, covering line-order
-invariance, omission versus equivalent explicit defaults, zero/false/negative
-values, requirement conflicts, cutoff direction and generated-INPUT round trips.
-
-Build `abacus_input_yaml`, generate `docs/parameters.yaml`, and run
-`python3 -m unittest discover -s docs -p test_generate_input_main.py -v` before
-the Sphinx manual build. Where a full executable is available, also run
-`--version`, `-h mixing_restart` and `--check-input` with valid INPUT/STRU data.
-Record build features and untested contexts in the PR; reader success alone
-does not establish numerical or GPU/MPI acceptance.
+Use existing Autotest calculations for numerical acceptance. Serial PW runs
+and four-rank parser tests do not establish full LCAO/ELPA, GPU/ROCm/DSP, ML,
+DFT+U, response, dispersion or stochastic numerical acceptance. Legacy
+capability validators still include root-side `WARNING_QUIT` paths outside the
+common error accumulator; this draft does not claim exhaustive MPI rejection
+coverage for every invalid feature combination. Record exact tested build
+features and commands with each PR update.

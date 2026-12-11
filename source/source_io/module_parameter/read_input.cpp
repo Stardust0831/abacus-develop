@@ -496,12 +496,6 @@ std::string ReadInput::read_txt_input(Parameter& param, const std::string& filen
         if (it != this->input_lists.end()) // find the keyword
         {
             Input_Item* p_item = &(it->second);
-            // Preserve the legacy EOF handling until a domain declares the
-            // required token count. Some legacy readers accept empty values.
-            if (ascii_stream.eof() && p_item->domain.empty())
-            {
-                break;
-            }
             if (std::find(readvalue_items.begin(), readvalue_items.end(), p_item) != readvalue_items.end())
             {
                 return "The parameter " + p_item->label + " has been read twice. Specify it only once.\nSee "
@@ -628,18 +622,33 @@ std::string ReadInput::prepare_input(Parameter& param)
     // 1) read the value of the parameters
     for (ModuleIO::Input_Item*& readvalue_item: this->readvalue_items)
     {
-        if (readvalue_item->domain.is_tuple())
+        try
         {
-            const InputValue parsed = readvalue_item->domain.parse_tuple(readvalue_item->str_values);
-            readvalue_item->domain.assign(param, parsed);
+            if (readvalue_item->str_values.empty() && readvalue_item->domain.accepts_empty_string())
+            {
+                const std::string empty;
+                const InputValue parsed(empty);
+                readvalue_item->domain.assign(param, parsed);
+            }
+            else if (readvalue_item->domain.is_tuple())
+            {
+                const InputValue parsed = readvalue_item->domain.parse_tuple(readvalue_item->str_values);
+                readvalue_item->domain.assign(param, parsed);
+            }
+            else { readvalue_item->read_value(*readvalue_item, param); }
+            supplied_values_[readvalue_item->label] = readvalue_item->domain.value(param);
+            if (readvalue_item->label == "init_wfc" && !param.inp.init_wfc_file_format.empty())
+            {
+                supplied_values_["init_wfc_file_format"] = InputValue(param.inp.init_wfc_file_format);
+            }
         }
-        else { readvalue_item->read_value(*readvalue_item, param); }
-        supplied_values_[readvalue_item->label] = readvalue_item->domain.value(param);
-        if (readvalue_item->label == "init_wfc" && !param.inp.init_wfc_file_format.empty())
+        catch (const std::exception& error)
         {
-            supplied_values_["init_wfc_file_format"] = InputValue(param.inp.init_wfc_file_format);
+            const std::string supplied = longstring(readvalue_item->str_values);
+            errors += input_diagnostic(readvalue_item->label, supplied, "supplied", error.what());
         }
     }
+    if (!errors.empty()) { return errors; }
 
 #if !defined(ABACUS_LIBXC_CUDA) || !defined(__CUDA)
     // Return a shared input error before the device reset hook probes rank 0 for a GPU.
@@ -733,22 +742,22 @@ void ReadInput::write_txt_input(const Parameter& param, const std::string& filen
     ofs << std::setiosflags(std::ios::left);
 
     ofs << "#Parameters (1.System)" << std::endl;
+    InputValues values;
+    for (const std::pair<std::string, Input_Item>& entry : input_lists)
+    {
+        values[entry.first] = entry.second.domain.value(param);
+    }
     for (std::pair<std::string, ModuleIO::Input_Item>& item: this->input_lists)
     {
         Input_Item* p_item = &(item.second);
         if (p_item->internal) { continue; }
-        // An inactive mixed-only weight must not become explicit INPUT on reread.
-        if (p_item->label == "dftu_alpha" && param.inp.dftu_dc != "mixed")
-        {
-            continue;
-        }
         // Do not serialize an inactive internal marker as a public INPUT value.
-        if (!p_item->domain.can_write(param)) { continue; }
-        if ((p_item->label == "td_efield_amp" && param.inp.td_efield_amp.empty())
-            || (p_item->label == "td_dipole_moment" && param.inp.td_dipole_moment.empty()))
-        {
-            continue;
-        }
+        if (!p_item->domain.can_write(param, values)) { continue; }
+        // Empty strings/lists have no token representation. Omit them rather
+        // than writing an incomplete keyword that invokes reader fallbacks.
+        const InputValue& value = values.at(item.first);
+        if (value.numbers.empty() && (value.strings.empty()
+            || (value.strings.size() == 1 && value.strings.front().empty()))) { continue; }
         if (p_item->get_final_value == nullptr) {
             continue;
 }

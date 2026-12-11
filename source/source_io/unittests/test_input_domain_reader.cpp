@@ -1222,4 +1222,53 @@ TEST_F(InputDomainReaderTest, ExplicitIncompatibleScientificChoicesAreRejected)
     EXPECT_NE(spin.find("Requires nupdown==0"), std::string::npos);
 }
 
+TEST_F(InputDomainReaderTest, DeclaredEmptyStringsWorkAtEndOfFile)
+{
+    for (const std::string& name : {"pseudo_dir", "orbital_dir", "dfpt_qfile", "dfpt_asr"})
+    {
+        write_input(name);
+        ModuleIO::ReadInput reader(0);
+        reader.check_ntype_flag = false;
+        Parameter input;
+        reader.read_parameters(input, filename);
+        EXPECT_TRUE(reader.is_explicit(name));
+        EXPECT_EQ(input.inp.dfpt_asr, "no");
+    }
+    write_input("");
+    ModuleIO::ReadInput reader(0);
+    reader.check_ntype_flag = false;
+    Parameter input;
+    reader.read_parameters(input, filename);
+    EXPECT_TRUE(input.inp.pseudo_dir.empty());
+    EXPECT_TRUE(input.inp.orbital_dir.empty());
+}
+
+TEST_F(InputDomainReaderTest, RegisteredGpuLayoutUsesTypedBuildAndProcessFacts)
+{
+    ModuleIO::ReadInput reader(-1);
+    std::vector<ModuleIO::DefaultNode> nodes;
+    for (const std::pair<std::string, ModuleIO::Input_Item>& entry : reader.get_input_lists())
+    {
+        ModuleIO::DefaultNode node;
+        node.name = entry.first;
+        node.kind = entry.second.domain.kind();
+        node.defaults = entry.second.defaults;
+        nodes.push_back(node);
+    }
+    ModuleIO::DefaultContext context;
+    context.gpu = true;
+    context.mpi = true;
+    context.processes = 4;
+    ModuleIO::InputValues supplied;
+    const std::string gpu = "gpu";
+    const std::string solver = "bpcg";
+    supplied["device"] = ModuleIO::InputValue(gpu);
+    supplied["ks_solver"] = ModuleIO::InputValue(solver);
+    supplied["bndpar"] = ModuleIO::InputValue(2);
+    const ModuleIO::InputValues resolved = ModuleIO::resolve_input_defaults(nodes, supplied, context, ModuleIO::DefaultStage::Numerical);
+    EXPECT_EQ(resolved.at("kpar").format(), "2");
+    supplied["kpar"] = ModuleIO::InputValue(1);
+    EXPECT_THROW(ModuleIO::resolve_input_defaults(nodes, supplied, context, ModuleIO::DefaultStage::Numerical), std::invalid_argument);
+}
+
 } // namespace

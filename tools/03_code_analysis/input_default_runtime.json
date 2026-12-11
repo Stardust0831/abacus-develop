@@ -1,0 +1,80 @@
+[
+  {
+    "parameters": ["nelec", "nbands", "nupdown"],
+    "kind": "atomic INPUT resolution",
+    "sources": ["source/source_io/module_parameter/input_default_atomic.cpp", "source/source_cell/cal_atoms_info.h", "source/source_cell/cal_nelec_nband.cpp", "source/source_estate/param_update.cpp"],
+    "contract": "Zero is a declared automatic selector. Atomic facts enter the same evaluator at the pseudopotential/orbital boundary; ParamUpdater publishes its three results. The declarations also generate help and manual formulas."
+  },
+  {
+    "parameters": ["dft_functional"],
+    "kind": "public automatic mode; module state",
+    "sources": ["source/source_cell/read_pp_ucell.cpp"],
+    "contract": "The literal default selects pseudopotential XC metadata. An explicit functional replaces pseudopotential metadata in the unit-cell state; INPUT remains the original selector."
+  },
+  {
+    "parameters": ["vdw_s6", "vdw_s8", "vdw_a1", "vdw_a2", "vdw_c6_file", "vdw_r0_file"],
+    "kind": "public automatic mode; data lookup",
+    "sources": ["source/source_hamilt/module_vdw/vdwd2.cpp", "source/source_hamilt/module_vdw/vdwd3.cpp", "source/source_hamilt/module_vdw/vdwd3_parameters.cpp"],
+    "contract": "The parser resolves method-only values (including D2 s6=0.75); remaining default tokens select the owning module's element or XC/damping dataset. Explicit D3 coefficients override table entries. This is module data, not a later INPUT write."
+  },
+  {
+    "parameters": ["nx", "ny", "nz", "ndx", "ndy", "ndz", "bx", "by", "bz"],
+    "kind": "public automatic mode; grid/layout state",
+    "sources": ["source/source_basis/module_pw/pw_init.cpp", "source/source_basis/module_pw/pw_basis_big.h", "source/source_io/module_parameter/read_set_globalv.cpp"],
+    "contract": "Zero leaves grid construction to lattice/cutoff/FFT-factorization and layout algorithms. Dense dimensions remain zero in INPUT when omitted; double_grid is derived System_para state. Grid sizes can change during cell relaxation."
+  },
+  {
+    "parameters": ["nb2d"],
+    "kind": "public automatic mode; distribution state",
+    "sources": ["source/source_lcao/lcao_init_basis.cpp"],
+    "contract": "Zero requests the LCAO block heuristic: 1 (2 for spinors), 32 above 500 orbitals, 64 above 1000; failed distribution may retry the minimum block. No INPUT value is changed."
+  },
+  {
+    "parameters": ["search_radius"],
+    "kind": "retained legacy input without an active consumer",
+    "sources": ["source/source_io/module_parameter/read_inp_estruc.cpp", "source/source_cell/module_neighbor/sltk_atom_arrange.cpp"],
+    "contract": "The current source has no production consumer of Input_para::search_radius. LCAO derives its neighbor radius from orbital/projector cutoffs independently. This audit exposes the existing limitation; it does not claim an explicit override works."
+  },
+  {
+    "parameters": ["ecutexx"],
+    "kind": "public automatic mode; operator state and safety clamp",
+    "sources": ["source/source_hamilt/module_xc/exx_info.cpp", "source/source_pw/module_pwdft/op_pw_exx.cpp"],
+    "contract": "Zero selects ecutrho in EXX operator configuration. Positive requests are bounded by the available charge-density grid, with warnings and fallback; INPUT records the request."
+  },
+  {
+    "parameters": ["dos_emin_ev", "dos_emax_ev"],
+    "kind": "runtime analysis state selected by keyword presence",
+    "sources": ["source/source_io/module_parameter/read_inp_out.cpp", "source/source_io/module_dos/cal_dos.cpp", "source/source_pw/module_stodft/sto_dos.cpp"],
+    "contract": "Reader presence flags distinguish explicit bounds (including zero) from omitted bounds. Omitted DOS limits come from eigenvalue extrema or stochastic energy bounds; they do not overwrite INPUT."
+  },
+  {
+    "parameters": ["nocc", "nvirt"],
+    "kind": "public automatic mode; response window state",
+    "sources": ["source/source_lcao/module_lr/lr_dim.cpp"],
+    "contract": "The response module derives default occupied/virtual windows from the loaded ground-state populations and band availability. Resolved window dimensions live in response state, not INPUT."
+  },
+  {
+    "parameters": ["of_wt_rho0", "of_hold_rho0"],
+    "kind": "public automatic mode; density/kernel state",
+    "sources": ["source/source_pw/module_ofdft/kedf_wt.cpp", "source/source_pw/module_ofdft/kedf_manager.cpp", "source/source_io/module_parameter/read_inp_ofdft.cpp"],
+    "contract": "Zero rho0 selects nelec/(nxyz*dV) in the WT kernel. Nonzero rho0 supplies an omission-only hold_rho0 requirement in the INPUT declaration. Kernel density/volume updates remain numerical state."
+  },
+  {
+    "parameters": ["md_tfirst", "md_tlast", "md_seed"],
+    "kind": "public automatic mode; trajectory/restart state",
+    "sources": ["source/source_md/md_base.cpp", "source/source_md/md_func.cpp"],
+    "contract": "Negative temperatures select velocity/restart-derived MD temperatures; the parser still resolves omitted tlast from tfirst. The MD seed uses the requested nonnegative value or 1 plus rank. MD units, temperatures and restart state do not write INPUT."
+  },
+  {
+    "parameters": ["seed_sto", "emin_sto", "emax_sto"],
+    "kind": "public automatic mode; stochastic algorithm state",
+    "sources": ["source/source_pw/module_stodft/sto_wf.cpp", "source/source_pw/module_stodft/sto_che.cpp", "source/source_pw/module_stodft/sto_iter.cpp"],
+    "contract": "Seed 0/-1 selects time plus a rank offset. Spectral bounds are supplied to and refined by the stochastic algorithm; these are module state, not INPUT default writers."
+  },
+  {
+    "parameters": ["pw_diag_thr", "uramping", "hubbard_u", "symmetry_autoclose"],
+    "kind": "iterative or derived execution state",
+    "sources": ["source/source_io/module_parameter/read_set_globalv.cpp", "source/source_hsolver/hsolver_pw.cpp", "source/source_cell/module_symmetry/symmetry.cpp"],
+    "contract": "The parser owns initial thresholds and requests. SCF eigensolver adaptation, U ramping/unit conversion and geometry symmetry recovery update their module/System_para state; their iterative values are not new omission defaults."
+  }
+]

@@ -200,9 +200,7 @@ void ReadInput::item_deepks()
     }
     {
         Input_Item item("bessel_descriptor_ecut");
-        const std::string declared_default = "default";
-        const InputValue default_value(declared_default);
-        item.defaults.set(DefaultStage::Calculation, default_value);
+
         const DefaultExpression resolved_default = DefaultExpression::formula("str(ecutwfc)");
         item.defaults.set(DefaultStage::Numerical, resolved_default);
         const std::string automatic_token = "default";

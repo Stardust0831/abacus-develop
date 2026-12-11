@@ -59,6 +59,7 @@ void ReadInput::item_dfpt()
     }
     {
         Input_Item item("dfpt_qfile");
+        item.domain.allow_empty_string();
         const std::string declared_default = "";
         const InputValue default_value(declared_default);
         item.defaults.set(DefaultStage::Calculation, default_value);
@@ -77,18 +78,8 @@ void ReadInput::item_dfpt()
                            "regardless of dfpt_out_dyn); arbitrary orderings are allowed "
                            "when dfpt_compute_q0 is false.";
 
-        item.read_value = [](const Input_Item &item, Parameter &para)
-        {
-            if (item.get_size() == 0)
-            {
-                para.input.dfpt_qfile = "";
-            }
-            else
-            {
-                para.input.dfpt_qfile = strvalue;
-            }
-        };
-        sync_string(input.dfpt_qfile);
+
+        read_sync_string(input.dfpt_qfile);
         this->add_item(item);
     }
     {
@@ -292,6 +283,10 @@ void ReadInput::item_dfpt()
     }
     {
         Input_Item item("dfpt_asr");
+        item.domain.allow_empty_string();
+        const std::string empty;
+        const InputValue empty_automatic(empty);
+        item.defaults.automatic(empty_automatic);
         const std::string declared_default = "no";
         const InputValue default_value(declared_default);
         item.defaults.set(DefaultStage::Calculation, default_value);
@@ -310,18 +305,8 @@ void ReadInput::item_dfpt()
                            "symmetry-equivalent atoms equivalent). no: leave the matrix as "
                            "computed.";
 
-        item.read_value = [](const Input_Item &item, Parameter &para)
-        {
-            if (item.get_size() == 0)
-            {
-                para.input.dfpt_asr = "no";
-            }
-            else
-            {
-                para.input.dfpt_asr = strvalue;
-            }
-        };
-        sync_string(input.dfpt_asr);
+
+        read_sync_string(input.dfpt_asr);
         item.check_value = [](const Input_Item &item, const Parameter &para)
         {
             if (para.input.dfpt_asr != "no" && para.input.dfpt_asr != "simple" && para.input.dfpt_asr != "crystal")

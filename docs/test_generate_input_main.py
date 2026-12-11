@@ -6,6 +6,21 @@ from generate_input_main import generate_parameter_markdown
 
 
 class InputDomainDocumentationTest(unittest.TestCase):
+    def test_vector_tuple_alias_and_atomic_contracts_are_rendered(self):
+        rendered = generate_parameter_markdown(
+            {'name': 'example', 'empty_string': True, 'default_resolution': {
+                'fallback': {'formula': 'repeat(context_species, 2)'},
+                'context': 'atomic', 'pending': '0', 'partial': '0 8',
+                'token_counts': [1, 2], 'normalization': 'dir(value)',
+                'length': '2', 'repeat_single': True,
+                'aliases': [{'from': 'old', 'to': 'new'}],
+                'constraints': [{'formula': 'value >= 0', 'message': 'nonnegative'}]}}, {})
+        for expected in ('bare keyword', 'atomic boundary', 'automatic marker is `0`',
+                         'Accepts 1, 2 tokens', 'components of `[0 8]`',
+                         'One supplied value repeats', 'Alias `old` resolves to `new`',
+                         'dir(value)', 'nonnegative'):
+            self.assertIn(expected, rendered)
+
     def test_default_formula_and_presence_share_registry_references(self):
         rendered = generate_parameter_markdown(
             {'name': 'ecutwfc', 'default_value': 'stale prose must not win',

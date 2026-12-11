@@ -113,9 +113,7 @@ void ReadInput::item_system()
     }
     {
         Input_Item item("ntype");
-        const int declared_default = 0;
-        const InputValue default_value(declared_default);
-        item.defaults.set(DefaultStage::Calculation, default_value);
+
         const DefaultExpression resolved_default = DefaultExpression::formula("context_species");
         item.defaults.set(DefaultStage::Structure, resolved_default);
         const int automatic_token = 0;
@@ -366,9 +364,7 @@ Socket mode always computes energy. Force and stress extraction follows cal_forc
         Input_Item item("symmetry");
         item.domain.add_requirement("calculation==md or efield_flag==true", "symmetry in [-1, 0]");
         item.domain.add_requirement("esolver_type==tddft or qo_switch==true or berry_phase==true", "symmetry==-1");
-        const std::string declared_default = "default";
-        const InputValue default_value(declared_default);
-        item.defaults.set(DefaultStage::Calculation, default_value);
+
         const DefaultExpression resolved_default = DefaultExpression::formula("select(esolver_type == 'tddft' or qo_switch or berry_phase, '-1', select(calculation == 'md' or efield_flag, '0', select(lspinorb, '-1', select(gamma_only or calculation == 'nscf' or calculation == 'get_s' or calculation == 'get_pchg' or calculation == 'get_wf' or (imp_sol == 2 and sccs_solvent_mode == 'full' and size(sccs_corespread) > 1), '0', '1'))))");
         item.defaults.set(DefaultStage::Numerical, resolved_default);
         item.defaults.require("not (imp_sol == 2 and sccs_solvent_mode == 'full' and size(sccs_corespread) > 1) or symmetry != '1'", "Per-atom SCCS core widths require symmetry 0 or -1");
@@ -446,10 +442,11 @@ In socket_driver mode, this flag controls whether the returned frame advertises 
         Input_Item item("kpar");
         const int declared_default = 1;
         const InputValue default_value(declared_default);
-        item.defaults.set(DefaultStage::Calculation, default_value);
+
         item.defaults.set(DefaultStage::Numerical, default_value);
         const DefaultExpression conditional_1 = DefaultExpression::formula("context_processes / bndpar");
         item.defaults.add_formula_case("context_gpu and device == 'gpu' and basis_type == 'pw'", conditional_1);
+        item.defaults.require("not (context_gpu and device == 'gpu' and basis_type == 'pw') or kpar * bndpar == context_processes", "PW GPU layout requires kpar * bndpar == process count");
         item.annotation = "devide all processors into kpar groups and k points "
                           "will be distributed among";
         item.category = "System variables";
@@ -533,7 +530,7 @@ In socket_driver mode, this flag controls whether the returned frame advertises 
 * With BPCG, distribute contiguous ranges of global Kohn-Sham bands among the band groups. nbands does not need to be divisible by bndpar, but bndpar cannot exceed a positive nbands. Groups with lower indices receive one additional band when necessary.
 * In SDFT, distribute stochastic orbitals among the band groups. When the deterministic Kohn-Sham eigensolver is not BPCG, band group 0 calculates the deterministic orbitals and broadcasts them to the other groups.
 * bndpar must be positive and no greater than the number of MPI processes. When bndpar is greater than 1, kpar * bndpar must divide the number of MPI processes exactly.
-[NOTE] For PW calculations on GPU, if the input kpar * bndpar differs from the number of MPI processes, ABACUS automatically sets the effective kpar to NPROC / bndpar.)";
+[NOTE] For PW calculations on GPU, omitted kpar resolves to NPROC / bndpar. Explicit kpar must satisfy kpar * bndpar == NPROC.)";
 
         item.unit = "";
         item.set_availability("(basis_type==pw and esolver_type==sdft) or "
@@ -685,9 +682,7 @@ Theory: G. Makov and M. C. Payne, Phys. Rev. B 51, 4014 (1995); PCC: O. Andreuss
     }
     {
         Input_Item item("init_wfc");
-        const std::string declared_default = "atomic";
-        const InputValue default_value(declared_default);
-        item.defaults.set(DefaultStage::Calculation, default_value);
+
         const DefaultExpression resolved_default = DefaultExpression::formula("select(basis_type == 'lcao_in_pw', 'nao', select(calculation == 'get_pchg' or calculation == 'get_wf', 'file', 'atomic'))");
         item.defaults.set(DefaultStage::Numerical, resolved_default);
         item.defaults.require("basis_type != 'lcao_in_pw' or init_wfc == 'nao'", "lcao_in_pw requires init_wfc nao");
@@ -755,9 +750,7 @@ For `basis_type=lcao_in_pw`, omitted `init_wfc` resolves to `nao`; an incompatib
     }
     {
         Input_Item item("init_chg");
-        const std::string declared_default = "atomic";
-        const InputValue default_value(declared_default);
-        item.defaults.set(DefaultStage::Calculation, default_value);
+
         const DefaultExpression resolved_default = DefaultExpression::formula("select(calculation == 'nscf' or calculation == 'get_s', 'file', 'atomic')");
         item.defaults.set(DefaultStage::Numerical, resolved_default);
         item.annotation = "start charge is from 'atomic' or file";
@@ -835,9 +828,7 @@ In socket_driver mode, this flag independently controls whether the returned fra
     }
     {
         Input_Item item("diago_proc");
-        const int declared_default = 0;
-        const InputValue default_value(declared_default);
-        item.defaults.set(DefaultStage::Calculation, default_value);
+
         const DefaultExpression resolved_default = DefaultExpression::formula("context_processes");
         item.defaults.set(DefaultStage::Numerical, resolved_default);
         const int automatic_token = 0;
@@ -1129,16 +1120,14 @@ PW RT-TDDFT does not support DFT+U or spin constraints at any precision.)";
     }
     {
         Input_Item item("cell_factor");
-        const double declared_default = 1.2;
-        const InputValue default_value(declared_default);
-        item.defaults.set(DefaultStage::Calculation, default_value);
+
         const DefaultExpression resolved_default = DefaultExpression::formula("select(calculation == 'cell-relax', 2.0, 1.2)");
         item.defaults.set(DefaultStage::Numerical, resolved_default);
         item.annotation = "used in the construction of the pseudopotential tables";
         item.category = "System variables";
         item.type = "Real";
         item.description = "Used in the construction of the pseudopotential tables. "
-                          "For cell-relax calculations, this is automatically set to 2.0.";
+                          "For cell-relax calculations, the omission default is 2.0; an explicit value is preserved.";
 
         read_sync_double(input.cell_factor);
 
@@ -1177,9 +1166,7 @@ PW RT-TDDFT does not support DFT+U or spin constraints at any precision.)";
     }
     {
         Input_Item item("chg_extrap");
-        const std::string declared_default = "default";
-        const InputValue default_value(declared_default);
-        item.defaults.set(DefaultStage::Calculation, default_value);
+
         const DefaultExpression resolved_default = DefaultExpression::formula("select(calculation == 'md', 'second-order', select(calculation == 'relax' or calculation == 'cell-relax' or socket_driver, 'first-order', 'atomic'))");
         item.defaults.set(DefaultStage::Numerical, resolved_default);
         const std::string automatic_token = "default";
@@ -1534,58 +1521,42 @@ updates structures smoothly enough for second-order extrapolation.)";
     }
     {
         Input_Item item("pseudo_dir");
+        item.domain.allow_empty_string();
         const std::string declared_default = "";
         const InputValue default_value(declared_default);
         item.defaults.set(DefaultStage::Calculation, default_value);
+        item.defaults.normalize("dir(value)");
         item.annotation = "the directory containing pseudo files";
         item.category = "Input files";
         item.type = "String";
         item.description = "The directory of pseudopotential files. This parameter is combined with the "
                           "pseudopotential filenames in the STRU file to form the complete pseudopotential file paths.";
 
-        item.read_value = [](const Input_Item& item, Parameter& para) {
-            if(item.get_size() == 0)
-            {
-                para.input.pseudo_dir = "";
-            }
-            else
-            {
-                para.input.pseudo_dir = to_dir(strvalue);
-            }
-        };
-        sync_string(input.pseudo_dir);
+
+        read_sync_string(input.pseudo_dir);
         this->add_item(item);
     }
     {
         Input_Item item("orbital_dir");
+        item.domain.allow_empty_string();
         const std::string declared_default = "";
         const InputValue default_value(declared_default);
         item.defaults.set(DefaultStage::Calculation, default_value);
+        item.defaults.normalize("dir(value)");
         item.annotation = "the directory containing orbital files";
         item.category = "Input files";
         item.type = "String";
         item.description = "The directory to save numerical atomic orbitals. This parameter is combined with "
                           "orbital filenames in the STRU file to form the complete orbital file paths.";
 
-        item.read_value = [](const Input_Item& item, Parameter& para) {
-            if(item.get_size() == 0)
-            {
-                para.input.orbital_dir = "";
-            }
-            else
-            {
-                para.input.orbital_dir = to_dir(strvalue);
-            }
-        };
-        sync_string(input.orbital_dir);
+
+        read_sync_string(input.orbital_dir);
         this->add_item(item);
     }
     {
         Input_Item item("read_file_dir");
         item.defaults.normalize("dir(value)");
-        const std::string declared_default = "auto";
-        const InputValue default_value(declared_default);
-        item.defaults.set(DefaultStage::Calculation, default_value);
+
         const DefaultExpression resolved_default = DefaultExpression::formula("dir('OUT.' + suffix)");
         item.defaults.set(DefaultStage::Numerical, resolved_default);
         const std::string automatic_token = "auto";

@@ -372,9 +372,7 @@ Available options are:
     }
     {
         Input_Item item("vdw_s6");
-        const std::string declared_default = "default";
-        const InputValue default_value(declared_default);
-        item.defaults.set(DefaultStage::Calculation, default_value);
+
         const DefaultExpression resolved_default = DefaultExpression::formula("select(vdw_method == 'd2', '0.75', 'default')");
         item.defaults.set(DefaultStage::Numerical, resolved_default);
         const std::string automatic_token = "default";
@@ -565,9 +563,7 @@ Namely, each line contains the element name and the corresponding parameter.)";
     }
     {
         Input_Item item("vdw_cutoff_radius");
-        const std::string declared_default = "default";
-        const InputValue default_value(declared_default);
-        item.defaults.set(DefaultStage::Calculation, default_value);
+
         const DefaultExpression resolved_default = DefaultExpression::formula("select(vdw_method == 'd2', '56.6918', select(vdw_method == 'd3_0' or vdw_method == 'd3_bj' or vdw_method == 'd4', '60', '0'))");
         item.defaults.set(DefaultStage::Numerical, resolved_default);
         const std::string automatic_token = "default";
@@ -694,7 +690,7 @@ A value of zero disables smoothing for the three-body contribution.)";
         Input_Item item("vdw_cn_thr");
         const double declared_default = 40.0;
         const InputValue default_value(declared_default);
-        item.defaults.set(DefaultStage::Calculation, default_value);
+
         item.defaults.set(DefaultStage::Numerical, default_value);
         const DefaultExpression conditional_1 = DefaultExpression::formula("30.0");
         item.defaults.add_formula_case("vdw_method == 'd4'", conditional_1);
