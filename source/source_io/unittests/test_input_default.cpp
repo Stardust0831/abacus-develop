@@ -168,4 +168,68 @@ TEST(InputDefaultTest, RejectsNonfiniteAndFractionalIntegerResults)
     const std::vector<DefaultNode> overflow = {x, y};
     EXPECT_THROW(resolve_input_defaults(overflow, supplied), std::invalid_argument);
 }
+TEST(InputDefaultTest, FormulaCouplingAndShortCircuit)
+{
+    const InputValue timestep(1.0);
+    const InputValue count(4);
+    DefaultNode md = node("md", DefaultStage::Numerical, timestep);
+    DefaultNode td = node("td", DefaultStage::Numerical, timestep);
+    const DefaultNode steps = node("steps", DefaultStage::Calculation, count);
+    const DefaultExpression forward = DefaultExpression::formula("md / steps");
+    const DefaultExpression reverse = DefaultExpression::formula("td * steps");
+    td.defaults.set(DefaultStage::Numerical, forward);
+    md.defaults.add_supplied_case("td", reverse);
+    const std::vector<DefaultNode> nodes = {td, md, steps};
+    const InputValues omitted;
+    const InputValues defaults = resolve_input_defaults(nodes, omitted);
+    EXPECT_DOUBLE_EQ(defaults.at("td").numbers[0], 0.25);
+    const InputValues supplied = {{"td", InputValue(0.02)}};
+    const InputValues values = resolve_input_defaults(nodes, supplied);
+    EXPECT_DOUBLE_EQ(values.at("md").numbers[0], 0.08);
+    const DefaultExpression inactive = DefaultExpression::formula("select(steps == 4, 0.5, 1 / 0)");
+    td.defaults.set(DefaultStage::Numerical, inactive);
+    const std::vector<DefaultNode> guarded = {td, md, steps};
+    const InputValues guarded_values = resolve_input_defaults(guarded, omitted);
+    EXPECT_DOUBLE_EQ(guarded_values.at("td").numbers[0], 0.5);
+}
+
+TEST(InputDefaultTest, TypedStructureContextAndVectorCardinality)
+{
+    const InputValue empty(std::vector<int>{});
+    DefaultNode list = node("list", DefaultStage::Structure, empty);
+    const DefaultExpression fill = DefaultExpression::formula("repeat(-1, context_species)");
+    const DefaultExpression size = DefaultExpression::formula("context_species");
+    list.defaults.set(DefaultStage::Structure, fill);
+    list.defaults.shape(size, false);
+    const std::vector<DefaultNode> nodes = {list};
+    const InputValues omitted;
+    ModuleIO::DefaultContext context;
+    context.structure_ready = true;
+    context.species = 3;
+    const InputValues values = resolve_input_defaults(nodes, omitted, context, DefaultStage::Structure);
+    EXPECT_EQ(values.at("list").numbers, std::vector<double>({-1, -1, -1}));
+    const InputValues supplied = {{"list", InputValue(std::vector<int>{0, -1})}};
+    EXPECT_THROW(resolve_input_defaults(nodes, supplied, context, DefaultStage::Structure), std::invalid_argument);
+    const InputValues early = resolve_input_defaults(nodes, omitted, context, DefaultStage::Numerical);
+    EXPECT_TRUE(early.empty());
+}
+
+TEST(InputDefaultTest, AutomaticIsDeclaredAndDoesNotEraseOtherExplicitValues)
+{
+    const InputValue storage(1);
+    DefaultNode processes = node("processes", DefaultStage::Numerical, storage);
+    const InputValue automatic(0);
+    processes.defaults.automatic(automatic);
+    const DefaultExpression actual = DefaultExpression::formula("context_processes");
+    processes.defaults.set(DefaultStage::Numerical, actual);
+    const std::vector<DefaultNode> nodes = {processes};
+    ModuleIO::DefaultContext context;
+    context.processes = 8;
+    const InputValues supplied = {{"processes", InputValue(0)}};
+    const InputValues values = resolve_input_defaults(nodes, supplied, context, DefaultStage::Numerical);
+    EXPECT_EQ(values.at("processes").numbers[0], 8);
+    const InputValues negative = {{"processes", InputValue(-1)}};
+    const InputValues explicit_values = resolve_input_defaults(nodes, negative, context, DefaultStage::Numerical);
+    EXPECT_EQ(explicit_values.at("processes").numbers[0], -1);
+}
 } // namespace

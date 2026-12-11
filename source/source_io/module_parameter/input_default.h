@@ -12,7 +12,30 @@ enum class DefaultStage
     Unmigrated,
     Calculation,
     Method,
-    Numerical
+    Numerical,
+    Structure,
+    Atomic
+};
+
+/// Facts supplied at the owning boundary, never obtained by a default callback.
+struct DefaultContext
+{
+    int processes = 1;
+    bool mpi = false;
+    bool elpa = false;
+    bool gpu = false;
+    bool lcao = false;
+    bool structure_ready = false;
+    int species = 0;
+    InputValues values() const;
+};
+
+struct DefaultFormula
+{
+    std::string operation;
+    std::string reference;
+    InputValue literal;
+    std::vector<DefaultFormula> arguments;
 };
 
 struct DefaultExpression
@@ -20,9 +43,12 @@ struct DefaultExpression
     InputValue literal;
     std::string reference;
     double factor = 1.0;
+    std::string formula_text;
+    DefaultFormula formula_tree;
 
     static DefaultExpression value(const InputValue& literal);
     static DefaultExpression scaled(const std::string& reference, double factor);
+    static DefaultExpression formula(const std::string& text);
     std::string format() const;
 };
 
@@ -33,6 +59,7 @@ struct DefaultCase
     std::string omitted;
     DefaultExpression result;
     std::string required_by;
+    DefaultExpression predicate;
 };
 
 /// A scalar omission contract. Cases must be disjoint; requirements take
@@ -46,6 +73,14 @@ class InputDefault
     void add_case(const std::string& when, const DefaultExpression& result);
     void add_case(const std::string& when, const InputValue& result);
     void add_supplied_case(const std::string& supplied, const DefaultExpression& result);
+    void add_formula_case(const std::string& predicate, const DefaultExpression& result);
+    void automatic(const InputValue& value);
+    bool is_automatic(const InputValue& value) const;
+    const std::vector<InputValue>& automatic_values() const;
+    void shape(const DefaultExpression& length, bool repeat_single);
+    const DefaultExpression& length() const;
+    bool repeat_single() const;
+    bool has_shape() const;
     void add_omitted_case(const std::string& omitted, const std::string& when,
                           const DefaultExpression& result);
     void add_omitted_case(const std::string& omitted, const std::string& when,
@@ -66,6 +101,10 @@ class InputDefault
     DefaultExpression fallback_;
     std::vector<DefaultCase> cases_;
     std::vector<DefaultCase> requirements_;
+    std::vector<InputValue> automatic_;
+    DefaultExpression length_;
+    bool has_shape_ = false;
+    bool repeat_single_ = false;
 };
 
 struct DefaultNode
@@ -85,6 +124,10 @@ void validate_default_schema(const std::vector<DefaultNode>& nodes);
 /// Throws a diagnostic on cycles, ambiguous cases, or conflicting requirements.
 InputValues resolve_input_defaults(const std::vector<DefaultNode>& nodes,
                                    const InputValues& supplied);
+InputValues resolve_input_defaults(const std::vector<DefaultNode>& nodes,
+                                   const InputValues& supplied,
+                                   const DefaultContext& context,
+                                   DefaultStage through);
 } // namespace ModuleIO
 
 #endif // MODULE_IO_INPUT_DEFAULT_H
