@@ -65,14 +65,17 @@ Every registration requires a default declaration and typed getter/setter.
 The constructor rejects a missing binding/declaration or any remaining
 `reset_value` callback. The callback member exists only to diagnose accidental
 legacy additions; no reset is executed. The upstream baseline contains **83**
-callbacks, touching 91 distinct INPUT fields through direct assignments, plus
-vector-helper and execution-state operations. The earlier pilot left 74.
-Validation-only/no-op callbacks are classified separately in the census.
+callbacks, touching **100** distinct INPUT fields through assignments, vector
+mutations and known vector helpers. The earlier pilot left 74 callbacks.
+The census classifies 73 callbacks as INPUT default/normalization, seven as
+derived execution state, five as validation, one as file IO and three as no-op;
+these roles overlap when a callback had several responsibilities.
 
 `Input_para` and `MD_para` initializers still make raw objects safe. They are
 not the normal parser's default source. A regression poisons every registered
 storage field before a normal read and compares all 641 resulting values with
-a fresh read. The source audit compares simple fixed defaults with baseline
+a fresh read, including an assertion that each scalar and vector was changed
+before the parser ran. The source audit compares simple fixed defaults with baseline
 initializers and exports every remaining expression for review. Unregistered
 legacy/debug storage is listed separately and is not counted as public INPUT.
 
@@ -120,8 +123,10 @@ python3 -m unittest discover -s docs -p test_generate_input_main.py -v
 ```
 
 The census contains one row per registration with its current source location,
-storage, baseline initializer, old callback body and writes, explicit reader
-writes and executable declaration. It checks all public names against YAML,
+storage, baseline initializer, old callback body and classified writes, syntax
+and broadcast bindings, explicit reader writes and executable declaration.
+Assignments through the old cutoff's local `Input_para` reference and vector
+mutations/`reset_vector`/`parse_expression` calls are included. It checks all public names against YAML,
 each generated manual section, every `-h` default, missing/duplicate/shadowed
 declarations and the three reviewed external writes. It also lists
 unregistered storage and the owners in

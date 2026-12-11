@@ -163,8 +163,9 @@ TEST_F(InputDomainReaderTest, CalculationRequirementsSupplyForcesAndRejectExplic
         EXPECT_NE(error.find("calculation=" + mode.first), std::string::npos);
         EXPECT_NE(error.find("cal_force=" + conflict), std::string::npos);
         EXPECT_NE(error.find("Requires cal_force==" + required), std::string::npos);
-        EXPECT_NE(error.find("https://abacus.deepmodeling.com/en/latest/advanced/input_files/input-main.html#calculation"),
-                  std::string::npos);
+        const std::string manual
+            = "https://abacus.deepmodeling.com/en/latest/advanced/input_files/input-main.html#calculation";
+        EXPECT_NE(error.find(manual), std::string::npos);
     }
 }
 
@@ -493,7 +494,7 @@ TEST_F(InputDomainReaderTest, RoundTripsDftuModesWithoutActivatingUnusedAlpha)
         "dft_plus_u 1\ndftu_dc mixed\ndftu_alpha 1\n"};
     for (const int spin : {1, 2})
     {
-        for (const auto& mode : modes)
+        for (const std::string& mode : modes)
         {
             SCOPED_TRACE(mode);
             SCOPED_TRACE(spin);
@@ -957,10 +958,30 @@ TEST_F(InputDomainReaderTest, EveryRegistrationResolvesIndependentlyOfStorageIni
         ASSERT_TRUE(entry.second.defaults.enabled()) << entry.first;
         ASSERT_TRUE(entry.second.domain.assignable()) << entry.first;
         EXPECT_FALSE(static_cast<bool>(entry.second.reset_value)) << entry.first;
-        ModuleIO::InputValue poisoned = entry.second.domain.value(changed);
-        for (double& value : poisoned.numbers) { value = 7; }
-        for (std::string& value : poisoned.strings) { value = "storage-is-not-a-default"; }
+        ModuleIO::InputValue poisoned = entry.second.domain.value(baseline);
+        const ModuleIO::AvailabilityValueKind kind = poisoned.kind;
+        if (kind == ModuleIO::AvailabilityValueKind::Boolean) { poisoned.numbers[0] = 1 - poisoned.numbers[0]; }
+        else
+        {
+            for (double& value : poisoned.numbers) { value = value == 7 ? 11 : 7; }
+        }
+        for (std::string& value : poisoned.strings) { value += "-storage-is-not-a-default"; }
+        if (kind == ModuleIO::AvailabilityValueKind::StringVector && poisoned.strings.empty())
+        {
+            poisoned.strings.push_back("storage-is-not-a-default");
+        }
+        if ((kind == ModuleIO::AvailabilityValueKind::IntegerVector
+             || kind == ModuleIO::AvailabilityValueKind::RealVector) && poisoned.numbers.empty())
+        {
+            poisoned.numbers.push_back(7);
+        }
         entry.second.domain.assign(changed, poisoned);
+    }
+    for (const std::pair<std::string, ModuleIO::Input_Item>& entry : registry)
+    {
+        const ModuleIO::InputValue expected = entry.second.domain.value(baseline);
+        const ModuleIO::InputValue poisoned = entry.second.domain.value(changed);
+        ASSERT_NE(poisoned.format(), expected.format()) << entry.first;
     }
     changed_reader.read_parameters(changed, filename);
     for (const std::pair<std::string, ModuleIO::Input_Item>& entry : registry)
@@ -1265,10 +1286,12 @@ TEST_F(InputDomainReaderTest, RegisteredGpuLayoutUsesTypedBuildAndProcessFacts)
     supplied["device"] = ModuleIO::InputValue(gpu);
     supplied["ks_solver"] = ModuleIO::InputValue(solver);
     supplied["bndpar"] = ModuleIO::InputValue(2);
-    const ModuleIO::InputValues resolved = ModuleIO::resolve_input_defaults(nodes, supplied, context, ModuleIO::DefaultStage::Numerical);
+    const ModuleIO::InputValues resolved
+        = ModuleIO::resolve_input_defaults(nodes, supplied, context, ModuleIO::DefaultStage::Numerical);
     EXPECT_EQ(resolved.at("kpar").format(), "2");
     supplied["kpar"] = ModuleIO::InputValue(1);
-    EXPECT_THROW(ModuleIO::resolve_input_defaults(nodes, supplied, context, ModuleIO::DefaultStage::Numerical), std::invalid_argument);
+    EXPECT_THROW(ModuleIO::resolve_input_defaults(nodes, supplied, context, ModuleIO::DefaultStage::Numerical),
+                 std::invalid_argument);
 }
 
 } // namespace

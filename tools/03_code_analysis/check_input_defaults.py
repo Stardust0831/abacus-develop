@@ -106,19 +106,68 @@ def callback(block, name):
 
 
 def writes(block):
+    """Inventory assignments, vector mutations, and the two legacy vector writers.
+
+    Recognize the local Input_para reference used by the old cutoff callback;
+    retain source expressions so this bounded source scan remains reviewable.
+    """
     result = []
     code = mask(block)
-    pattern = r"para\.((?:input|sys)\.[\w.]+)(?:\[[^\]]*\])?\s*(?:=(?!=)|[+*/-]=)"
-    for match in re.finditer(pattern, code):
-        end = code.find(";", match.end())
-        result.append({"target": match[1], "expression": block[match.end():end].strip(),
-                       "kind": "input" if match[1].startswith("input.") else "execution state"})
+    roots = {"para.input": "input", "para.sys": "sys"}
+    for alias in re.finditer(r"\b(?:Input_para|System_para)\s*&\s*(\w+)\s*=\s*para\.(input|sys)\s*;", code):
+        roots[alias[1]] = alias[2]
+
+    def record(target, operation, begin, end):
+        result.append({"target": target, "operation": operation,
+                       "expression": block[begin:end].strip(),
+                       "kind": "input" if target.startswith("input.") else "execution state"})
+
+    mutations = "clear|resize|assign|push_back|emplace_back|pop_back|erase|insert|swap"
+    for root, canonical in roots.items():
+        field = r"\b" + re.escape(root) + r"\.([\w.]+)"
+        for match in re.finditer(field + r"(?:\[[^\]]*\])?\s*(=(?!=)|[+*/-]=)", code):
+            end = code.find(";", match.end())
+            record(canonical + "." + match[1], "assignment " + match[2], match.end(), end)
+        for match in re.finditer(field + r"\.(" + mutations + r")\s*\(", code):
+            end = code.find(";", match.end())
+            record(canonical + "." + match[1], "vector " + match[2], match.start(), end)
+    for match in re.finditer(r"\b(reset_vector|parse_expression)\s*\([^;]+", code):
+        targets = list(re.finditer(r"para\.((?:input|sys)\.[\w.]+)", match[0]))
+        if targets:
+            target = targets[0] if match[1] == "reset_vector" else targets[-1]
+            record(target[1], "helper " + match[1], match.start(), match.end())
     return result
+
+
+def classify_callback(block, mutations):
+    if not block:
+        return []
+    roles = []
+    if any(item["kind"] == "input" for item in mutations):
+        roles.append("INPUT default or normalization")
+    if any(item["kind"] == "execution state" for item in mutations):
+        roles.append("derived execution state")
+    code = mask(block)
+    if "WARNING_QUIT" in code:
+        roles.append("validation")
+    if "std::ofstream" in code:
+        roles.append("file IO")
+    if not code[code.index("{") + 1:code.rindex("}")].strip():
+        roles.append("no operation")
+    if not roles:
+        raise ValueError(f"Unclassified historical callback: {block}")
+    return roles
+
+
+def syntax_bindings(block):
+    pattern = r"\b((?:read_)?sync_\w+|add_\w+_bcast|bind_td_vector)\s*\([^;]+;"
+    return [block[match.start():match.end()].strip() for match in re.finditer(pattern, mask(block))]
 
 
 def external_input_writes():
     result = []
-    pattern = r"\b\w+\.input\.([\w.]+)(?:\[[^\]]*\])?\s*(?:=(?!=)|[+*/-]=|\+\+|--)"
+    pattern = (r"\b\w+\.input\.([\w.]+)(?:\[[^\]]*\])?\s*"
+               r"(?:=(?!=)|[+*/-]=|\+\+|--|\.(?:clear|resize|assign|push_back|emplace_back|pop_back|erase|insert|swap)\s*\()")
     for path in sorted((ROOT / "source").rglob("*")):
         if path.suffix not in {".cpp", ".h", ".hpp", ".cu"}:
             continue
@@ -232,11 +281,16 @@ def main():
                 if not matches:
                     raise ValueError(f"Unreviewed fixed-default drift for {name}: {before!r} -> {after!r}")
                 fixed_checked += 1
+        old_writes = writes(reset)
+        reader = callback(block, "read_value")
         rows.append({"name": name, "registration": {"source": item["path"], "line": item["line"]},
                      "storage": field, "baseline_storage": old_field, "baseline_initializer": initializer,
                      "declaration": declaration, "old_reset": {"source": old.get("path"),
-                     "present": bool(reset), "writes": writes(reset),
-                     "body": reset}, "explicit_reader_writes": writes(callback(block, "read_value"))})
+                     "present": bool(reset), "writes": old_writes,
+                     "roles": classify_callback(reset, old_writes), "body": reset},
+                     "baseline_syntax_bindings": syntax_bindings(old_block),
+                     "syntax_bindings": syntax_bindings(block),
+                     "explicit_reader_body": reader, "explicit_reader_writes": writes(reader)})
     stages = Counter(item["default_resolution"]["stage"] for item in parameters)
     runtime = json.loads((Path(__file__).with_name("input_default_runtime.json")).read_text())
     for policy in runtime:
@@ -253,6 +307,10 @@ def main():
     used = {row["storage"] for row in rows}
     report["unregistered_storage_initializers"] = {key: value for key, value in initializers(None).items() if key not in used}
     report["fixed_literal_defaults_compared"] = fixed_checked
+    reset_writes = [write for row in rows for write in row["old_reset"]["writes"] if write["kind"] == "input"]
+    report["baseline_reset_input_fields"] = len({write["target"] for write in reset_writes})
+    report["baseline_reset_write_operations"] = dict(Counter(write["operation"] for write in reset_writes))
+    report["baseline_callback_roles"] = dict(Counter(role for row in rows for role in row["old_reset"]["roles"]))
     if args.manual:
         verify_manual(parameters, args.manual)
     if args.abacus:
