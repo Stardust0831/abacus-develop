@@ -2,7 +2,6 @@
 #include "source_base/tool_quit.h"
 #include "read_input.h"
 #include "read_input_tool.h"
-#include "source_base/module_device/device.h"
 
 #include <unistd.h>
 #include <algorithm>
@@ -1006,10 +1005,6 @@ Available options are:
 [NOTE] ks_solver must also be set to the algorithms supported. lcao_in_pw currently does not support gpu.)";
         item.default_value = "cpu";
         read_sync_string(input.device);
-        item.reset_value = [](const Input_Item& item, Parameter& para) {
-            para.input.device=base_device::information::get_device_flag(
-                                para.inp.device, para.inp.basis_type);
-        };
         this->add_item(item);
     }
     {

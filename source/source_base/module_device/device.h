@@ -42,13 +42,6 @@ void output_device_info(std::ostream& output, const std::string& device);
  */
 bool probe_gpu_availability();
 
-/**
- * @brief Get the device flag object
- * for source_io PARAM.inp.device
- */
-std::string get_device_flag(const std::string& device,
-                            const std::string& basis_type);
-
 #if __MPI
 /**
  * @brief Get the local rank within the node using MPI_COMM_TYPE_SHARED

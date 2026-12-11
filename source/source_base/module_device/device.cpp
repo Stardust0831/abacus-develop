@@ -60,40 +60,6 @@ bool probe_gpu_availability() {
 #endif
 }
 
-std::string get_device_flag(const std::string &device,
-                            const std::string &basis_type) {
-    // 1. Validate input string
-    if (device != "cpu" && device != "gpu") {
-        ModuleBase::WARNING_QUIT("device", "Parameter \"device\" can only be set to \"cpu\" or \"gpu\"!");
-    }
-    
-    // NOTE: This function is called only on rank 0 during input parsing.
-    // The result will be broadcast to other ranks via the standard bcast mechanism.
-    // DO NOT use MPI_Bcast here as other ranks are not in this code path.
-    
-    std::string result = "cpu";
-    
-    if (device == "gpu") {
-        if (probe_gpu_availability()) {
-            result = "gpu";
-            // std::cout << " INFO: 'device=gpu' specified. GPU will be used." << std::endl;
-        } else {
-            ModuleBase::WARNING_QUIT("device", "Device is set to 'gpu', but no available GPU was found. Please check your hardware/drivers or set 'device=cpu'.");
-        }
-    } else { // device == "cpu"
-        result = "cpu";
-        // std::cout << " INFO: 'device=cpu' specified. CPU will be used." << std::endl;
-    }
-
-    // 2. Final check for incompatible basis type
-    if (result == "gpu" && basis_type == "lcao_in_pw") {
-        ModuleBase::WARNING_QUIT("device", "The GPU currently does not support the basis type \"lcao_in_pw\"!");
-    }
-
-    // 3. Return the final decision
-    return result;
-}
-
 } // end of namespace information
 
 // ============================================================================

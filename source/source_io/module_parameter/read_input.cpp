@@ -559,13 +559,26 @@ std::string ReadInput::prepare_input(Parameter& param)
     }
 
 #if !defined(ABACUS_LIBXC_CUDA) || !defined(__CUDA)
-    // Return a shared input error before the device reset hook probes rank 0 for a GPU.
+    // Check build capabilities before probing the requested device.
     if (param.inp.device == "gpu" && param.inp.device_xc == "gpu")
     {
         return "device_xc gpu requires ABACUS built with -DENABLE_LIBXC_CUDA=ON.\nSee "
                + input_manual_link("device_xc") + "\n";
     }
 #endif
+
+    // Dependent defaults (including PW kpar) must see an accepted device request.
+    if (param.inp.device == "gpu")
+    {
+        if (!base_device::information::probe_gpu_availability())
+        {
+            return "Device is set to 'gpu', but no available GPU was found. See " + input_manual_link("device") + "\n";
+        }
+        if (param.inp.basis_type == "lcao_in_pw")
+        {
+            return "Device 'gpu' does not support basis_type 'lcao_in_pw'. See " + input_manual_link("basis_type") + "\n";
+        }
+    }
 
     InputValues supplied_values;
     for (const Input_Item* item : this->readvalue_items)

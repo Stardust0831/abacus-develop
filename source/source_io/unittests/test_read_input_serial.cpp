@@ -212,6 +212,25 @@ TEST_F(InputTest, RejectAutoDevice)
     EXPECT_TRUE(std::remove("./auto_device_INPUT") == 0);
 }
 
+TEST_F(InputTest, UnavailableGpuIsRejectedBeforeKparDefaults)
+{
+    if (base_device::information::probe_gpu_availability())
+    {
+        GTEST_SKIP() << "Requires an unavailable GPU";
+    }
+    const std::string filename = testing::TempDir() + "unavailable_gpu_INPUT";
+    for (const std::string input : {"device gpu\nkpar 3\n", "kpar 3\ndevice gpu\n"})
+    {
+        Parameter param;
+        testing::internal::CaptureStdout();
+        EXPECT_THROW(read_parameters(filename, input, param), std::runtime_error);
+        const std::string output = testing::internal::GetCapturedStdout();
+        EXPECT_THAT(output, testing::HasSubstr("no available GPU"));
+        EXPECT_THAT(output, testing::HasSubstr("input-main.html#device"));
+        EXPECT_EQ(param.inp.kpar, 3);
+    }
+}
+
 TEST_F(InputTest, DeviceExxCpuSymmetry)
 {
     const std::string filename = testing::TempDir() + "device_exx_cpu_INPUT";
