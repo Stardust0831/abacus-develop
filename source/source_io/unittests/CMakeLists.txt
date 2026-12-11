@@ -3,6 +3,11 @@ abacus_disable_feature_definitions(__CUDA)
 abacus_disable_feature_definitions(__ROCM)
 abacus_disable_feature_definitions(__EXX)
 
+addtest(
+  TARGET MODULE_IO_input_default
+  LIBS parameter base device io_input_serial
+  SOURCES test_input_default.cpp)
+
 # Keep the existing serial INPUT target and its compile definitions.
 target_sources(MODULE_IO_read_input_serial PRIVATE test_read_input_serial.cpp)
 target_sources(MODULE_IO_read_item_serial PRIVATE test_read_inp_exx_dftu.cpp)

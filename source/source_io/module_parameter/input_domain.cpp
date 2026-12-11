@@ -141,6 +141,11 @@ std::string describe_values(const InputValues& values, const InputRequirement& r
 }
 } // namespace
 
+InputValue parse_input_scalar(const Kind kind, const std::string& token)
+{
+    return parse_scalar(kind, token);
+}
+
 InputValue::InputValue(int value) : kind(Kind::Integer)
 {
     numbers.push_back(static_cast<double>(value));
@@ -268,6 +273,7 @@ InputValue InputDomain::value(const Parameter& input) const { return getter_(inp
 std::string InputDomain::format_choices() const { return join(choices_, ", "); }
 std::string InputDomain::format_rule() const { return rule_.to_string(); }
 const std::vector<std::string>& InputDomain::choices() const { return choices_; }
+const std::vector<InputRequirement>& InputDomain::requirements() const { return requirements_; }
 
 std::string InputDomain::format_requirements() const
 {

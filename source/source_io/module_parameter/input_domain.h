@@ -29,6 +29,8 @@ struct InputValue
 };
 using InputValues = std::map<std::string, InputValue>;
 
+InputValue parse_input_scalar(AvailabilityValueKind kind, const std::string& token);
+
 bool evaluate_input_condition(const AvailabilityExpr& expression, const InputValues& values);
 std::string input_manual_link(const std::string& label);
 std::string input_diagnostic(const std::string& label, const std::string& value,
@@ -65,6 +67,7 @@ class InputDomain
     std::string format_rule() const;
     std::string format_requirements() const;
     const std::vector<std::string>& choices() const;
+    const std::vector<InputRequirement>& requirements() const;
     void validate_schema(const std::string& label,
                          const std::map<std::string, AvailabilityValueKind>& types) const;
     std::string validate_explicit(const std::string& label, const std::vector<std::string>& tokens) const;
