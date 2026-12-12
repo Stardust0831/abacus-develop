@@ -18,6 +18,17 @@ if(ENABLE_CUSOLVERMP AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
     SOURCES test_diago_cusolvermp.cpp ../diago_cusolvermp.cpp
             ../kernels/cuda/diag_cusolvermp.cu
     KEEP_FEATURE_DEFINITIONS __CUDA)
+  if(ENABLE_CUBLASMP)
+    target_sources(
+      MODULE_HSOLVER_cusolvermp_lifecycle
+      PRIVATE ../module_linalg/cublasmp_context.cpp
+              ../module_linalg/unittests/test_cublasmp_context.cpp)
+    target_link_libraries(MODULE_HSOLVER_cusolvermp_lifecycle
+                          PRIVATE cublasMp::cublasMp)
+    target_link_options(
+      MODULE_HSOLVER_cusolvermp_lifecycle PRIVATE
+      "LINKER:--wrap=cublasMpCreate" "LINKER:--wrap=cublasMpDestroy")
+  endif()
   target_link_options(
     MODULE_HSOLVER_cusolvermp_lifecycle PRIVATE
     "LINKER:--wrap=cusolverMpCreate" "LINKER:--wrap=cusolverMpDestroy"

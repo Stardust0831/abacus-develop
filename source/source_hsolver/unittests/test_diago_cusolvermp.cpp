@@ -10,6 +10,7 @@
 #include <array>
 #include <complex>
 #include <cstdio>
+#include <sstream>
 #include <vector>
 
 namespace
@@ -17,6 +18,7 @@ namespace
 int rank = 0;
 int creations = 0;
 int live_handles = 0;
+int peak_handles = 0;
 bool fail_allocation = false;
 }
 
@@ -28,6 +30,7 @@ extern "C" cusolverStatus_t __wrap_cusolverMpCreate(cusolverMpHandle_t* handle, 
     {
         ++creations;
         ++live_handles;
+        peak_handles = std::max(peak_handles, live_handles);
     }
     return status;
 }
@@ -69,6 +72,7 @@ class CusolvermpLifecycle : public testing::Test
     {
         EXPECT_EQ(live_handles, 0);
         creations = 0;
+        peak_handles = 0;
         const int status = layout.init(64, 64, 32, MPI_COMM_WORLD, false);
         ASSERT_EQ(status, 0);
     }
@@ -150,24 +154,36 @@ TEST_F(CusolvermpLifecycle, DirectCallsReleaseEachSolver)
     EXPECT_EQ(creations, 2);
 }
 
-TEST_F(CusolvermpLifecycle, ReleasesPropagationStateOnDiagonalizationAndDriverExit)
+#ifdef __CUBLASMP
+TEST_F(CusolvermpLifecycle, ReleasesAlgebraResourcesOnDiagonalizationAndDriverExit)
 {
-    const std::shared_ptr<int> owner = std::make_shared<int>(0);
-    EXPECT_EQ(hsolver::propagation_context_slot(), nullptr);
+    const int device = base_device::DeviceContext::instance().get_device_id();
+    const int* descriptor = layout.desc();
+    std::ostringstream log;
+    EXPECT_EQ(hsolver::cublasmp_context(), nullptr);
     {
         hsolver::CusolvermpContextScope scope;
-        std::shared_ptr<module_rt::PropagationContext>* slot = hsolver::propagation_context_slot();
-        ASSERT_NE(slot, nullptr);
-        // Observe disposal independently of the RT backend and its GPU libraries.
-        *slot = std::shared_ptr<module_rt::PropagationContext>(owner, nullptr);
-        solve<double>(false, false);
-        EXPECT_EQ(owner.use_count(), 1);
+        hsolver::CublasmpContext* context = hsolver::cublasmp_context();
+        ASSERT_NE(context, nullptr);
+        solve<std::complex<double>>(false, false);
         hsolver::release_cusolvermp_contexts();
-        *slot = std::shared_ptr<module_rt::PropagationContext>(owner, nullptr);
+        EXPECT_EQ(live_handles, 0);
+        context->acquire(device, descriptor, log);
+        context->acquire(device, descriptor, log);
+        EXPECT_EQ(creations, 2);
+        EXPECT_EQ(live_handles, 1);
+        solve<double>(false, false);
+        EXPECT_EQ(creations, 3);
+        EXPECT_EQ(live_handles, 1);
+        hsolver::release_cusolvermp_contexts();
+        context->acquire(device, descriptor, log);
+        EXPECT_EQ(creations, 4);
     }
-    EXPECT_EQ(owner.use_count(), 1);
-    EXPECT_EQ(hsolver::propagation_context_slot(), nullptr);
+    EXPECT_EQ(live_handles, 0);
+    EXPECT_EQ(peak_handles, 1);
+    EXPECT_EQ(hsolver::cublasmp_context(), nullptr);
 }
+#endif
 
 // Run separately: this test must exit through production CHECK_CUDA, without cleanup.
 TEST_F(CusolvermpLifecycle, DISABLED_RankLocalAllocationFailure)

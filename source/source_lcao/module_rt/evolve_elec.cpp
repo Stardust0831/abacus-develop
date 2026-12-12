@@ -2,61 +2,15 @@
 
 #include "evolve_psi.h"
 #include "source_base/parallel_blkcyc.h"
-#include "source_base/parallel_reduce.h"
 #include "source_base/timer.h"
 #ifdef __CUBLASMP
+#include "source_base/module_device/device.h"
 #include "source_base/module_device/device_check.h"
 #include "source_hsolver/cusolvermp_context.h"
-#include <algorithm>
-#include <array>
-#include <memory>
 #endif
 
 namespace module_rt
 {
-#ifdef __CUBLASMP
-struct PropagationContext
-{
-    CublasMpResources resources;
-    int device = -1;
-    std::array<int, 9> descriptor{};
-    std::array<int, 4> grid{};
-
-    ~PropagationContext()
-    {
-        if (resources.is_initialized)
-        {
-            int current_device = -1;
-            CHECK_CUDA(cudaGetDevice(&current_device));
-            CHECK_CUDA(cudaSetDevice(device));
-            finalize_cublasmp_resources(resources);
-            CHECK_CUDA(cudaSetDevice(current_device));
-        }
-    }
-};
-
-static CublasMpResources& acquire_propagation_resources(std::shared_ptr<PropagationContext>& slot, const int* desc)
-{
-    const int device = base_device::DeviceContext::instance().get_device_id();
-    std::array<int, 4> grid{};
-    Cblacs_gridinfo(desc[1], &grid[0], &grid[1], &grid[2], &grid[3]);
-    int rebuild = !slot || device != slot->device || grid != slot->grid
-                  || !std::equal(slot->descriptor.begin(), slot->descriptor.end(), desc);
-    // solve_psi uses MPI_COMM_WORLD. All participating ranks must replace their grids together.
-    Parallel_Reduce::reduce_max(rebuild);
-    if (rebuild)
-    {
-        slot.reset();
-        slot = std::make_shared<PropagationContext>();
-        slot->device = device;
-        slot->grid = grid;
-        std::copy_n(desc, slot->descriptor.size(), slot->descriptor.begin());
-        init_cublasmp_resources(slot->resources, MPI_COMM_WORLD, desc);
-    }
-    return slot->resources;
-}
-#endif
-
 template <typename Device>
 Evolve_elec<Device>::Evolve_elec() {};
 template <typename Device>
@@ -99,17 +53,18 @@ void Evolve_elec<Device>::solve_psi(const std::vector<EijOutputInfo>& eij_output
     CublasMpResources local_resources;
 #ifdef __CUBLASMP
     hsolver::release_cusolvermp_contexts();
-    std::shared_ptr<PropagationContext>* slot = hsolver::propagation_context_slot();
-    const bool reuse = use_tensor && !use_lapack && slot;
-    if (slot && !reuse)
+    hsolver::CublasmpContext* context = hsolver::cublasmp_context();
+    const bool reuse = use_tensor && !use_lapack && context;
+    if (context && !reuse)
     {
-        slot->reset();
+        context->release();
     }
+    const int device = base_device::DeviceContext::instance().get_device_id();
     const int* desc = matrix_layout.desc();
-    CublasMpResources& cublas_res = reuse ? acquire_propagation_resources(*slot, desc) : local_resources;
+    CublasMpResources& cublas_res = reuse ? context->acquire(device, desc, ofs_running) : local_resources;
     if (!reuse)
     {
-        init_cublasmp_resources(local_resources, MPI_COMM_WORLD, desc);
+        init_cublasmp_resources(local_resources, device, desc, ofs_running);
     }
 #else
     CublasMpResources& cublas_res = local_resources;

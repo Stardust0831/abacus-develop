@@ -24,7 +24,9 @@ namespace hsolver
 {
 namespace
 {
-std::shared_ptr<module_rt::PropagationContext>* active_propagation_slot = nullptr;
+#ifdef __CUBLASMP
+CublasmpContext* active_cublasmp_context = nullptr;
+#endif
 
 template <typename T>
 struct SolverContext
@@ -88,25 +90,33 @@ struct CusolvermpContextScope::State
 {
     SolverContext<double> real;
     SolverContext<complex> complex_values;
-    std::shared_ptr<module_rt::PropagationContext> propagation;
+#ifdef __CUBLASMP
+    CublasmpContext distributed_algebra;
+#endif
 };
 
-std::shared_ptr<module_rt::PropagationContext>* propagation_context_slot()
+#ifdef __CUBLASMP
+CublasmpContext* cublasmp_context()
 {
-    return active_propagation_slot;
+    return active_cublasmp_context;
 }
+#endif
 
 CusolvermpContextScope::CusolvermpContextScope()
 {
     state_.reset(new State());
-    active_propagation_slot = &state_->propagation;
+#ifdef __CUBLASMP
+    active_cublasmp_context = &state_->distributed_algebra;
+#endif
     cached_context<double>() = &state_->real;
     cached_context<complex>() = &state_->complex_values;
 }
 
 CusolvermpContextScope::~CusolvermpContextScope()
 {
-    active_propagation_slot = nullptr;
+#ifdef __CUBLASMP
+    active_cublasmp_context = nullptr;
+#endif
     release_cusolvermp_contexts();
     cached_context<double>() = nullptr;
     cached_context<complex>() = nullptr;
@@ -143,10 +153,12 @@ void DiagoCusolverMP<T>::diag(ModuleBase::MatrixBlock<T>& h_mat,
                               Real* eigenvalue_in)
 {
     ModuleBase::TITLE("DiagoCusolverMP", "diag");
-    if (active_propagation_slot)
+#ifdef __CUBLASMP
+    if (active_cublasmp_context)
     {
-        active_propagation_slot->reset();
+        active_cublasmp_context->release();
     }
+#endif
 
     std::vector<Real> eigen(this->nlocal, 0.0);
     std::vector<T> eigenvectors(h_mat.row * h_mat.col);

@@ -17,6 +17,10 @@ add_library(
   overlap_spectrum.cpp
   matrix_block_ops.cpp)
 
+if(ENABLE_CUBLASMP)
+  target_sources(hsolver_linalg PRIVATE cublasmp_context.cpp)
+endif()
+
 if(ENABLE_COVERAGE)
   add_coverage(hsolver_linalg)
 endif()

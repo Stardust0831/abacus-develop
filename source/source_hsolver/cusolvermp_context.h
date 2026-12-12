@@ -2,19 +2,19 @@
 #define ABACUS_HSOLVER_CUSOLVERMP_CONTEXT_H
 
 #include <memory>
-
-namespace module_rt
-{
-struct PropagationContext;
-}
+#ifdef __CUBLASMP
+#include "module_linalg/cublasmp_context.h"
+#endif
 
 namespace hsolver
 {
 // All participating ranks release the SCF cache before another workflow creates a handle.
 void release_cusolvermp_contexts();
 
-// The driver scope owns this slot. Direct calls outside a scope use local resources.
-std::shared_ptr<module_rt::PropagationContext>* propagation_context_slot();
+#ifdef __CUBLASMP
+// Borrow the driver's distributed algebra context; nullptr means call-local ownership.
+CublasmpContext* cublasmp_context();
+#endif
 
 // Driver owns this scope for cuSOLVERMp runs and releases it during hardware cleanup.
 // Keep the owner outside the exception boundary that aborts MPI on rank-local failures.
