@@ -53,6 +53,7 @@ void Evolve_elec<Device>::solve_psi(const std::vector<EijOutputInfo>& eij_output
     CublasMpResources local_resources;
     CublasMpResources* resources = &local_resources;
 #ifdef __CUBLASMP
+    hsolver::release_cusolvermp_contexts();
     const bool use_cublasmp = use_tensor && !use_lapack;
     hsolver::CublasmpContext* context = hsolver::cublasmp_context();
     const bool reuse = use_cublasmp && context;
@@ -62,7 +63,6 @@ void Evolve_elec<Device>::solve_psi(const std::vector<EijOutputInfo>& eij_output
     }
     if (use_cublasmp)
     {
-        hsolver::release_cusolvermp_contexts();
         const int device = base_device::DeviceContext::instance().get_device_id();
         const int* desc = matrix_layout.desc();
         if (reuse)
