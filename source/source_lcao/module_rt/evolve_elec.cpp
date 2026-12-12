@@ -51,24 +51,31 @@ void Evolve_elec<Device>::solve_psi(const std::vector<EijOutputInfo>& eij_output
 
     // Multi-GPU support
     CublasMpResources local_resources;
+    CublasMpResources* resources = &local_resources;
 #ifdef __CUBLASMP
-    hsolver::release_cusolvermp_contexts();
+    const bool use_cublasmp = use_tensor && !use_lapack;
     hsolver::CublasmpContext* context = hsolver::cublasmp_context();
-    const bool reuse = use_tensor && !use_lapack && context;
+    const bool reuse = use_cublasmp && context;
     if (context && !reuse)
     {
         context->release();
     }
-    const int device = base_device::DeviceContext::instance().get_device_id();
-    const int* desc = matrix_layout.desc();
-    CublasMpResources& cublas_res = reuse ? context->acquire(device, desc, ofs_running) : local_resources;
-    if (!reuse)
+    if (use_cublasmp)
     {
-        init_cublasmp_resources(local_resources, device, desc, ofs_running);
+        hsolver::release_cusolvermp_contexts();
+        const int device = base_device::DeviceContext::instance().get_device_id();
+        const int* desc = matrix_layout.desc();
+        if (reuse)
+        {
+            resources = &context->acquire(device, desc, ofs_running);
+        }
+        else
+        {
+            init_cublasmp_resources(local_resources, device, desc, ofs_running);
+        }
     }
-#else
-    CublasMpResources& cublas_res = local_resources;
 #endif
+    CublasMpResources& cublas_res = *resources;
 
     for (int ik = 0; ik < nks; ik++)
     {
@@ -267,13 +274,16 @@ void Evolve_elec<Device>::solve_psi(const std::vector<EijOutputInfo>& eij_output
     } // end k
 
 #ifdef __CUBLASMP
-    if (reuse)
+    if (use_cublasmp)
     {
-        CHECK_CUDA(cudaStreamSynchronize(cublas_res.stream));
-    }
-    else
-    {
-        finalize_cublasmp_resources(local_resources);
+        if (reuse)
+        {
+            CHECK_CUDA(cudaStreamSynchronize(cublas_res.stream));
+        }
+        else
+        {
+            finalize_cublasmp_resources(local_resources);
+        }
     }
 #endif
 
