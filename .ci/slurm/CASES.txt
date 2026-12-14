@@ -1,3 +1,26 @@
+# Optional suffix: total GPUs, nodes (default: 1 1).
+tests_basic_nao_gamma/scf_tzdp_spin2 2 1
+05_rtTDDFT/01_NO_KP_ocp_TDDFT 2 1
+05_rtTDDFT/02_NO_CH_OW_TDDFT 2 1
+05_rtTDDFT/03_NO_periodic_dipoles 2 1
+05_rtTDDFT/04_NO_CO_ocp_TDDFT 2 1
+05_rtTDDFT/05_NO_cur_TDDFT 2 1
+05_rtTDDFT/06_NO_dir_TDDFT 2 1
+05_rtTDDFT/07_NO_EDM_TDDFT 2 1
+05_rtTDDFT/09_NO_HEAV_TDDFT 2 1
+05_rtTDDFT/10_NO_MD_boundary_shift 2 1
+05_rtTDDFT/11_NO_O3_TDDFT 2 1
+05_rtTDDFT/14_NO_TRAP_TDDFT 2 1
+05_rtTDDFT/15_NO_TRI_TDDFT 2 1
+05_rtTDDFT/16_NO_vel_TDDFT 2 1
+05_rtTDDFT/17_NO_vel_TDDFT 2 1
+05_rtTDDFT/18_NO_hyb_TDDFT 2 1
+tests_pw_sdft/scf_stoall 2 1
+tests_pw_sdft/md_stoall 2 1
+tests_basic_nao_multik/scf_bisecuo 4 1
+05_rtTDDFT/12_NO_re_TDDFT 4 1
+tests_pw_ksdft/scf_bpcg_kpar_bndpar_ocp 4 1
+05_rtTDDFT/00_NO_Si48_CUSOLVERMP_TDDFT_GPU 8 2
 tests_pw_ksdft/nscf_out_pot
 tests_pw_ksdft/scf_out_elf
 tests_pw_ksdft/get_pchg_sepk

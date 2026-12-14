@@ -49,9 +49,10 @@ When you add/rename a test case, add/remove its directory name in the relevant
 `CASES_*.txt` of its category, otherwise it will not be picked up.
 
 The [remote GPU validation workflow](../.ci/slurm/README.md#configuration)
-maintains its SAI selection in `.ci/slurm/CASES_*.txt`, grouped by allocation.
-Those lists contain `suite/case` paths relative to `tests/`, one per line.
-When renaming a selected case, also update its SAI list. The remote worker
+maintains its SAI selection in `.ci/slurm/CASES.txt`, one `suite/case` path
+relative to `tests/` per line. No suffix means one GPU on one node; optional
+trailing numbers give total GPUs and nodes (for example, `8 2`).
+When renaming a selected case, also update this SAI list. The remote worker
 uses the existing Autotest runner and case references; the dedicated
 cuSOLVERMp case retains its direct MPI runner.
 
