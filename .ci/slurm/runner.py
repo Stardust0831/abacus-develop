@@ -120,7 +120,7 @@ def _integer(section: Mapping[str, str], key: str, low: int, high: int) -> int:
 def _resource(name: str, section: Mapping[str, str], array: bool) -> Resource:
     expected = {
         "qos", "nodes", "tasks_per_node", "gpus_per_node", "time_seconds",
-    } | ({"parallelism"} if array else set())
+    } | ({"parallelism", "runner"} if array else set())
     if set(section) != expected or not NAME.fullmatch(name):
         raise ValueError("invalid resource {}".format(name))
     qos = section["qos"]
@@ -138,22 +138,47 @@ def _resource(name: str, section: Mapping[str, str], array: bool) -> Resource:
     return profile
 
 
+def _cases(path: Path, allocations: Mapping[Tuple[int, int], Tuple[str, str]]) -> List[Case]:
+    cases: List[Case] = []
+    with path.open(encoding="utf-8") as stream:
+        for number, line in enumerate(stream, 1):
+            entry = line.strip()
+            if not entry or entry.startswith("#"):
+                continue
+            columns = entry.split()
+            fields = columns[0].split("/")
+            if len(columns) not in (1, 3) or len(fields) != 2 or \
+                    not all(NAME.fullmatch(field) for field in fields):
+                raise ValueError("invalid case in {}:{}".format(path, number))
+            allocation = (1, 1)
+            if len(columns) == 3:
+                if not all(re.fullmatch(r"[1-9][0-9]*", value) for value in columns[1:]):
+                    raise ValueError("invalid GPU/node counts in {}:{}".format(path, number))
+                allocation = (int(columns[1]), int(columns[2]))
+            if allocation not in allocations:
+                raise ValueError("unknown GPU/node allocation {} in {}:{}".format(allocation, path, number))
+            resource, runner = allocations[allocation]
+            cases.append(Case(fields[0], fields[1], resource, runner))
+    if not cases:
+        raise ValueError("empty case list: {}".format(path))
+    return cases
+
+
 def load_config(path: Path = ROOT / "config.ini") -> Config:
+    path = Path(path)
     parser = configparser.ConfigParser(interpolation=None, strict=True)
-    with Path(path).open(encoding="utf-8") as stream:
+    with path.open(encoding="utf-8") as stream:
         parser.read_file(stream)
     resources = [name for name in parser.sections() if name.startswith("resource.")]
-    cases = [name for name in parser.sections() if name.startswith("case.")]
-    expected_cases = ["case.{:03d}".format(index) for index in range(1, len(cases) + 1)]
-    if not resources or cases != expected_cases:
-        raise ValueError("resources and contiguous case sections are required")
-    known = {"site", "remote", "cluster", "build", *resources, *cases}
+    if not resources:
+        raise ValueError("resources are required")
+    known = {"site", "remote", "cluster", "build", *resources}
     if set(parser.sections()) != known or set(parser["site"]) != {
         "name", "url", "acknowledgement",
     } or set(parser["remote"]) != {
         "host", "port", "user", "project_root", "allowed_project_roots",
     } or set(parser["cluster"]) != {
-        "partition", "mapping_root", "disable_nccl_ib", "poll_seconds",
+        "partition", "mapping_root", "disable_nccl_ib", "poll_seconds", "cases_file",
     }:
         raise ValueError("unexpected configuration section or key")
     site = parser["site"]
@@ -189,26 +214,28 @@ def load_config(path: Path = ROOT / "config.ini") -> Config:
     if not NAME.fullmatch(partition) or not mapping.is_absolute() or disable not in ("true", "false"):
         raise ValueError("invalid cluster configuration")
     profiles: "OrderedDict[str, Resource]" = OrderedDict()
+    allocations: Dict[Tuple[int, int], Tuple[str, str]] = {}
     for section_name in resources:
         name = section_name[len("resource."):]
-        profiles[name] = _resource(name, parser[section_name], True)
-    matrix: List[Case] = []
-    for section_name in cases:
         section = parser[section_name]
-        if set(section) != {"suite", "name", "resource", "runner"}:
-            raise ValueError("invalid {}".format(section_name))
-        case = Case(section["suite"], section["name"], section["resource"], section["runner"])
-        if not all(NAME.fullmatch(value) for value in (case.suite, case.name, case.resource)):
-            raise ValueError("invalid case name")
-        if case.resource not in profiles or case.runner not in (
-            "autotest", "autotest_gpu", "cusolvermp",
-        ):
-            raise ValueError("invalid case resource or runner")
-        matrix.append(case)
+        profiles[name] = _resource(name, section, True)
+        runner = section["runner"]
+        if runner not in ("autotest", "autotest_gpu", "cusolvermp"):
+            raise ValueError("invalid case runner: {}".format(runner))
+        profile = profiles[name]
+        allocation = (profile.nodes * profile.gpus_per_node, profile.nodes)
+        if allocation in allocations:
+            raise ValueError("ambiguous GPU/node allocation: {}".format(allocation))
+        allocations[allocation] = (name, runner)
+    filename = parser["cluster"]["cases_file"]
+    if not NAME.fullmatch(filename) or not filename.endswith(".txt"):
+        raise ValueError("invalid cases_file in cluster")
+    matrix = _cases(path.parent / filename, allocations)
     if len({case.case_id for case in matrix}) != len(matrix):
         raise ValueError("duplicate case")
-    if any(not any(case.resource == name for case in matrix) for name in profiles):
-        raise ValueError("every resource needs a case")
+    for name in profiles:
+        if not any(case.resource == name for case in matrix):
+            raise ValueError("empty case selection for resource {}".format(name))
     return Config(
         Site(site["name"], site["url"], site["acknowledgement"]),
         Remote(
