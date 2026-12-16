@@ -46,7 +46,12 @@ case "$with_libxc" in
   __INSTALL__)
     echo "==================== Installing LIBXC ===================="
     pkg_install_dir="${INSTALLDIR}/libxc-${libxc_ver}"
-    #pkg_install_dir="${HOME}/lib/libxc/${libxc_ver}-gcc8"
+    # Keep the CPU defaults. Libxc 7.0 lacks the host/device API.
+    libxc_options=()
+    if [[ "$ENABLE_CUDA" == "__TRUE__" && "$libxc_ver" == "$libxc_main_ver" ]]; then
+      libxc_options=(-DBUILD_SHARED_LIBS=ON -DENABLE_CUDA=ON "-DCMAKE_CUDA_ARCHITECTURES=${ARCH_NUM}")
+    fi
+    printf '%s\n' "${libxc_options[@]}" > "${BUILDDIR}/libxc.options"
     install_lock_file="${pkg_install_dir}/install_successful"
     if verify_checksums "${install_lock_file}"; then
       echo "libxc-${libxc_ver} is already installed, skipping it."
@@ -58,6 +63,7 @@ case "$with_libxc" in
         exit 0
       fi
       echo "Installing from scratch into ${pkg_install_dir}"
+      rm -f "${install_lock_file}"
       [ -d libxc-${libxc_ver} ] && rm -rf libxc-${libxc_ver}
       tar -xjf ${libxc_pkg}
       cd libxc-${libxc_ver}
@@ -68,15 +74,16 @@ case "$with_libxc" in
         -DCMAKE_INSTALL_PREFIX=${pkg_install_dir} \
         -DBUILD_SHARED_LIBS=ON \
         -DCMAKE_INSTALL_LIBDIR=lib \
+        "${libxc_options[@]}" \
         -DCMAKE_VERBOSE_MAKEFILE=ON \
         -DENABLE_FORTRAN=ON \
         -DENABLE_PYTHON=OFF \
         -DBUILD_TESTING=OFF .. \
         > configure.log 2>&1 || tail -n ${LOG_LINES} configure.log
-      make -j $(get_nprocs) > make.log 2>&1 || tail -n ${LOG_LINES} make.log
-      make install > install.log 2>&1 || tail -n ${LOG_LINES} install.log
+      make -j "$(get_nprocs)" > make.log 2>&1 || { tail -n "${LOG_LINES}" make.log; exit 1; }
+      make install > install.log 2>&1 || { tail -n "${LOG_LINES}" install.log; exit 1; }
       cd ../..
-      write_checksums "${install_lock_file}" "${SCRIPT_DIR}/stage3/$(basename ${SCRIPT_NAME})"
+      write_checksums "${install_lock_file}" "${SCRIPT_DIR}/stage3/$(basename ${SCRIPT_NAME})" "${BUILDDIR}/libxc.options"
     fi
     LIBXC_CFLAGS="-I'${pkg_install_dir}/include'"
     LIBXC_LDFLAGS="-L'${pkg_install_dir}/lib' -Wl,-rpath,'${pkg_install_dir}/lib'"
