@@ -8,6 +8,9 @@
 
 #include "lri_cv_tools.h"
 #include "exx_lri.h"
+#ifdef __GLIBC__
+#include <malloc.h>
+#endif
 #include "hybrid_image_domain.h"
 #include "source_base/parallel_reduce.h"
 #include "source_base/sph_bessel_recursive.h"
@@ -524,6 +527,10 @@ void Exx_LRI<Tdata>::cal_exx_ions(const UnitCell& ucell,
     {
         object.second.cv.clear_cache();
     }
+#ifdef __GLIBC__
+    // Return freed integral pages before the first electronic contraction.
+    if (shared_geometry_) malloc_trim(0);
+#endif
     ModuleBase::timer::end("Exx_LRI", "cal_exx_ions");
 }
 
