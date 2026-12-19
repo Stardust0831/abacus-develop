@@ -99,7 +99,7 @@ std::array<RI::Tensor<Tdata>,3> Matrix_Orbs21::cal_grad_overlap_matrix(
     const ModuleBase::Element_Basis_Index::IndexLNM &index_A1,
     const ModuleBase::Element_Basis_Index::IndexLNM &index_A2,
     const ModuleBase::Element_Basis_Index::IndexLNM &index_B,
-    const Matrix_Order &matrix_order) const
+    const Matrix_Order &matrix_order, int axis) const
 {
     std::array<RI::Tensor<Tdata>,3> m;
     const double lat0 = *this->lat0;
@@ -108,6 +108,7 @@ std::array<RI::Tensor<Tdata>,3> Matrix_Orbs21::cal_grad_overlap_matrix(
     const size_t sizeB = index_B[TB].count_size;
     for(int i=0; i<m.size(); ++i)
     {
+        if (axis >= 0 && i != axis) continue;
         switch(matrix_order)
         {
             case Matrix_Order::A1A2B: m[i] = RI::Tensor<Tdata>({sizeA1, sizeA2, sizeB});	break;
@@ -155,6 +156,7 @@ std::array<RI::Tensor<Tdata>,3> Matrix_Orbs21::cal_grad_overlap_matrix(
                                         const size_t iB = index_B[TB][LB][NB][MB];
                                         for(size_t i=0; i<m.size(); ++i)
                                         {
+                                            if (axis >= 0 && i != axis) continue;
                                             switch(matrix_order)
                                             {
                                                 case Matrix_Order::A1A2B:	m[i](iA1,iA2,iB) = grad_overlap[i];	break;

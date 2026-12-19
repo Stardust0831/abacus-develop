@@ -55,7 +55,7 @@ class Matrix_Orbs11
         const ModuleBase::Vector3<double>& tauB, // unit: ucell.lat0
         const ModuleBase::Element_Basis_Index::IndexLNM& index_A,
         const ModuleBase::Element_Basis_Index::IndexLNM& index_B,
-        const Matrix_Order& matrix_order) const;
+        const Matrix_Order& matrix_order, int axis = -1) const;
 
     template <typename Tdata>
     std::map<size_t, std::map<size_t, std::map<size_t, std::map<size_t, RI::Tensor<Tdata>>>>> cal_overlap_matrix_all(

@@ -184,6 +184,7 @@ std::array<RI::Tensor<T>, 3> Inverse_Matrix<T>::cal_inverse_with_derivatives(
     std::array<RI::Tensor<T>, 3> result;
     for (std::size_t axis = 0; axis < 3; ++axis)
     {
+        if (derivatives[axis].empty()) continue;
         RI::Tensor<T> response = vectors * derivatives[axis] * adjoint;
         for (std::size_t i = 0; i < n; ++i)
         {

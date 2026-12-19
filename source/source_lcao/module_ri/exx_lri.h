@@ -175,6 +175,9 @@ private:
     //LRI_CV<Tdata> cv;
     using GeometryMap = std::map<TA, std::map<TAC, RI::Tensor<Tdata>>>;
     std::array<GeometryMap, Ndim> stress_dC_, stress_dV_;
+    bool stream_derivatives_ = false;
+    bool stress_pending_ = false;
+    void stream_gradients(bool force, bool stress);
     const UnitCell* stress_cell_ = nullptr;
     // Shared views held in exx_lri must die before their collective MPI windows.
     std::shared_ptr<RI::MPI_Wrapper::Shared_Context> shared_geometry_;

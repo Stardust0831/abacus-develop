@@ -74,7 +74,9 @@ public:
         const UnitCell &ucell,
         const std::vector<TA> &list_A0,
         const std::vector<TAC> &list_A1,
-        const std::map<std::string,bool> &flags);						// "writable_dVws"
+        const std::map<std::string,bool> &flags);
+    std::map<TA, std::map<TAC, RI::Tensor<Tdata>>> derivative_component(
+        const UnitCell&, const std::vector<TA>&, const std::vector<TAC>&, int axis, bool coefficients);						// "writable_dVws"
     std::pair<std::map<TA, std::map<TAC, RI::Tensor<Tdata>>>,
               std::map<TA, std::map<TAC, std::array<RI::Tensor<Tdata>, 3>>>>
     cal_Cs_dCs(
@@ -139,6 +141,7 @@ private:
         const int it1,
         const Abfs::Vector3_Order<double> &R,
         const std::map<std::string,bool> &flags);						// "writable_Vws"
+    RI::Tensor<Tdata> dV_component(int a, int b, const Abfs::Vector3_Order<double>& r, int axis);
     std::array<RI::Tensor<Tdata>,3>
     DPcal_dV(
         const int it0,
@@ -150,7 +153,7 @@ private:
         const int it0,
         const int it1,
         const Abfs::Vector3_Order<double> &R,
-        const std::map<std::string,bool> &flags);						// "cal_dC", "writable_Cws", "writable_dCws", "writable_Vws", "writable_dVws"
+        const std::map<std::string,bool> &flags, int axis = -1);						// "cal_dC", "writable_Cws", "writable_dCws", "writable_Vws", "writable_dVws"
 
     template<typename To11, typename Tfunc>
     To11 DPcal_o11(

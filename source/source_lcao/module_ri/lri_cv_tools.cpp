@@ -13,6 +13,7 @@ LRI_CV_Tools::cal_I_dI(const RIBlockMatrix<T>& metric,
     std::array<RI::Tensor<T>, 3> derivatives;
     for (std::size_t axis = 0; axis < 3; ++axis)
     {
+        if (derivative01[axis].empty()) continue;
         const RIBlockMatrix<T> blocks = {
             {RI::Tensor<T>({sizes[0], sizes[0]}), derivative01[axis]},
             {derivative10[axis], RI::Tensor<T>({sizes[1], sizes[1]})}};
@@ -26,6 +27,7 @@ LRI_CV_Tools::cal_I_dI(const RIBlockMatrix<T>& metric,
     std::array<RIBlockMatrix<T>, 3> block_responses;
     for (std::size_t axis = 0; axis < 3; ++axis)
     {
+        if (responses[axis].empty()) continue;
         Inverse_Matrix<T> pack;
         pack.input(responses[axis]);
         block_responses[axis] = pack.output(sizes, sizes);

@@ -326,6 +326,10 @@ void Exx_LRI<Tdata>::cal_exx_ions(const UnitCell& ucell,
     const bool calculate_stress = inp.cal_stress;
     const bool unfolded_td = this->info.unfold_hybrid_images && inp.esolver_type == "tddft";
     const bool cal_dCV = (inp.cal_force || calculate_stress) && !unfolded_td;
+    const char* shared = std::getenv("ABACUS_EXX_NODE_SHARED");
+    stream_derivatives_ = cal_dCV && shared && std::string(shared) == "1";
+    stress_pending_ = false;
+    if (stream_derivatives_) stress_cell_ = &ucell;
     if (unfolded_td && calculate_stress)
     {
         throw std::invalid_argument("Unfolded hybrid RI stress is not yet implemented");
@@ -388,7 +392,7 @@ void Exx_LRI<Tdata>::cal_exx_ions(const UnitCell& ucell,
         }
         Vs = Vs.empty() ? Vs_temp : LRI_CV_Tools::add(Vs, Vs_temp);
 
-        if (cal_dCV)
+        if (cal_dCV && !stream_derivatives_)
         {
             std::map<TA, std::map<TAC, std::array<RI::Tensor<Tdata>, Ndim>>>
                 dVs_temp = this->exx_objs[settings_list.first].cv.cal_dVs(ucell,
@@ -408,7 +412,7 @@ void Exx_LRI<Tdata>::cal_exx_ions(const UnitCell& ucell,
         Vs.clear();
     }
 
-    if (cal_dCV)
+    if (cal_dCV && !stream_derivatives_)
     {
         std::array<std::map<TA, std::map<TAC, RI::Tensor<Tdata>>>, Ndim>
             dVs_order = LRI_CV_Tools::change_order(std::move(dVs));
@@ -447,13 +451,13 @@ void Exx_LRI<Tdata>::cal_exx_ions(const UnitCell& ucell,
                     Cs_dCs = this->exx_objs[settings_list.first].cv.cal_Cs_dCs(
                         ucell,
                         list_As_Cs.first, list_As_Cs.second[0],
-                        { {"cal_dC",cal_dCV},
+                        { {"cal_dC",cal_dCV && !stream_derivatives_},
                         {"writable_Cws",true}, {"writable_dCws",true}, {"writable_Vws",false}, {"writable_dVws",false}});
             std::map<TA,std::map<TAC,RI::Tensor<Tdata>>> &Cs_temp = std::get<0>(Cs_dCs);
             this->exx_objs[settings_list.first].cv.Cws = LRI_CV_Tools::get_CVws(ucell,Cs_temp);
             Cs = Cs.empty() ? Cs_temp : LRI_CV_Tools::add(Cs, Cs_temp);
 
-            if (cal_dCV)
+            if (cal_dCV && !stream_derivatives_)
             {
                 std::map<TA, std::map<TAC, std::array<RI::Tensor<Tdata>, 3>>> &dCs_temp = std::get<1>(Cs_dCs);
                 this->exx_objs[settings_list.first].cv.dCws = LRI_CV_Tools::get_dCVws(ucell,dCs_temp);
@@ -490,7 +494,7 @@ void Exx_LRI<Tdata>::cal_exx_ions(const UnitCell& ucell,
     set_geometry(Cs, true);
     Cs.clear();
 
-    if (cal_dCV)
+    if (cal_dCV && !stream_derivatives_)
     {
         std::array<std::map<TA, std::map<TAC, RI::Tensor<Tdata>>>, Ndim>
             dCs_order = LRI_CV_Tools::change_order(std::move(dCs));
@@ -1148,6 +1152,68 @@ post_process_old
 */
 
 template<typename Tdata>
+void Exx_LRI<Tdata>::stream_gradients(bool force, bool stress)
+{
+    const UnitCell& cell = *stress_cell_;
+    std::vector<TA> atoms(cell.nat);
+    for (int i = 0; i < cell.nat; ++i) atoms[i] = i;
+    const auto distribute = [&](double range) {
+        const auto period = LRI_CV_Tools::cal_latvec_range<Tcell>(range, cell, orb_cutoff_);
+        return RI::Distribute_Equally::distribute_atoms_periods(mpi_comm, atoms, period, 2, false);
+    };
+    const auto v_pairs = distribute(1 + info.ccp_rmesh_times);
+    const auto c_pairs = distribute(2);
+    if (stress) stress_exx.create(Ndim, Ndim);
+    using Label = RI::Label::ab;
+    for (std::size_t alpha = 0; alpha < Ndim; ++alpha)
+    {
+        const auto build = [&](bool coefficients) {
+            GeometryMap result;
+            const auto& pairs = coefficients ? c_pairs : v_pairs;
+            for (const auto& setting : coulomb_settings)
+            {
+                if (coefficients && !setting.second.first) continue;
+                auto& cv = exx_objs[setting.first].cv;
+                auto part = cv.derivative_component(cell, pairs.first, pairs.second[0], alpha, coefficients);
+                cv.clear_cache();
+                result = result.empty() ? std::move(part) : LRI_CV_Tools::add(result, part);
+            }
+            return result;
+        };
+        auto dv = build(false);
+        auto dc = build(true);
+        if (force)
+        {
+            const auto suffix = std::to_string(alpha) + "_";
+            RI::set_tensors_map2_node_shared(exx_lri.lri, *shared_geometry_, dv,
+                                             {Label::a0b0}, info.V_grad_threshold, "dVs_" + suffix);
+            RI::set_tensors_map2_node_shared(exx_lri.lri, *shared_geometry_, dc,
+                                             {Label::a, Label::b}, info.C_grad_threshold, "dCs_" + suffix);
+            for (int spin = 0; spin < PARAM.inp.nspin; ++spin)
+            {
+                exx_lri.cal_force_component(alpha, {"", "", std::to_string(spin), "", ""});
+                for (const auto& item : exx_lri.force[alpha])
+                    force_exx(item.first, alpha) += std::real(item.second);
+            }
+            exx_lri.lri.free_tensors_map2("dCs_" + suffix);
+            exx_lri.lri.free_tensors_map2("dVs_" + suffix);
+            shared_geometry_->release_unused();
+        }
+        if (!stress) continue;
+        for (std::size_t beta = 0; beta < Ndim; ++beta)
+        {
+            exx_lri.set_dCR(alpha, beta, LRI_CV_Tools::cal_dMR(cell, dc, beta), info.C_grad_R_threshold);
+            exx_lri.set_dVR(alpha, beta, LRI_CV_Tools::cal_dMR(cell, dv, beta), info.V_grad_R_threshold);
+            for (int spin = 0; spin < PARAM.inp.nspin; ++spin)
+                stress_exx(alpha, beta) += std::real(exx_lri.cal_stress_component(
+                    alpha, beta, {"", "", std::to_string(spin), "", ""}));
+            exx_lri.free_dVR(alpha, beta);
+            exx_lri.free_dCR(alpha, beta);
+        }
+    }
+}
+
+template<typename Tdata>
 void Exx_LRI<Tdata>::cal_exx_force(const int& nat)
 {
     ModuleBase::TITLE("Exx_LRI","cal_exx_force");
@@ -1155,7 +1221,12 @@ void Exx_LRI<Tdata>::cal_exx_force(const int& nat)
 
     this->force_exx.create(nat, Ndim);
     const int& nspin = PARAM.inp.nspin;
-    for(int is=0; is<nspin; ++is)
+    if (stream_derivatives_)
+    {
+        stream_gradients(true, PARAM.inp.cal_stress);
+        stress_pending_ = PARAM.inp.cal_stress;
+    }
+    else for(int is=0; is<nspin; ++is)
     {
         this->exx_lri.cal_force({"","",std::to_string(is),"",""});
         for(std::size_t idim=0; idim<Ndim; ++idim) {
@@ -1179,6 +1250,13 @@ void Exx_LRI<Tdata>::cal_exx_stress(const double& omega, const double& lat0)
     ModuleBase::TITLE("Exx_LRI","cal_exx_stress");
     ModuleBase::timer::start("Exx_LRI", "cal_exx_stress");
 
+    if (stream_derivatives_)
+    {
+        if (!stress_pending_) stream_gradients(false, true);
+        stress_pending_ = false;
+    }
+    else
+    {
     this->stress_exx.create(Ndim, Ndim);
     if (!stress_cell_)
     {
@@ -1202,6 +1280,7 @@ void Exx_LRI<Tdata>::cal_exx_stress(const double& omega, const double& lat0)
         }
     }
 
+    }
     const double SPIN_multiple = std::map<int,double>{{1,2}, {2,1}, {4,1}}.at(PARAM.inp.nspin);				// why?
     const double frac = 2 * SPIN_multiple / omega * lat0;		// why?
     this->stress_exx *= frac;

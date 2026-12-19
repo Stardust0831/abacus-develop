@@ -235,7 +235,7 @@ auto LRI_CV<Tdata>::cal_Cs_dCs(
     const T_func_DPcal_data<std::pair<RI::Tensor<Tdata>, std::array<RI::Tensor<Tdata>,3>>>
         func_DPcal_C_dC = std::bind(
             &LRI_CV<Tdata>::DPcal_C_dC, this,
-            std::placeholders::_1, std::placeholders::_2, std::placeholders::_3, std::placeholders::_4);
+            std::placeholders::_1, std::placeholders::_2, std::placeholders::_3, std::placeholders::_4, -1);
     const T_func_cal_Rcut func_cal_Rcut = std::bind(&LRI_CV<Tdata>::cal_C_Rcut,
                                                     this,
                                                     std::placeholders::_1,
@@ -351,7 +351,7 @@ LRI_CV<Tdata>::DPcal_dV(
     const auto cal_grad_overlap_matrix = std::bind(
         &Matrix_Orbs11::cal_grad_overlap_matrix<Tdata>,
         &this->m_abfs_abfs,
-        std::placeholders::_1, std::placeholders::_2, std::placeholders::_3, std::placeholders::_4, std::placeholders::_5, std::placeholders::_6, std::placeholders::_7);
+        std::placeholders::_1, std::placeholders::_2, std::placeholders::_3, std::placeholders::_4, std::placeholders::_5, std::placeholders::_6, std::placeholders::_7, -1);
     return this->DPcal_o11(it0, it1, R, flags.at("writable_dVws"), this->rwlock_dVw, this->dVws, cal_grad_overlap_matrix);
 }
 
@@ -362,7 +362,7 @@ LRI_CV<Tdata>::DPcal_C_dC(
     const int it0,
     const int it1,
     const Abfs::Vector3_Order<double> &R,
-    const std::map<std::string,bool> &flags)					// "cal_dC", "writable_Cws", "writable_dCws" + "writable_Vws", "writable_dVws"
+    const std::map<std::string,bool> &flags, int component)					// "cal_dC", "writable_Cws", "writable_dCws" + "writable_Vws", "writable_dVws"
 {
     using namespace LRI_CV_Tools;
 
@@ -413,8 +413,9 @@ LRI_CV<Tdata>::DPcal_C_dC(
                 const RI::Shape_Vector sizes = {this->index_abfs[it0].count_size,
                                                 this->index_lcaos[it0].count_size,
                                                 this->index_lcaos[it0].count_size};
-                const std::array<RI::Tensor<Tdata>,3>
-                    dC({RI::Tensor<Tdata>({sizes}), RI::Tensor<Tdata>({sizes}), RI::Tensor<Tdata>({sizes})});
+                std::array<RI::Tensor<Tdata>,3> dC;
+                for (int axis = 0; axis < 3; ++axis)
+                    if (component < 0 || component == axis) dC[axis] = RI::Tensor<Tdata>(sizes);
                 if(flags.at("writable_dCws"))
                 {
                     pthread_rwlock_wrlock(&this->rwlock_dCw);
@@ -445,11 +446,18 @@ LRI_CV<Tdata>::DPcal_C_dC(
             std::vector<std::vector<RI::Tensor<Tdata>>> L;
             std::array<LRI_CV_Tools::RIBlockMatrix<Tdata>, 3> dL;
             const double cs_inv_thr = this->p_info_ri != nullptr ? this->p_info_ri->Cs_inv_thr : 0.0;
+            const auto metric_gradient = [&](int a, int b, const Abfs::Vector3_Order<double>& r) {
+                if (component < 0) return DPcal_dV(a, b, r, flags);
+                std::array<RI::Tensor<Tdata>, 3> result;
+                result[component] = dV_component(a, b, r, component);
+                return result;
+            };
             if (cs_inv_thr > 0 && !flag_finish_dC)
             {
-                const std::array<RI::Tensor<Tdata>, 3> derivative01 = DPcal_dV(it0, it1, R, flags);
-                const std::array<RI::Tensor<Tdata>, 3> reverse_derivative = DPcal_dV(it1, it0, Rm, flags);
-                const std::array<RI::Tensor<Tdata>, 3> derivative10 = LRI_CV_Tools::negative(reverse_derivative);
+                const std::array<RI::Tensor<Tdata>, 3> derivative01 = metric_gradient(it0, it1, R);
+                auto derivative10 = metric_gradient(it1, it0, Rm);
+                for (auto& block : derivative10)
+                    if (!block.empty()) block = -block;
                 auto inverse = LRI_CV_Tools::cal_I_dI(V, derivative01, derivative10, cs_inv_thr);
                 L = std::move(inverse.first);
                 dL = std::move(inverse.second);
@@ -478,6 +486,25 @@ LRI_CV<Tdata>::DPcal_C_dC(
             }
             else
             {
+                if (component >= 0)
+                {
+                    auto left = this->m_abfslcaos_lcaos.template cal_grad_overlap_matrix<Tdata>(
+                        it0, it1, {0,0,0}, R, index_abfs, index_lcaos, index_lcaos,
+                        Matrix_Orbs21::Matrix_Order::A1A2B, component)[component];
+                    auto right = -this->m_abfslcaos_lcaos.template cal_grad_overlap_matrix<Tdata>(
+                        it1, it0, {0,0,0}, Rm, index_abfs, index_lcaos, index_lcaos,
+                        Matrix_Orbs21::Matrix_Order::A1BA2, component)[component];
+                    if (cs_inv_thr <= 0)
+                    {
+                        left -= LRI_CV_Tools::mul1(dV_component(it0, it1, R, component), C[1]);
+                        right += LRI_CV_Tools::mul1(dV_component(it1, it0, Rm, component), C[0]);
+                    }
+                    std::array<RI::Tensor<Tdata>, 3> gradient;
+                    gradient[component] = LRI_CV_Tools::mul2(L, std::vector<RI::Tensor<Tdata>>{left, right})[0];
+                    if (cs_inv_thr > 0)
+                        gradient[component] += LRI_CV_Tools::mul2(dL[component], A)[0];
+                    return {C[0], std::move(gradient)};
+                }
                 const std::vector<std::array<RI::Tensor<Tdata>,3>>
                     dA = {this->m_abfslcaos_lcaos.template cal_grad_overlap_matrix<Tdata>(
                                 it0, it1, {0,0,0}, R,
@@ -530,6 +557,33 @@ LRI_CV<Tdata>::DPcal_C_dC(
             } // end else (!flag_finish_dC)
         } // end else ( (ModuleBase::Vector3<double>(0,0,0)!=R) || (it0!=it1) )
     } // end else (!(C_read && flag_finish_dC))
+}
+
+template<typename Tdata>
+RI::Tensor<Tdata> LRI_CV<Tdata>::dV_component(int a, int b, const Abfs::Vector3_Order<double>& r, int axis)
+{
+    if (ModuleBase::Vector3<double>(0,0,0) == r)
+        return RI::Tensor<Tdata>({index_abfs[a].count_size, index_abfs[b].count_size});
+    return m_abfs_abfs.template cal_grad_overlap_matrix<Tdata>(
+        a, b, {0,0,0}, r, index_abfs, index_abfs, Matrix_Orbs11::Matrix_Order::AB, axis)[axis];
+}
+
+template<typename Tdata>
+auto LRI_CV<Tdata>::derivative_component(const UnitCell& cell, const std::vector<TA>& first,
+                                         const std::vector<TAC>& second, int axis, bool coefficients)
+    -> std::map<TA, std::map<TAC, RI::Tensor<Tdata>>>
+{
+    if (axis < 0 || axis >= 3) throw std::out_of_range("RI derivative component");
+    const T_func_cal_Rcut cutoff = [&](int a, int b) {
+        return coefficients ? cal_C_Rcut(a,b) : cal_V_Rcut(a,b);
+    };
+    const T_func_DPcal_data<RI::Tensor<Tdata>> calculate =
+        [&](int a, int b, const auto& r, const auto& flags) {
+            if (!coefficients) return dV_component(a,b,r,axis);
+            return DPcal_C_dC(a,b,r,flags,axis).second[axis];
+        };
+    return cal_datas(cell, first, second, {{"cal_dC", true}, {"writable_Cws", false},
+        {"writable_dCws", false}, {"writable_Vws", false}, {"writable_dVws", false}}, cutoff, calculate);
 }
 
 // Supported real and complex double-precision RI backends.
