@@ -1,4 +1,4 @@
-#include <RI/ri/LRI.h>
+#include <RI/ri/LRI/LRI.h>
 
 #if defined(EXPECT_LIBRI_GPU)
 #if !defined(__GPU_RI) || !defined(__DDLA_RI) || !DDLA_HAS_GPU

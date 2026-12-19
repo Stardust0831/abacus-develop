@@ -517,12 +517,13 @@ std::array<RI::Tensor<Tout>, N>
 // }
 
 
-// dMRs[ipos0][ipos1] = \nabla_{ipos0} M R_{ipos1}
+// Multiply before folding: equivalent periodic images have different displacements.
 template<typename TA, typename TC, typename Tdata>
-std::array<std::array<std::map<TA,std::map<std::pair<TA,TC>,RI::Tensor<Tdata>>>,3>,3>
-LRI_CV_Tools::cal_dMRs(
+std::map<TA,std::map<std::pair<TA,TC>,RI::Tensor<Tdata>>>
+LRI_CV_Tools::cal_dMR(
     const UnitCell &ucell,
-    const std::array<std::map<TA,std::map<std::pair<TA,TC>,RI::Tensor<Tdata>>>,3> &dMs)
+    const std::map<TA,std::map<std::pair<TA,TC>,RI::Tensor<Tdata>>> &derivative,
+    std::size_t beta)
 {
     auto get_R_delta = [&](const TA &iat0, const std::pair<TA,TC> &A1) -> std::array<Tdata,3>
     {
@@ -537,26 +538,15 @@ LRI_CV_Tools::cal_dMRs(
         const Abfs::Vector3_Order<double> R_delta = -tau0+tau1+(RI_Util::array3_to_Vector3(cell1)*ucell.latvec);
         return std::array<Tdata,3>{R_delta.x, R_delta.y, R_delta.z};
     };
-    constexpr int Npos = 3;
-    std::array<std::array<std::map<TA,std::map<std::pair<TA,TC>,RI::Tensor<Tdata>>>,Npos>,Npos> dMRs;
-    for(int ipos0=0; ipos0<Npos; ++ipos0)
+    std::map<TA,std::map<std::pair<TA,TC>,RI::Tensor<Tdata>>> result;
+    for (const auto& row : derivative)
     {
-        for(int ipos1=0; ipos1<Npos; ++ipos1)
+        for (const auto& entry : row.second)
         {
-            for(const auto &dMs_A : dMs[ipos0])
-            {
-                const TA iat0 = dMs_A.first;
-                for(const auto &dMs_B : dMs_A.second)
-                {
-                    const std::pair<TA,TC> A1 = dMs_B.first;
-                    const RI::Tensor<Tdata> &dM = dMs_B.second;
-                    const std::array<Tdata,3> R_delta = get_R_delta(iat0, A1);
-                    dMRs[ipos0][ipos1][iat0][A1] = dM * R_delta[ipos1];
-                }
-            }
+            result[row.first][entry.first] = entry.second * get_R_delta(row.first, entry.first)[beta];
         }
     }
-    return dMRs;
+    return result;
 }
 
 #endif

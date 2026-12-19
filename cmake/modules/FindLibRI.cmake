@@ -94,7 +94,7 @@ if(LibRI_FOUND AND NOT TARGET LibRI::LibRI)
             #if __LIBRI_VERSION < 30000
             #error "LibRI GPU requires LibRI v0.3.0.0 or newer"
             #endif
-            #include <RI/ri/LRI.h>
+            #include <RI/ri/LRI/LRI.h>
             #if !DDLA_HAS_GPU
             #error "LibRI GPU requires DDLA's public GPU API"
             #endif

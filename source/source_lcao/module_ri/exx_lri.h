@@ -13,6 +13,8 @@
 #include "source_basis/module_ao/orb_atomic_lm.h"
 #include "source_base/matrix.h"
 #include <RI/physics/Exx.h>
+#include <RI/ri/LRI_Node_Shared.h>
+#include <cstdlib>
 
 #include <vector>
 #include <array>
@@ -171,7 +173,13 @@ private:
     //std::vector<std::vector<std::vector<Numerical_Orbital_Lm>>> abfs_ccp;
     std::map<Conv_Coulomb_Pot_K::Coulomb_Method, Exx_Obj<Tdata>> exx_objs;
     //LRI_CV<Tdata> cv;
+    using GeometryMap = std::map<TA, std::map<TAC, RI::Tensor<Tdata>>>;
+    std::array<GeometryMap, Ndim> stress_dC_, stress_dV_;
+    const UnitCell* stress_cell_ = nullptr;
+    // Shared views held in exx_lri must die before their collective MPI windows.
+    std::shared_ptr<RI::MPI_Wrapper::Shared_Context> shared_geometry_;
     RI::Exx<TA,Tcell,Ndim,Tdata> exx_lri;
+    void set_geometry(const GeometryMap& tensors, bool coefficients);
     CoulombSettings coulomb_settings;
 
     friend class RPA_LRI<double, Tdata>;
