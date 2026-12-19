@@ -405,13 +405,27 @@ void Exx_LRI<Tdata>::cal_exx_ions(const UnitCell& ucell,
     if (!use_retained_images)
     {
         set_geometry(Vs, false);
+        Vs.clear();
     }
 
     if (cal_dCV)
     {
         std::array<std::map<TA, std::map<TAC, RI::Tensor<Tdata>>>, Ndim>
             dVs_order = LRI_CV_Tools::change_order(std::move(dVs));
-        this->exx_lri.set_dVs(dVs_order, this->info.V_grad_threshold);
+        if (shared_geometry_)
+        {
+            for (std::size_t alpha = 0; alpha < Ndim; ++alpha)
+            {
+                RI::set_tensors_map2_node_shared(exx_lri.lri, *shared_geometry_, dVs_order[alpha],
+                    {RI::Label::ab::a0b0}, info.V_grad_threshold, "dVs_" + std::to_string(alpha) + "_");
+            }
+            exx_lri.flag_finish.dVs = true;
+            shared_geometry_->release_unused();
+        }
+        else
+        {
+            exx_lri.set_dVs(dVs_order, info.V_grad_threshold);
+        }
         if (PARAM.inp.cal_stress)
         {
             stress_cell_ = &ucell;
@@ -471,14 +485,29 @@ void Exx_LRI<Tdata>::cal_exx_ions(const UnitCell& ucell,
         this->hybrid_images_period_ = image_period;
         this->exx_lri.set_parallel(this->mpi_comm, atoms_pos, latvec, this->hybrid_images_period_);
         set_geometry(Vs, false);
+        Vs.clear();
     }
     set_geometry(Cs, true);
+    Cs.clear();
 
     if (cal_dCV)
     {
         std::array<std::map<TA, std::map<TAC, RI::Tensor<Tdata>>>, Ndim>
             dCs_order = LRI_CV_Tools::change_order(std::move(dCs));
-        this->exx_lri.set_dCs(dCs_order, this->info.C_grad_threshold);
+        if (shared_geometry_)
+        {
+            for (std::size_t alpha = 0; alpha < Ndim; ++alpha)
+            {
+                RI::set_tensors_map2_node_shared(exx_lri.lri, *shared_geometry_, dCs_order[alpha],
+                    {RI::Label::ab::a, RI::Label::ab::b}, info.C_grad_threshold, "dCs_" + std::to_string(alpha) + "_");
+            }
+            exx_lri.flag_finish.dCs = true;
+            shared_geometry_->release_unused();
+        }
+        else
+        {
+            exx_lri.set_dCs(dCs_order, info.C_grad_threshold);
+        }
         if (PARAM.inp.cal_stress)
         {
             stress_cell_ = &ucell;
