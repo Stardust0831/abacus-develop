@@ -1040,6 +1040,23 @@ void Exx_LRI<Tdata>::cal_exx_elec(const std::vector<std::map<TA, std::map<TAC, R
     }
 
     this->Hexxs.resize(PARAM.inp.nspin);
+    if (shared_geometry_)
+    {
+        // New mixed density is ready. Keep the spin containers and replace their contents.
+        for (auto& h : this->Hexxs) h.clear();
+        this->exx_lri.Hs.clear();
+        for (int spin = 0; spin < PARAM.inp.nspin; ++spin)
+        {
+            const std::string old = (PARAM.inp.cal_force || PARAM.inp.cal_stress)
+                                    ? std::to_string(spin) : "";
+            if (exx_lri.lri.data_pool.count("Ds_" + old)) exx_lri.free_Ds(old);
+            exx_lri.post_2D.saves.erase("Ds_" + old);
+            if (old.empty()) break;
+        }
+#ifdef __GLIBC__
+        malloc_trim(0);
+#endif
+    }
     this->Eexx = 0;
     for(int is=0; is<PARAM.inp.nspin; ++is)
     {
@@ -1074,6 +1091,13 @@ void Exx_LRI<Tdata>::cal_exx_elec(const std::vector<std::map<TA, std::map<TAC, R
         }
         this->Eexx += std::real(this->exx_lri.energy);
         post_process_Hexx(this->Hexxs[is]);
+        if (shared_geometry_)
+        {
+            exx_lri.Hs.clear();
+#ifdef __GLIBC__
+            malloc_trim(0);
+#endif
+        }
     }
     this->Eexx = post_process_Eexx(this->Eexx);
     this->exx_lri.set_symmetry(false, {});
@@ -1313,3 +1337,4 @@ std::vector<std::vector<int>> Exx_LRI<Tdata>::get_abfs_nchis() const
 */
 
 #endif
+
