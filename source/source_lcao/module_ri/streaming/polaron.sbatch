@@ -15,7 +15,7 @@ mode=$1
 shift
 exe=$PWD/native-1c3bf97
 if [[ $mode != native ]]; then
-    exe=$PWD/build/abacus_std_gpu
+    exe=$PWD/${BINARY:-build/abacus_std_gpu}
     export ABACUS_POLARON=$mode
 fi
 for name in "$@"

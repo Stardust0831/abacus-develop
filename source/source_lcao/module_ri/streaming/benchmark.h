@@ -18,6 +18,7 @@ inline double barrier(MPI_Comm comm)
 
 struct Kernel
 {
+    const UnitCell* cell=nullptr;
     Row x,local,kernel;
     Points offsets,points;
     std::vector<Tile> tiles;

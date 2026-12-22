@@ -1,5 +1,6 @@
 #include "sphere_fit.h"
 #include "exchange.h"
+#include "adjoint.h"
 #include <cassert>
 int main()
 {
@@ -24,6 +25,15 @@ int main()
     assert(!rirs::in_sphere({7.55,7.55,7.55},period,13));
     assert(rirs::in_sphere({7.55,7.55,7.55},period,14));
     rirs::SphereFit fit;
+    auto loss=[&](double t) {
+        rirs::Row phi{1+t,0.25,0.5,1};
+        auto gram=gpu.multiply(2,2,2,phi,phi,true);
+        auto z=fit.solve(gram,{2,3},{0,1},2,1);
+        auto u=fit.solve(gram,{4,1},{0,1},2,1);
+        auto grad=rirs::fit_response(gpu,phi,gram,z,u,2,2,1);
+        return std::make_pair(4*z[0]+z[1],grad[0]);
+    };
+    assert(std::abs((loss(1e-5).first-loss(-1e-5).first)/2e-5-loss(0).second)<1e-6);
     auto z=fit.solve({4,0,0,0.01},{16,0.1},{1,0},2,1);
     assert(std::abs(z[0]*(1+1e-8)-1)<1e-10);
     assert(std::abs(z[1]*(1+1e-8)-1000)<1e-10);
