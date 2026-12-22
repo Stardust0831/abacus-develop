@@ -430,17 +430,21 @@ Across 405 force components the maximum difference from job 3840551
 was 1e-10 eV/Å at printed precision. The largest gradient was
 2.814874 eV/Å. This tests repeatability for the same input.
 All eleven first-step exchange updates reported zero aggregate write_bytes.
-SSH stopped accepting connections after the start of step two. The last
-available log does not verify second-step offset reuse or convergence.
+All four ranks reported reuse=1 on step two. Support changed to
+18095–18908 points. The build took 431.588 s with zero write_bytes
+on every rank. Ten exchange updates averaged 2.98241 s, each reporting
+zero aggregate write_bytes. Density residual reached 7.9026e-9 and
+the final outer change was 5.445e-10 eV before force evaluation.
+Slurm stopped the job at its time limit during second-step forces.
+The second force and longer relaxation stability remain unverified.
 
 ### Polaron accounting
 
 ElapsedRaw times allocated GPUs, including builds and failures, gives
-31142 GPU seconds before relaxation. The last observed 2325 seconds
-of job 3841393 brought this to 31142 + 4 × 2325 = 40442 GPU seconds.
-Reserving its full 64 minutes gives 31142 + 4 × 3840 = 46502 GPU seconds
-(12.9172 GPU hours), leaving 7498 seconds before any scheduler overrun.
-Final accounting awaits sacct. No retry was launched.
+31142 GPU seconds before relaxation. Final sacct for 3841393 reported
+TIMEOUT at 3841 seconds. Total use was 31142 + 4 × 3841 = 46506 GPU
+seconds (12.9183 GPU hours), leaving 54000 − 46506 = 7494 GPU seconds.
+No retry was launched.
 
 ### Reproduction
 
