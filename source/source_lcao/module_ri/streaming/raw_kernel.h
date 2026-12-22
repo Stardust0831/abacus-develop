@@ -3,7 +3,7 @@
 #include "sphere_fit.h"
 namespace rirs
 {
-inline Row inverse_metric(GPU& gpu,Row a,int p,const char* label,int rank)
+inline Row inverse_metric(GPU& gpu,Row a,int p,const char* label,int rank,Row* spectrum=nullptr)
 {
     cusolverDnHandle_t h;
     cusolverDnCreate(&h);
@@ -22,6 +22,11 @@ inline Row inverse_metric(GPU& gpu,Row a,int p,const char* label,int rank)
     cudaMemcpy(ev.data(),w.data,p*sizeof(double),cudaMemcpyDeviceToHost);
     cudaMemcpy(a.data(),d.data,a.size()*sizeof(double),cudaMemcpyDeviceToHost);
     cusolverDnDestroy(h);
+    if(spectrum)
+    {
+        *spectrum=std::move(ev);
+        return a;
+    }
     if(std::getenv("RIRS_FOURIER"))
     {
         std::printf("SPECTRUM,%s,%.14g,%.14g,%ld,%ld\n",label,ev.front(),ev.back(),

@@ -17,4 +17,7 @@ nvcc -arch=sm_70 -O3 -shared -Xcompiler -fPIC "$d/fine.cu" -lcublas -o "$RIRS_LI
 exe=$PWD/build/abacus_std_gpu
 cp -r cases/BaTiO3-40 "$SLURM_JOB_ID-fixed"
 cd "$SLURM_JOB_ID-fixed"
+if [[ -n ${RIRS_FACTORS:-} ]]; then
+    export RIRS_FACTORS="$PWD/../3851724-fixed"
+fi
 mpirun -np 1 --bind-to none "$exe" > stdout

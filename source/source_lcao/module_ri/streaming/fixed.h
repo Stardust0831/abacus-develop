@@ -1,5 +1,6 @@
 #pragma once
 #include "polaron.h"
+#include "factor_scan.h"
 #include <fstream>
 namespace rirs {
 template<class CV,class Cell,class AO,class CC,class DS>
@@ -31,6 +32,18 @@ void fixed(CV& cv,const Cell& cell,const AO& ao,const CC& cc,int lp,const DS& ds
     }
     for(int a=0;a<40;a+=8) for(int i=0;i<g.width(a);++i) base.push_back(g.ao[a]+i);
     Row C(m*h);
+    const char* root=std::getenv("RIRS_FACTORS");
+    if(root)
+    {
+        auto load=[&](const char* file,Row& a){
+            std::ifstream in(std::string(root)+file,std::ios::binary);
+            if(!in.read(reinterpret_cast<char*>(a.data()),8*a.size())) throw std::runtime_error(file);
+        };
+        load("/Dspin.bin",d);
+        load("/Cocc.bin",C);
+        for(int i=0;i<h;++i) chars.push_back(i/20);
+    }
+    else {
     for(int q=0;q<8;++q)
     {
         Row block(r*r),eig(r),work(8*r);
@@ -53,6 +66,7 @@ void fixed(CV& cv,const Cell& cell,const AO& ao,const CC& cc,int lp,const DS& ds
         out.write(reinterpret_cast<const char*>(a.data()),8*a.size());
     };
     save("Dspin.bin",d); save("Cocc.bin",C);
+    }
     Row ct(m*h);
     for(int i=0;i<m;++i) for(int j=0;j<h;++j) ct[i+m*j]=C[j+h*i];
     double residual=error(d,gpu.multiply(m,m,h,ct,C));
@@ -68,7 +82,8 @@ void fixed(CV& cv,const Cell& cell,const AO& ao,const CC& cc,int lp,const DS& ds
     std::fflush(stdout);
     if(residual>1e-5 || orth>1e-4) throw std::runtime_error("density check");
     auto V=fourier(cv,cell,0,1,true);
-    auto vi=inverse_metric(gpu,V,p,"V",0);
+    Row ev;
+    auto vi=inverse_metric(gpu,V,p,"V",0,root?&ev:nullptr);
     auto report=[&](const char* name,const Row& b,const Row& metric){
         auto left=gpu.multiply(k,p,p,b,metric);
         std::printf("FIXED %s %.15g\n",name,-2*std::inner_product(b.begin(),b.end(),left.begin(),0.));
@@ -89,7 +104,9 @@ void fixed(CV& cv,const Cell& cell,const AO& ao,const CC& cc,int lp,const DS& ds
         }
         return b;
     };
-    report("V",direct(cc),vi);
+    auto direct_b=direct(cc);
+    if(!root) {
+    report("V",direct_b,vi);
     Row M(p*p);
     for(int a=0;a<40;++a) for(size_t j=0;j<g.images.size();++j)
     {
@@ -102,6 +119,7 @@ void fixed(CV& cv,const Cell& cell,const AO& ao,const CC& cc,int lp,const DS& ds
     }
     auto mi=inverse_metric(gpu,M,p,"M",0);
     report("SVS",gpu.multiply(k,p,p,direct(cv.raw_basis(false)),mi),V);
+    }
     int la=0;
     for(auto& b:ao) la=std::max(la,int(b.size())-1);
     for(int alpha:{10,12})
@@ -122,13 +140,18 @@ void fixed(CV& cv,const Cell& cell,const AO& ao,const CC& cc,int lp,const DS& ds
             for(int i=0;i<w;++i) rhs[i+w*u+n*j]+=part[i+w*(u^t)+n*P[t][j]];
         std::vector<int> idx(n);
         std::iota(idx.begin(),idx.end(),0);
-        auto z=SphereFit().solve(gpu.multiply(n,n,m,x,x,true),rhs,idx,n,p);
+        Row().swap(part);
         auto occ=gpu.multiply(n,h,m,x,ct);
         Row y(k*n);
         #pragma omp parallel for
         for(int j=0;j<n;++j) for(int a=0;a<h;++a) for(int b=0;b<=a;++b)
             y[a*(a+1)/2+b+k*j]=occ[j+n*a]*occ[j+n*b]*(a==b?1.:std::sqrt(2.));
-        report(alpha==10?"RS10":"RS12",gpu.multiply(k,p,n,y,z),vi);
+        if(root) scan_factors(gpu,alpha,n,m,p,k,x,rhs,y,gpu.multiply(m,m,h,ct,C),direct_b,vi,ev);
+        else
+        {
+            auto z=SphereFit().solve(gpu.multiply(n,n,m,x,x,true),rhs,idx,n,p);
+            report(alpha==10?"RS10":"RS12",gpu.multiply(k,p,n,y,z),vi);
+        }
     }
 }
 }

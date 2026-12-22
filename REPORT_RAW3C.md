@@ -1,5 +1,50 @@
 # BTO40 raw three-center audit
 
+## Fixed density contraction and error decomposition
+
+Job 3852161 reused 3851724 Cocc and regenerated the same ideal
+five-site translated grids before any SCF iteration. Both contractions
+use single-spin D=C C^T, double occupation and a mixed Ry prefactor
+of -2 times 0.25. The old Dspin discrepancy of 5.49e-8 is separate.
+One calculation forms the packed occupied products times Z explicitly.
+The other contracts the elementwise square of X D X^T with the
+V-eigenbasis columns of Z. Across 40 combinations the maximum
+absolute and relative differences are 1.223e-13 Ry and 1.746e-15.
+Maximum decomposition residual is 4.823e-14 Ry.
+
+With delta = fitted B minus direct B, the cross and quadratic columns
+use the common prefactor times 2 <B,delta> and <delta,delta> in
+the inverse V metric. At lambda 1e-8, full V, direct -69.92163131148 Ry:
+
+| alpha | fit Ry | cross Ry | quadratic Ry | cross eV | quadratic eV | total error eV |
+|---|---:|---:|---:|---:|---:|---:|
+|10|-70.0336397942|-0.10666573|-0.00534276|-1.451261|-0.072692|-1.523953|
+|12|-70.0563416983|-0.12985724|-0.00485314|-1.766798|-0.066030|-1.832828|
+
+| alpha | raw Gram minimum / condition | equilibrated minimum / condition | Z Frobenius | relative B Frobenius | max absolute B error |
+|---|---|---|---:|---:|---:|
+|10|3.6881e-9 / 2.279e9|5.7059e-7 / 9.382e7|4200.48|0.00425657|0.022031|
+|12|3.2352e-9 / 4.400e9|1.4100e-7 / 4.297e8|2550.60|0.00423401|0.022020|
+
+Of the packed entries, 39655032 have absolute direct value below
+1e-12. Their maximum absolute errors are 0.0035174 and 0.0012606.
+Among the rest the maximum componentwise relative errors reach
+1.757e9 and 1.744e8, sensitive to small denominators.
+
+Relative thresholds 1e-10, 1e-8, 1e-7 and 1e-6 drop 0, 66, 204 and
+457 modes. Direct shifts are 0, 0.256, 1.733 and 17.712 meV.
+At default lambda the last threshold changes the same-threshold
+fit error by only 0.485 and 0.465 meV. The linear term dominates.
+Increasing lambda to 1e-4 changes the full-spectrum errors to
+-1.452710 and -1.986249 eV. Neither scan removes the bias.
+This tests the contractions on one semilocal density only.
+
+Run fixed.sbatch with RIRS_FACTORS=1, then factor_results.py in
+/home/xjc/abacus-rirs-cp2k-runs/3852161-fixed. See scan.csv for all
+energies and closures, gram.csv and norm.csv for diagnostics and
+account.psv for Slurm records. Failed compile 3852139 plus 3852161
+cost 14+394=408 GPU seconds, leaving 852 of 1260 and 21992 overall.
+
 ## Ideal BTO40 first semilocal density
 
 Job 3851724 stopped at the first converged semilocal density after

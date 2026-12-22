@@ -99,6 +99,17 @@ void Exx_LRI_Interface<T, Tdata>::cal_exx_ions(const UnitCell& ucell, const Inpu
     if(!this->flag_finish.init)
         { throw std::runtime_error("Exx init unfinished when "+std::string(__FILE__)+" line "+std::to_string(__LINE__)); }
 #ifdef __CUDA
+    if(std::getenv("RIRS_FACTORS"))
+    {
+        rirs::real_only(std::is_same<Tdata,double>{}, [&](auto tag){
+            auto& ex=static_cast<Exx_LRI<decltype(tag)>&>(*this->exx_ptr);
+            auto cc=Conv_Coulomb_Pot_K::cal_orbs_ccp(ex.abfs,ex.coulomb_settings.begin()->second.second,4.2);
+            std::map<int,std::map<TAC,RI::Tensor<double>>> empty;
+            rirs::fixed(ex.exx_objs.begin()->second.cv,ucell,ex.lcaos,cc,ex.abfs_Lmax_,empty);
+        });
+        MPI_Finalize();
+        std::exit(0);
+    }
     if (std::getenv("ABACUS_POLARON"))
     {
         if (!std::is_same<Tdata,double>::value || input.nspin>2 || input.symmetry!="-1" ||
