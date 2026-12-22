@@ -4,6 +4,7 @@
 #include "cluster.h"
 #include "raw_kernel.h"
 #include "fourier.h"
+#include <functional>
 
 namespace rirs
 {
@@ -21,6 +22,7 @@ inline double barrier(MPI_Comm comm)
 
 struct Kernel
 {
+    std::function<void(const Row&,Row&,bool)> integrate;
     const UnitCell* cell=nullptr;
     Row x,local,kernel;
     Points offsets,points;
@@ -132,10 +134,24 @@ void benchmark(CV& cv, const Cell& cell, const Orbitals& basis, int lp, double c
         {
             for(int a=0;a<nat;++a)
                 MPI_Bcast(offsets.data()+alpha*g.ao[a],3*alpha*g.width(a),MPI_DOUBLE,a%size,comm);
-            if(!rank) transfer(offsets,true);
+            if(!rank && !std::getenv("RIRS_DIRECTION")) transfer(offsets,true);
         }
         int first=n*rank/size,cols=n*(rank+1)/size-first;
-        cache->kernel=raw_kernel(cv,cell,basis,g,gpu,x,n,first,cols,rank,size,comm);
+        if(std::getenv("RIRS_ADAPT"))
+        {
+            Row v=fourier(cv,cell,rank,size,true);
+            MPI_Allreduce(MPI_IN_PLACE,v.data(),v.size(),MPI_DOUBLE,MPI_SUM,comm);
+            Row ev;
+            int p=g.aux.back();
+            cache->kernel=inverse_metric(gpu,std::move(v),p,"V",rank,&ev);
+            if(ev.front()<=0) throw std::runtime_error("nonpositive V");
+            for(int j=0;j<p;++j) for(int i=0;i<p;++i)
+                cache->kernel[i+p*j]/=std::sqrt(ev[j]);
+            cache->integrate=[&cv,&basis,g,n,rank,size,points=std::vector<Row>(nat)](const Row& a,Row& b,bool back) mutable {
+                fine_rhs(basis,cv.raw_basis(true),g,a,n,rank,size,b,nullptr,&points,back);
+            };
+        }
+        else cache->kernel=raw_kernel(cv,cell,basis,g,gpu,x,n,first,cols,rank,size,comm);
         cache->comm=comm;
         cache->ao=g.ao;
         cache->local.resize(cols*m);

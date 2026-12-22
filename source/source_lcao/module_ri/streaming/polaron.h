@@ -1,5 +1,6 @@
 #pragma once
 #include "benchmark.h"
+#include "adaptive.h"
 #include "source_base/module_external/lapack_connector.h"
 
 namespace rirs
@@ -30,7 +31,10 @@ void update(Kernel& k, const D& ds, Ex& ex)
                         d[k.ao[a]+i+m*(k.ao[b]+j)]+=right.second(i,j);
             }
         MPI_Allreduce(MPI_IN_PLACE,d.data(),d.size(),MPI_DOUBLE,MPI_SUM,k.comm);
-        Row h=exchange(gpu,k.x,k.local,k.kernel,d,m,n,w);
+        Row h;
+        double value=0;
+        if(k.integrate) value=adaptive(k,gpu,d,&h);
+        else h=exchange(gpu,k.x,k.local,k.kernel,d,m,n,w);
         if(k.dunlap)
         {
             auto y=gpu.multiply(n,m,m,k.x,d);
@@ -46,7 +50,7 @@ void update(Kernel& k, const D& ds, Ex& ex)
             auto cross=gpu.multiply(m,m,n,xt,grad);
             for(size_t i=0;i<h.size();++i) h[i]=cross[i]-h[i];
         }
-        MPI_Allreduce(MPI_IN_PLACE,h.data(),h.size(),MPI_DOUBLE,MPI_SUM,k.comm);
+        if(!k.integrate) MPI_Allreduce(MPI_IN_PLACE,h.data(),h.size(),MPI_DOUBLE,MPI_SUM,k.comm);
         if(!rank && std::getenv("RIRS_RAW"))
         {
             Row a(h.size()),eig(m),work(8*m);
@@ -58,7 +62,9 @@ void update(Kernel& k, const D& ds, Ex& ex)
             std::printf("RAWH min=%.12g neg=%ld\n",eig[0],
                         long(std::count_if(eig.begin(),eig.end(),[](double e){return e<-1e-8;})));
         }
-        ex.Eexx-=(ds.size()==1?2.:1.)*std::inner_product(h.begin(),h.end(),d.begin(),0.);
+        double trace=std::inner_product(h.begin(),h.end(),d.begin(),0.);
+        if(k.integrate && !rank) std::printf("EULER %.15g\n",trace-value);
+        ex.Eexx-=(ds.size()==1?2.:1.)*(k.integrate?value:trace);
         for (int a=0;a+1<int(k.ao.size());++a)
             for (int b=0;b+1<int(k.ao.size());++b)
             {

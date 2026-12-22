@@ -1,5 +1,26 @@
 # BTO40 raw three-center audit
 
+## Adaptive fit
+
+The first-density native replay 3853406 gives raw Ry -279.648413485799
+at extent 1.5 and -279.654106631580 at 4.2. Using reconstructed C
+instead gives -279.648411386815 and -279.654104532637. Relative to
+these last two, global V on the same C differs by about -0.1191
+and -0.1013 mHa/atom. Default LibRI remains the acceptance reference.
+
+For A=X D X^T and G=A elementwise squared, solve
+(G+lambda diag(G)) Z=Y U diag(v^-1/2) with V eigenpairs U,v.
+The tested scalar F=tr(Z^T G Z) has raw closed-shell energy -2F Ry.
+The adjoint solve uses G Z and includes the diagonal regularizer
+derivative. Four ranks retain V whitening and partition points per
+geometry. Forward and reverse passes regenerate AO and potential
+samples per block. The first alpha 6 update took 204.28 seconds.
+For the 3851724 original D the F derivative at step 1e-5 differed
+by 4.10e-4 with an explicit inverse. Whitening reduced this to
+1.54e-8 and the Euler residual to 5.68e-14. See direction.csv,
+native.csv and combined.psv under 3852374-fixed. Through 3853665
+the diagnostic jobs used 6223 GPU seconds including failed compilation.
+
 ## Occupied-space and overlap controls
 
 Ideal BTO40 jobs 3852374 and 3852508 reused 3851724 C and the

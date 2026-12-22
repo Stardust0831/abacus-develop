@@ -23,10 +23,12 @@ if len(sys.argv)>1:
           (arg.split(",") for arg in sys.argv[1:])]
     if all(mode=="II" for _,mode,_ in jobs):
         prefix="screened"
+    if all(mode=="adaptive" for _,mode,_ in jobs):
+        prefix="adaptive"
 with open(prefix+"_scf.csv","w",newline="") as f,open(prefix+"_steps.csv","w",newline="") as g:
     out,steps=csv.writer(f),csv.writer(g)
     out.writerow("job mode alpha case build_s mean_update_s min_minus_H max_neg energy_eV error_mHa_atom V_min V_max V_drop M_min M_max M_drop".split())
-    steps.writerow("job case step min_minus_H neg seconds raw_Ry outer_eV drho".split())
+    steps.writerow("job case step min_minus_H neg seconds raw_Ry outer_eV drho euler".split())
     for job,mode,alpha in jobs:
         for name,ref in [("BaTiO3-40",-28663.36790575735),("BaTiO3-40-dist",-28662.6086992875)]:
             path=Path(f"{job}-{name}")
@@ -42,12 +44,16 @@ with open(prefix+"_scf.csv","w",newline="") as f,open(prefix+"_steps.csv","w",ne
             for i,(a,b,block) in enumerate(zip(spec,updates,data.split("RAWH min=")[1:])):
                 delta=re.findall(r"deltaE .*outer loop:\s+(\S+)",block)
                 gv=re.findall(r"^\s*GV\d+\s+(.+)$",block,re.M)
+                euler=re.findall(r"EULER (\S+)",block)
                 steps.writerow([job,name,i+1,*a,*b,delta[-1] if delta else "",
-                                gv[-1].split()[-2] if gv else ""])
+                                gv[-1].split()[-2] if gv else "", euler[0] if euler else ""])
             if not updates:
                 continue
             metrics=re.findall(r"METRIC [VM] min=(\S+) max=(\S+) dropped=(\d+)",data)
-            if prefix!="raw3c":
+            if prefix=="adaptive":
+                metrics=[[""]*3,[""]*3]
+                assert len(spec)==len(updates)
+            elif prefix!="raw3c":
                 assert len(metrics)==2 and all(float(t[0])>0 and int(t[2])==0 for t in metrics)
                 assert len(spec)==len(updates)
             times=re.findall(r"RAWBUILD rank=\d seconds=(\S+)",data)

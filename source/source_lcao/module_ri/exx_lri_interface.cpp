@@ -127,6 +127,33 @@ void Exx_LRI_Interface<T, Tdata>::cal_exx_ions(const UnitCell& ucell, const Inpu
             rirs::benchmark(ex.exx_objs.begin()->second.cv,ucell,ex.lcaos,ex.abfs_Lmax_,
                             *std::max_element(ex.orb_cutoff_.begin(),ex.orb_cutoff_.end()),
                             empty,ex.mpi_comm,polaron.get());
+            if(const char* path=std::getenv("RIRS_DIRECTION"))
+            {
+                rirs::Row d(744*744),delta(d.size()),h;
+                std::ifstream f(path,std::ios::binary);
+                if(!f.read(reinterpret_cast<char*>(d.data()),8*d.size())) throw std::runtime_error("Dspin");
+                for(int i=0;i<744;++i) for(int j=0;j<744;++j)
+                    delta[i+744*j]=std::sin((i+1.)*(j+1.))/744.;
+                rirs::GPU gpu;
+                auto start=MPI_Wtime();
+                auto v=rirs::adaptive(*polaron,gpu,d,&h);
+                double exact=2*std::inner_product(h.begin(),h.end(),delta.begin(),0.);
+                std::printf("ADAPT,%.15g,%.15g,%.15g,%.6f\n",v,exact,
+                    std::inner_product(h.begin(),h.end(),d.begin(),0.)-v,MPI_Wtime()-start);
+                std::fflush(stdout);
+                for(double step:{1e-4,1e-5,1e-6}) {
+                for(size_t i=0;i<d.size();++i) d[i]+=step*delta[i];
+                auto plus=rirs::adaptive(*polaron,gpu,d,nullptr);
+                for(size_t i=0;i<d.size();++i) d[i]-=2*step*delta[i];
+                auto minus=rirs::adaptive(*polaron,gpu,d,nullptr);
+                std::printf("DIRECTION,%.15g,%.15g,%.15g\n",exact,(plus-minus)/(2*step),
+                    exact-(plus-minus)/(2*step));
+                for(size_t i=0;i<d.size();++i) d[i]+=step*delta[i];
+                }
+                std::fflush(stdout);
+                MPI_Finalize();
+                std::exit(0);
+            }
         });
     }
     else
@@ -402,6 +429,42 @@ void Exx_LRI_Interface<T, Tdata>::exx_beforescf(
 #endif
         {
             this->cal_exx_ions(ucell, PARAM.inp);
+#ifdef __CUDA
+            if(const char* root=std::getenv("RIRS_NATIVE_D"))
+            {
+                Parallel_Orbitals layout;
+                layout.para_2d().set_serial(744,744);
+                std::vector<int> begin{0};
+                for(int a=0;a<40;++a) begin.push_back(begin.back()+ucell.atoms[ucell.iat2it[a]].nw);
+                rirs::GPU gpu;
+                rirs::Row d(744*744),c(744*160),ct(c.size());
+                auto load=[&](const char* name,rirs::Row& row){
+                    std::ifstream f(std::string(root)+name,std::ios::binary);
+                    if(!f.read(reinterpret_cast<char*>(row.data()),8*row.size())) throw std::runtime_error(name);
+                };
+                load("/Dspin.bin",d);
+                load("/Cocc.bin",c);
+                for(int i=0;i<744;++i) for(int j=0;j<160;++j) ct[i+744*j]=c[j+160*i];
+                for(int mode:{0,1})
+                {
+                    if(mode) d=gpu.multiply(744,744,160,ct,c);
+                    std::vector<std::map<TA,std::map<TAC,RI::Tensor<Tdata>>>> ds(1);
+                    for(int a=0;a<40;++a) for(int b=0;b<40;++b)
+                    {
+                        size_t na=ucell.atoms[ucell.iat2it[a]].nw,nb=ucell.atoms[ucell.iat2it[b]].nw;
+                        RI::Tensor<Tdata> block({na,nb});
+                        for(size_t i=0;i<na;++i) for(size_t j=0;j<nb;++j)
+                            block(i,j)=d[begin[a]+i+744*(begin[b]+j)];
+                        ds[0][a][{b,{0,0,0}}]=std::move(block);
+                    }
+                    this->cal_exx_elec(ds,ucell,layout);
+                    std::printf("NATIVE,%d,%.17g\n",mode,this->exx_ptr->Eexx);
+                    std::fflush(stdout);
+                }
+                MPI_Finalize();
+                std::exit(0);
+            }
+#endif
         }
     }
 

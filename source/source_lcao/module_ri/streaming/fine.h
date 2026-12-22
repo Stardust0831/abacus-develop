@@ -5,7 +5,8 @@ template<class CV,class Cell> Row fourier(CV&,const Cell&,int=0,int=1,bool=false
 
 template<class Basis,class Aux>
 void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,int n,
-              int rank,int size,Row& rhs,const Points* check=nullptr)
+              int rank,int size,Row& rhs,const Points* check=nullptr,
+              std::vector<Row>* cache=nullptr,bool reverse=false)
 {
     using Fn=void(*)(cublasHandle_t,int,int,int,int,int,double*,double*,double*,double*,double*,double*,double*,double*);
     auto lib=dlopen(std::getenv("RIRS_LIB"),RTLD_NOW);
@@ -106,6 +107,10 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
                     double(std::max(basis[t].size(),aux[t].size())-1),radius});
         }
         di.load(images);
+        Row temporary;
+        Row& pts=cache?cache->at(a):temporary;
+        if(pts.empty())
+        {
         std::vector<Row> rings(nr);
         #pragma omp parallel for schedule(dynamic)
         for(int j=0;j<nr;++j)
@@ -118,14 +123,14 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
                 if(w!=0) rings[j].insert(rings[j].end(),{q.x,q.y,q.z,w});
             }
         }
-        Row pts;
         for(auto& ring:rings) pts.insert(pts.end(),ring.begin(),ring.end());
+        }
         for(int start=0;start<int(pts.size()/4);start+=limit)
         {
             int s=std::min(limit,int(pts.size()/4)-start);
             dq.load(Row(pts.begin()+4*start,pts.begin()+4*(start+s)));
-            phi.reserve(s*m); psi.reserve(s*p); o.reserve(s*(n==160?13040:n));
-            batch(h,n,m,p,s,images.size()/7,dq.data,di.data,dt.data,phi.data,psi.data,dx.data,o.data,dr.data);
+            phi.reserve(s*m); psi.reserve(s*p); o.reserve(s*(reverse?2*n:n==160?13040:n));
+            batch(h,reverse?-n:n,m,p,s,images.size()/7,dq.data,di.data,dt.data,phi.data,psi.data,dx.data,o.data,dr.data);
             if(start==0 || start==limit*10)
             {
                 Row cpu(m+p),device(m+p);

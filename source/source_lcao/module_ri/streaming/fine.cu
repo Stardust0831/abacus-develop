@@ -66,13 +66,20 @@ __global__ void pairs(const double* occ,const double* q,double* out)
     int a=int((sqrt(8.*i+1)-1)*.5),b=i-a*(a+1)/2;
     out[i+12880*j]=occ[160*j+a]*occ[160*j+b]*q[4*j+3]*(a==b?1.:sqrt(2.));
 }
+__global__ void response(double* o,const double* a,const double* q,int n)
+{
+    int i=blockDim.x*blockIdx.x+threadIdx.x;
+    if(i<n) {int j=i+blockIdx.y*n;o[j]*=a[j]*q[4*blockIdx.y+3];}
+}
 extern "C" void fine_batch(cublasHandle_t handle,int n,int m,int p,int s,int count,
     double* points,double* images,double* tables,double* phi,double* psi,double* x,double* o,double* rhs)
 {
     cudaMemset(phi,0,sizeof(double)*s*m);
     cudaMemset(psi,0,sizeof(double)*s*p);
     sample_grid<<<dim3((s+127)/128,count),128>>>(points,s,images,tables,phi,psi);
-    if(n<0) return;
+    if(n==-1) return;
+    bool reverse=n<0;
+    if(reverse) n=-n;
     const double one=1,zero=0;
     if(n==0)
     {
@@ -84,6 +91,15 @@ extern "C" void fine_batch(cublasHandle_t handle,int n,int m,int p,int s,int cou
     if(cudaGetLastError()!=cudaSuccess ||
        cublasDgemm(handle,CUBLAS_OP_N,CUBLAS_OP_T,n,s,m,&one,x,n,phi,s,&zero,o,n))
         throw std::runtime_error("fine AO sampling");
+    if(reverse)
+    {
+        if(cublasDgemm(handle,CUBLAS_OP_N,CUBLAS_OP_T,n,s,p,&one,x+n*m,n,psi,s,&zero,o+n*s,n))
+            throw std::runtime_error("RHS response");
+        response<<<dim3((n+255)/256,s),256>>>(o,o+n*s,points,n);
+        if(cublasDgemm(handle,CUBLAS_OP_N,CUBLAS_OP_N,n,m,s,&one,o,n,phi,s,&one,rhs,n))
+            throw std::runtime_error("AO response");
+        return;
+    }
     if(n==160)
     {
         pairs<<<dim3(51,s),256>>>(o,points,o+n*s);

@@ -14,8 +14,17 @@ module load abacus/3.11.0-beta15-auto
 export LD_LIBRARY_PATH=$PWD/prefix/lib:$LD_LIBRARY_PATH
 export TMPDIR=$PWD/tmp
 if [[ -n ${RIRS_FINE:-} ]]; then
-    export RIRS_LIB=$PWD/fine.so
+    export RIRS_LIB=$PWD/fine-$SLURM_JOB_ID.so
     nvcc -arch=sm_70 -O3 -shared -Xcompiler -fPIC "$d/fine.cu" -lcublas -o "$RIRS_LIB"
 fi
 export OMP_NUM_THREADS=7 OPENBLAS_NUM_THREADS=1 MAP_OPT
-python3 "$d/paired.py"
+if [[ -n ${RIRS_DIRECTION:-} ]]; then
+    export RIRS_DIRECTION="$PWD/3851724-fixed/Dspin.bin" RIRS_IDEAL=1 ABACUS_POLARON=bilateral
+    exe=$PWD/build/abacus_std_gpu
+    cp -r cases/BaTiO3-40 "$SLURM_JOB_ID-dir"
+    cd "$SLURM_JOB_ID-dir"
+    printf '\nexx_ccp_rmesh_times 4.2\n' >> INPUT
+    mpirun -np 4 --map-by "$MAP_OPT" "$exe" > stdout
+else
+    python3 "$d/paired.py"
+fi
