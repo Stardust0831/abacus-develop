@@ -49,6 +49,11 @@ __global__ void sample_grid(const double* points,int s,const double* images,
         for(int m=0;m<=2*l;++m) atomicAdd(out+k+m*s,f*yl[l*l+m]);
     }
 }
+__global__ void weight(double* phi,const double* q,int s)
+{
+    int i=blockDim.x*blockIdx.x+threadIdx.x;
+    if(i<s) phi[i+s*blockIdx.y]*=q[4*i+3];
+}
 __global__ void square(double* o,const double* q,int n)
 {
     int i=blockDim.x*blockIdx.x+threadIdx.x;
@@ -61,6 +66,13 @@ extern "C" void fine_batch(cublasHandle_t handle,int n,int m,int p,int s,int cou
     cudaMemset(psi,0,sizeof(double)*s*p);
     sample_grid<<<dim3((s+127)/128,count),128>>>(points,s,images,tables,phi,psi);
     const double one=1,zero=0;
+    if(n==0)
+    {
+        weight<<<dim3((s+255)/256,m),256>>>(phi,points,s);
+        if(cublasDgemm(handle,CUBLAS_OP_T,CUBLAS_OP_N,m,p,s,&one,phi,s,psi,s,&one,rhs,m))
+            throw std::runtime_error("potential integral");
+        return;
+    }
     if(cudaGetLastError()!=cudaSuccess ||
        cublasDgemm(handle,CUBLAS_OP_N,CUBLAS_OP_T,n,s,m,&one,x,n,phi,s,&zero,o,n))
         throw std::runtime_error("fine AO sampling");

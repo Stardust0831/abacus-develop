@@ -14,7 +14,8 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
     if(!batch) throw std::runtime_error(dlerror());
     cublasHandle_t h;
     cublasCreate(&h);
-    int m=g.ao.back(),p=g.aux.back(),nat=g.type.size();
+    const auto& columns=n?g.ao:g.aux;
+    int m=columns.back(),p=g.aux.back(),nat=g.type.size();
     Row tables;
     std::vector<int> offsets,counts;
     for(int a=0;a<nat;++a)
@@ -32,19 +33,20 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
                     start+=2*l+1;
                 }
         };
-        pack(basis[t],g.ao[a],false);
+        pack(basis[t],columns[a],false);
         pack(aux[t],g.aux[a],true);
         offsets.push_back(tables.size());
         counts.push_back(desc.size()/5);
         tables.insert(tables.end(),desc.begin(),desc.end());
     }
     Buffer dt,di,dq,dx,dr,phi,psi,o;
-    dt.load(tables); dx.load(x); dr.load(rhs);
+    dt.load(tables); if(n) dx.load(x); dr.load(rhs);
     const int nr=256,na=3470,limit=16384;
     ModuleBase::Lebedev_laikov_grid leb(na);
     leb.generate_grid_points();
     for(int a=rank;a<nat;a+=size)
     {
+        if(!n && a%8) continue;
         Point center;
         for(size_t j=0;j<g.images.size();++j)
             if(g.images[j]==Image{a,{0,0,0}}) center=g.centers[j];
@@ -90,10 +92,11 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
                 {
                     int b=g.images[j].first,t=g.type[b];
                     Point d=q-g.centers[j];
-                    if(d.norm()<10) evaluate(basis[t],d,cpu.data()+g.ao[b],1);
+                    if(d.norm()<10) evaluate(basis[t],d,cpu.data()+columns[b],1);
                     if(d.norm()<aux[t][0][0].getRcut()) evaluate(aux[t],d,cpu.data()+m+g.aux[b],1);
                 }
                 cudaMemcpy2D(device.data(),8,phi.data,s*8,8,m,cudaMemcpyDeviceToHost);
+                if(!n) for(int i=0;i<m;++i) cpu[i]*=pts[4*start+3];
                 cudaMemcpy2D(device.data()+m,8,psi.data,s*8,8,p,cudaMemcpyDeviceToHost);
                 double err=0;
                 for(int i=0;i<m+p;++i) err=std::max(err,std::abs(cpu[i]-device[i]));

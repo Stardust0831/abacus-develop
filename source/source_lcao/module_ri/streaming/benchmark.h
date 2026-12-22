@@ -45,7 +45,7 @@ void benchmark(CV& cv, const Cell& cell, const Orbitals& basis, int lp, double c
     const auto io=writes();
     const double start=barrier(comm);
     GPU gpu;
-    Geometry g(cell,cv,6*cutoff);
+    Geometry g(cell,cv,std::getenv("RIRS_FINE")?60.:6*cutoff);
     int la=0;
     for (const auto& t:basis) la=std::max(la,int(t.size())-1);
     const bool optimized=std::getenv("RIRS_LBFGS");

@@ -1,6 +1,58 @@
 # BTO40 raw three-center audit
 
-## Fine-grid full SCF on four V100s
+## Path II potential check
+
+The ideal-cell check contracts the periodic plain auxiliary functions
+with the periodic native screened potential on the 10 bohr 256 x 3470
+Becke grid. Five site contributions and eight translation permutations
+reconstruct all 4504 squared entries. Each axis includes images from
+-4 through +4. The 52.04 bohr maximum center distance for a contributing
+image is below the 60.4 bohr minimum displacement of the next image
+shell relative to wrapped centers. Production uses the same sampler.
+
+| job | extent multiplier | radius bohr | max Ba row error | Ti | O |
+|---|---:|---:|---:|---:|---:|
+|3847625|3.5|35.02|5.81059e-4|6.94341e-4|2.90207e-4|
+|3849840|4.2|42.04|1.16168e-5|6.23068e-6|2.90762e-6|
+
+Only 4.2 passed the 1e-4 gate against the radius-68 reciprocal V.
+The tighter 1e-6 goal was missed. The probe reports counts at 1e-6
+in CELL_V column three. The Ba s boundary magnitude fell from
+7.5170e-6 to 2.4095e-8. A separate distorted full-matrix check was
+not performed. Use raw.sbatch with RIRS_PERIODIC=1, RIRS_VCHECK=1,
+RIRS_RAW=II, RIRS_FINE=1 and RIRS_EXTENT set to the table multiplier.
+For paired.sbatch omit the probe flags, keep RIRS_EXTENT=4.2 and
+set RIRS_ALPHA to 10 or 12.
+
+## Path II full SCF on four V100s
+
+All four calculations converged with final DRHO below 1e-8. The 7440
+or 8928 ideal offsets were transferred in memory per atom. The radius-68
+V retained all 4504 modes with minima 4.760819e-6 and 4.847929e-6.
+The kernel was Z V^-1 Z^T. No eigenvalues of -H_exx fell below -1e-8
+in any of the 9 ideal or 11 distorted updates per alpha.
+
+| job | alpha | geometry | total eV | signed error mHa/atom | build s | mean EXX s | minimum -H_exx |
+|---|---:|---|---:|---:|---:|---:|---:|
+|3849897|10|ideal|-28665.18947839161|-1.673539|164.972|0.216919|8.27087e-6|
+|3849897|10|distorted|-28664.44634180313|-1.688303|166.116|0.213694|8.59793e-6|
+|3850175|12|ideal|-28665.47485341358|-1.935722|176.575|0.275285|7.75770e-6|
+|3850175|12|distorted|-28664.74415260818|-1.961912|173.229|0.275498|8.00148e-6|
+
+Relative to native LibRI at 759.206470 meV, the distortion energies
+743.136588 and 730.700805 meV have errors -16.069881 and -28.505664
+meV per cell. Both energy gates fail. The differences from path I are
+under 0.08 meV per cell. Neither comparison isolates global RI bias.
+
+In /home/xjc/abacus-rirs-cp2k-runs run test_fourier.py and
+raw_results.py 3849897,II,10 3850175,II,12 from the streaming source
+directory using absolute script paths. Outputs are screened_scf.csv
+and screened_steps.csv. Probe records are probe_3847625.csv and
+probe_3849840.csv. Slurm screened_account.psv gives
+220+163+4*(565+582) = 4971 GPU seconds, leaving 2229 of 7200
+and 22879 of 27850 overall. No forces were run.
+
+## Path I fine-grid full SCF on four V100s
 
 Both alpha values fail the energy gates. All four calculations converged
 with final DRHO below 1e-8, using 9 ideal and 11 distorted exchange updates.

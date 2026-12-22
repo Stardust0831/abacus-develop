@@ -7,7 +7,7 @@ template<class CV,class Cell,class Basis,class Index>
 void periodic_probe(CV& cv,const Cell& cell,const Basis& ao,const Index& ia,const Index& ip,
                     Matrix_Orbs21& plain,Matrix_Orbs21& screened)
 {
-    Geometry g(cell,cv,40.);
+    Geometry g(cell,cv,60.);
     const auto& ab=cv.raw_basis(false);
     const auto& cc=cv.raw_basis(true);
     Points sites;
@@ -24,8 +24,10 @@ void periodic_probe(CV& cv,const Cell& cell,const Basis& ao,const Index& ia,cons
         Row sum(154+3*512);
         GPU gpu;
         const int dim=g.aux.back();
-        const bool check_metric=std::getenv("RIRS_CELL_M");
+        const bool check_v=std::getenv("RIRS_VCHECK");
+        const bool check_metric=check_v || std::getenv("RIRS_CELL_M");
         Row gram(check_metric?dim*dim:0);
+        if(check_v) fine_rhs(ab,cc,g,{},0,0,1,gram);
         Row full[3];
         for(int t=0;t<3;++t)
         {
@@ -34,6 +36,7 @@ void periodic_probe(CV& cv,const Cell& cell,const Basis& ao,const Index& ia,cons
         }
         for(Point origin:sites)
         {
+            if(check_v) break;
             Points neighbors{origin};
             for(auto c:g.centers)
                 if((c-origin).norm()>1e-8 && (c-origin).norm()<2*radius+5)
@@ -203,7 +206,12 @@ void periodic_probe(CV& cv,const Cell& cell,const Basis& ao,const Index& ia,cons
                 for(int j=0;j<dim;++j)
                     for(int i=0;i<dim;++i) metric[i+j*dim]+=gram[perm[i]+dim*perm[j]];
             }
-            for(int a=0;a<cell.nat;++a)
+            if(check_v)
+            {
+                auto reference=fourier(cv,cell,0,1,true);
+                for(size_t i=0;i<metric.size();++i) metric[i]-=reference[i];
+            }
+            else for(int a=0;a<cell.nat;++a)
                 for(int k=0;k<int(g.images.size());++k)
                 {
                     Point d=g.centers[k]-center(a);
@@ -227,7 +235,7 @@ void periodic_probe(CV& cv,const Cell& cell,const Basis& ao,const Index& ia,cons
                             peak=std::max(peak,e);
                             if(e>=1e-6) ++bad;
                         }
-                std::printf("CELL_M,%d,%d,%.12g\n",t,bad,peak);
+                std::printf("%s,%d,%d,%.12g\n",check_v?"CELL_V":"CELL_M",t,bad,peak);
             }
             return;
         }

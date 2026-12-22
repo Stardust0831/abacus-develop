@@ -21,6 +21,8 @@ if len(sys.argv)>1:
     prefix="fine"
     jobs=[(int(j),mode,int(alpha)) for j,mode,alpha in
           (arg.split(",") for arg in sys.argv[1:])]
+    if all(mode=="II" for _,mode,_ in jobs):
+        prefix="screened"
 with open(prefix+"_scf.csv","w",newline="") as f,open(prefix+"_steps.csv","w",newline="") as g:
     out,steps=csv.writer(f),csv.writer(g)
     out.writerow("job mode alpha case build_s mean_update_s min_minus_H max_neg energy_eV error_mHa_atom V_min V_max V_drop M_min M_max M_drop".split())
@@ -31,7 +33,7 @@ with open(prefix+"_scf.csv","w",newline="") as f,open(prefix+"_steps.csv","w",ne
             if not path.exists():
                 continue
             data=(path/"stdout").read_text()
-            if prefix=="fine":
+            if prefix!="raw3c":
                 samples=re.findall(r"FINE atom=(\d+) start=(\d+) points=\d+ err=(\S+)",data)
                 assert {(int(a),int(k)) for a,k,_ in samples}=={(a,k) for a in range(40) for k in (0,163840)}
                 assert max(float(e) for _,_,e in samples)<1e-8
@@ -45,7 +47,7 @@ with open(prefix+"_scf.csv","w",newline="") as f,open(prefix+"_steps.csv","w",ne
             if not updates:
                 continue
             metrics=re.findall(r"METRIC [VM] min=(\S+) max=(\S+) dropped=(\d+)",data)
-            if prefix=="fine":
+            if prefix!="raw3c":
                 assert len(metrics)==2 and all(float(t[0])>0 and int(t[2])==0 for t in metrics)
                 assert len(spec)==len(updates)
             times=re.findall(r"RAWBUILD rank=\d seconds=(\S+)",data)

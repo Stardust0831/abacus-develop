@@ -38,3 +38,9 @@ for t,mode,count,bad,i,j,peak in blocks:
 cell = rows(3846432, "CELL_M")
 assert [int(r[0]) for r in cell] == [0,1,2]
 assert all(int(bad)==0 and float(peak)<1e-6 for _,bad,peak in cell)
+for job,extent in [(3847625,35.02),(3849840,42.04)]:
+    v=rows(job,"CELL_V")
+    assert [int(r[0]) for r in v]==[0,1,2]
+    assert all(abs(float(r[1])-extent)<1e-8 for r in rows(job,"BOUNDARY"))
+    peak=max(float(r[-1]) for r in v)
+    assert (peak<1e-4)==(job==3849840)

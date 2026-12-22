@@ -16,6 +16,9 @@ with socket.socket(socket.AF_UNIX) as listener:
     for ideal, case in [(True, "BaTiO3-40"), (False, "BaTiO3-40-dist")]:
         folder = root / (os.environ["SLURM_JOB_ID"] + "-" + case)
         shutil.copytree(root / "cases" / case, folder)
+        if "RIRS_EXTENT" in os.environ:
+            with (folder / "INPUT").open("a") as f:
+                f.write("\nexx_ccp_rmesh_times "+os.environ["RIRS_EXTENT"]+"\n")
         env = dict(os.environ, RIRS_GRID_SOCKET=key, ABACUS_RIRS_SCREEN="1")
         if "RIRS_RAW" in env:
             env.pop("ABACUS_RIRS_SCREEN")
