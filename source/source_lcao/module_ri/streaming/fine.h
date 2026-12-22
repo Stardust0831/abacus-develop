@@ -14,8 +14,10 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
     if(!batch) throw std::runtime_error(dlerror());
     cublasHandle_t h;
     cublasCreate(&h);
-    const auto& columns=n?g.ao:g.aux;
-    int m=columns.back(),p=g.aux.back(),nat=g.type.size();
+    bool overlap=!n && std::getenv("RIRS_FIXED");
+    const auto& columns=(n||overlap)?g.ao:g.aux;
+    const auto& right=overlap?g.ao:g.aux;
+    int m=columns.back(),p=right.back(),nat=g.type.size();
     Row tables;
     std::vector<int> offsets,counts;
     for(int a=0;a<nat;++a)
@@ -34,7 +36,7 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
                 }
         };
         pack(basis[t],columns[a],false);
-        pack(aux[t],g.aux[a],true);
+        pack(aux[t],right[a],true);
         offsets.push_back(tables.size());
         counts.push_back(desc.size()/5);
         tables.insert(tables.end(),desc.begin(),desc.end());
@@ -46,7 +48,7 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
     leb.generate_grid_points();
     for(int a=rank;a<nat;a+=size)
     {
-        if(!n && a%8) continue;
+        if((!n || std::getenv("RIRS_FIXED")) && a%8) continue;
         Point center;
         for(size_t j=0;j<g.images.size();++j)
             if(g.images[j]==Image{a,{0,0,0}}) center=g.centers[j];
@@ -82,7 +84,7 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
         {
             int s=std::min(limit,int(pts.size()/4)-start);
             dq.load(Row(pts.begin()+4*start,pts.begin()+4*(start+s)));
-            phi.reserve(s*m); psi.reserve(s*p); o.reserve(s*n);
+            phi.reserve(s*m); psi.reserve(s*p); o.reserve(s*(n==160?13040:n));
             batch(h,n,m,p,s,images.size()/7,dq.data,di.data,dt.data,phi.data,psi.data,dx.data,o.data,dr.data);
             if(start==0 || start==limit*10)
             {
@@ -93,7 +95,7 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
                     int b=g.images[j].first,t=g.type[b];
                     Point d=q-g.centers[j];
                     if(d.norm()<10) evaluate(basis[t],d,cpu.data()+columns[b],1);
-                    if(d.norm()<aux[t][0][0].getRcut()) evaluate(aux[t],d,cpu.data()+m+g.aux[b],1);
+                    if(d.norm()<aux[t][0][0].getRcut()) evaluate(aux[t],d,cpu.data()+m+right[b],1);
                 }
                 cudaMemcpy2D(device.data(),8,phi.data,s*8,8,m,cudaMemcpyDeviceToHost);
                 if(!n) for(int i=0;i<m;++i) cpu[i]*=pts[4*start+3];

@@ -59,6 +59,13 @@ __global__ void square(double* o,const double* q,int n)
     int i=blockDim.x*blockIdx.x+threadIdx.x;
     if(i<n) {int j=i+blockIdx.y*n;o[j]*=o[j]*q[4*blockIdx.y+3];}
 }
+__global__ void pairs(const double* occ,const double* q,double* out)
+{
+    int i=blockIdx.x*blockDim.x+threadIdx.x,j=blockIdx.y;
+    if(i>=12880) return;
+    int a=int((sqrt(8.*i+1)-1)*.5),b=i-a*(a+1)/2;
+    out[i+12880*j]=occ[160*j+a]*occ[160*j+b]*q[4*j+3]*(a==b?1.:sqrt(2.));
+}
 extern "C" void fine_batch(cublasHandle_t handle,int n,int m,int p,int s,int count,
     double* points,double* images,double* tables,double* phi,double* psi,double* x,double* o,double* rhs)
 {
@@ -76,7 +83,13 @@ extern "C" void fine_batch(cublasHandle_t handle,int n,int m,int p,int s,int cou
     if(cudaGetLastError()!=cudaSuccess ||
        cublasDgemm(handle,CUBLAS_OP_N,CUBLAS_OP_T,n,s,m,&one,x,n,phi,s,&zero,o,n))
         throw std::runtime_error("fine AO sampling");
-    square<<<dim3((n+255)/256,s),256>>>(o,points,n);
+    if(n==160)
+    {
+        pairs<<<dim3(51,s),256>>>(o,points,o+n*s);
+        o+=n*s;
+        n=12880;
+    }
+    else square<<<dim3((n+255)/256,s),256>>>(o,points,n);
     if(cudaGetLastError()!=cudaSuccess ||
        cublasDgemm(handle,CUBLAS_OP_N,CUBLAS_OP_N,n,p,s,&one,o,n,psi,s,&one,rhs,n))
         throw std::runtime_error("fine RHS contraction");

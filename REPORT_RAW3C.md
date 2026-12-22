@@ -1,5 +1,41 @@
 # BTO40 raw three-center audit
 
+## Ideal BTO40 first semilocal density
+
+Job 3851724 stopped at the first converged semilocal density after
+13 iterations (DRHO 5.1054e-9). Native LibRI ran once at extent 1.5.
+No hybrid SCF iteration or native 4.2 control was run. All entries
+below use a 0.25 exchange fraction, with raw Ry also retained in CSV.
+
+| method | mixed Ry | mHa/atom | vs native eV | vs native mHa/atom | vs global V eV |
+|---|---:|---:|---:|---:|---:|
+|LibRI|-69.91210337|-873.901292|0|0|0.129636|
+|global V|-69.92163142|-874.020393|-0.129636|-0.119101|0|
+|global SVS|-69.92009844|-874.001230|-0.108778|-0.099938|0.020857|
+|II 10|-70.03363990|-875.420499|-1.653589|-1.519207|-1.523953|
+|II 12|-70.05634180|-875.704273|-1.962464|-1.802980|-1.832828|
+
+For this density the larger shift occurs in the grid fit. The global
+comparison also includes the native and extended potential difference.
+The diagnostic uses five independent site grids translated eight ways,
+unlike independent selection at all 40 sites. It cannot establish
+relaxed HSE errors or a unique cause. The two alpha grids and direct
+integrals use the same quadrature and potential tables with separate
+sampling passes. Occupied pairs use 12880 rows weighted by sqrt(2)
+off diagonal and a raw energy factor of -2 in Ry.
+
+The saved single-spin D was factored in eight translation sectors
+with 20 occupied states each. Reconstructed C C^T differs from D
+by at most 5.49245e-8. Numerical AO overlap gives max abs C^T S C
+minus identity 3.83619e-7 and twice its trace 319.999999774.
+The direct and fitted methods use this common symmetry-restored C.
+Native used D before restoration. Dspin.bin and Cocc.bin are native
+FP64 column-major arrays of shapes 744 by 744 and 160 by 744 in
+/home/xjc/abacus-rirs-cp2k-runs/3851724-fixed. Run fixed_results.py
+there to validate the output of fixed.sbatch and generate pbe_fixed.csv.
+The single V100 used 479 GPU seconds including compilation, leaving
+1080-479 = 601 in this step and 22879-479 = 22400 overall.
+
 ## Native density availability
 
 Job 3837789 retained neither AO density matrices nor LCAO coefficients

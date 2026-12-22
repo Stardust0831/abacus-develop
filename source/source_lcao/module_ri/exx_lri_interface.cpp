@@ -1,6 +1,7 @@
 #include "exx_lri_interface.h"
 #ifdef __CUDA
 #include "streaming/replay.h"
+#include "streaming/fixed.h"
 #endif
 #include "hybrid_image_domain.h"
 #include "source_base/formatter.h"
@@ -592,6 +593,20 @@ bool Exx_LRI_Interface<T, Tdata>::exx_after_converge(
 {   // only called if (this->info_global.cal_exx)
     ModuleBase::TITLE("Exx_LRI_Interface","exx_after_converge");
 #ifdef __CUDA
+    if(std::getenv("RIRS_FIXED"))
+    {
+        rirs::real_only(std::is_same<Tdata,double>{}, [&](auto tag){
+            auto& ex=static_cast<Exx_LRI<decltype(tag)>&>(*this->exx_ptr);
+            auto ds=this->prepare_exx_density(dm.get_dmk_vec(),ucell,kv,pv,nspin,true,nullptr,false);
+            this->cal_exx_elec(ds,ucell,pv);
+            std::printf("FIXED native %.15g\n",ex.Eexx);
+            std::fflush(stdout);
+            auto cc=Conv_Coulomb_Pot_K::cal_orbs_ccp(ex.abfs,ex.coulomb_settings.begin()->second.second,4.2);
+            rirs::fixed(ex.exx_objs.begin()->second.cv,ucell,ex.lcaos,cc,ex.abfs_Lmax_,ds[0]);
+        });
+        MPI_Finalize();
+        std::exit(0);
+    }
     if (std::getenv("ABACUS_RIRS135"))
     {
         rirs::real_only(std::is_same<Tdata,double>{}, [&](auto) {
