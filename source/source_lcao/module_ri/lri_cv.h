@@ -84,6 +84,12 @@ public:
         const std::map<std::string,bool> &flags);						// "cal_dC", "writable_Cws", "writable_dCws", "writable_Vws", "writable_dVws"
 
     size_t get_index_abfs_size(const size_t &iat){return this->index_abfs[iat].count_size; }
+    const auto& raw_basis(bool screened) const { return screened?abfs_ccp:abfs; }
+    auto raw_metric(int a,int b,const ModuleBase::Vector3<double>& r) const
+    {
+        return raw_overlap.template cal_overlap_matrix<double>(a,b,{0,0,0},r,
+                   index_abfs,index_abfs,Matrix_Orbs11::Matrix_Order::AB);
+    }
 
 private:
     friend class LriCvSupportTest;
@@ -111,6 +117,7 @@ private:
     pthread_rwlock_t rwlock_dCw;
 
     Matrix_Orbs11 m_abfs_abfs;
+    Matrix_Orbs11 raw_overlap;
     Matrix_Orbs21 m_abfslcaos_lcaos;
 
     template<typename Tresult>

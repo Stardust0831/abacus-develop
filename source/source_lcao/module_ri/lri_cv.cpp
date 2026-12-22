@@ -5,6 +5,9 @@
 
 
 #include "lri_cv.h"
+#ifdef __CUDA
+#include "streaming/raw_probe.h"
+#endif
 #include "lri_cv_tools.h"
 #include "exx_abfs_ctor_orbs.h"
 #include "ri_util.h"
@@ -104,8 +107,27 @@ void LRI_CV<Tdata>::set_orbitals(
             ucell, orb, kmesh_times);
 
     this->m_abfs_abfs.init_radial_table(use_gpu, sharing);
+    if(std::getenv("RIRS_RAW"))
+    {
+        raw_overlap.MGT=MGT;
+        raw_overlap.init(abfs,abfs,ucell,orb,kmesh_times);
+        raw_overlap.init_radial_table(use_gpu,sharing);
+    }
     if (init_C) {
         this->m_abfslcaos_lcaos.init_radial_table(use_gpu, sharing);
+#ifdef __CUDA
+        if(std::getenv("ABACUS_RAW_PROBE"))
+        {
+            Matrix_Orbs21 plain;
+            plain.MGT=MGT;
+            plain.init(this->abfs,this->lcaos,this->lcaos,ucell,orb,kmesh_times);
+            plain.init_radial_table();
+            rirs::probe(this->lcaos,this->abfs,this->abfs_ccp,this->index_lcaos,this->index_abfs,
+                        plain,this->m_abfslcaos_lcaos,ucell.lat0);
+            MPI_Finalize();
+            std::exit(0);
+        }
+#endif
     }
 
     ModuleBase::timer::end("LRI_CV", "set_orbitals");

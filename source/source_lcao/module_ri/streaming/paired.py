@@ -17,6 +17,9 @@ with socket.socket(socket.AF_UNIX) as listener:
         folder = root / (os.environ["SLURM_JOB_ID"] + "-" + case)
         shutil.copytree(root / "cases" / case, folder)
         env = dict(os.environ, RIRS_GRID_SOCKET=key, ABACUS_RIRS_SCREEN="1")
+        if "RIRS_RAW" in env:
+            env.pop("ABACUS_RIRS_SCREEN")
+            env["ABACUS_POLARON"]="bilateral"
         env.pop("RIRS_IDEAL", None)
         if ideal:
             env["RIRS_IDEAL"] = "1"
@@ -46,6 +49,8 @@ with socket.socket(socket.AF_UNIX) as listener:
             print(case, "offsets", len(grid) // 24, flush=True)
             if proc.wait():
                 raise RuntimeError(f"{case} failed")
+        if "RIRS_RAW" in env:
+            continue
         rows = [line for line in (folder / "stdout").read_text().splitlines()
                 if line.startswith("SWEEP ")]
         if len(rows) != 4 or any(f"total_pts={len(grid)//24} " not in line for line in rows):

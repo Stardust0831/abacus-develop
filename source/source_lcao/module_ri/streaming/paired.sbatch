@@ -7,7 +7,7 @@
 #SBATCH --time=00:45:00
 set -e
 d=source/source_lcao/module_ri/streaming
-bash "$d/build.sbatch"
+if [[ -z ${RIRS_RAW:-} ]]; then bash "$d/build.sbatch"; fi
 source /etc/profile
 source /opt/sai/runtime/mps_mapping.d/16V100.bash
 module load abacus/3.11.0-beta15-auto

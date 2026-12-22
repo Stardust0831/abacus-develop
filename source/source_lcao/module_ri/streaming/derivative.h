@@ -33,6 +33,7 @@ template<class CV,class Cell,class Basis,class Ex>
 void differentiate(Kernel& k,CV& cv,const Cell& cell,const Basis& basis,double cutoff,Ex& ex)
 {
     if(k.differentiated) return;
+    if(std::getenv("RIRS_RAW")) throw std::invalid_argument("raw energy only");
     if(std::getenv("RIRS_LBFGS")) throw std::invalid_argument("optimized grids are energy-only");
     if(k.dunlap) throw std::invalid_argument("Dunlap derivatives unavailable");
     const double start=barrier(k.comm);

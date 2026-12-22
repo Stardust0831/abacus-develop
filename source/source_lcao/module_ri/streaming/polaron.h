@@ -1,5 +1,6 @@
 #pragma once
 #include "benchmark.h"
+#include "source_base/module_external/lapack_connector.h"
 
 namespace rirs
 {
@@ -46,6 +47,17 @@ void update(Kernel& k, const D& ds, Ex& ex)
             for(size_t i=0;i<h.size();++i) h[i]=cross[i]-h[i];
         }
         MPI_Allreduce(MPI_IN_PLACE,h.data(),h.size(),MPI_DOUBLE,MPI_SUM,k.comm);
+        if(!rank && std::getenv("RIRS_RAW"))
+        {
+            Row a(h.size()),eig(m),work(8*m);
+            for(int i=0;i<m;++i)
+                for(int j=0;j<m;++j) a[i+m*j]=h[i+m*j]+h[j+m*i];
+            int len=8*m,info=0;
+            dsyev_("N","U",&m,a.data(),&m,eig.data(),work.data(),&len,&info);
+            if(info) throw std::runtime_error("exchange spectrum");
+            std::printf("RAWH min=%.12g neg=%ld\n",eig[0],
+                        long(std::count_if(eig.begin(),eig.end(),[](double e){return e<-1e-8;})));
+        }
         ex.Eexx-=(ds.size()==1?2.:1.)*std::inner_product(h.begin(),h.end(),d.begin(),0.);
         for (int a=0;a+1<int(k.ao.size());++a)
             for (int b=0;b+1<int(k.ao.size());++b)

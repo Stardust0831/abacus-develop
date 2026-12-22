@@ -2,6 +2,7 @@
 #include "sweep.h"
 #include "exchange.h"
 #include "cluster.h"
+#include "raw_kernel.h"
 
 namespace rirs
 {
@@ -49,7 +50,11 @@ void benchmark(CV& cv, const Cell& cell, const Orbitals& basis, int lp, double c
     const bool optimized=std::getenv("RIRS_LBFGS");
     if(optimized && (!std::getenv("RIRS_ALPHA") || !std::getenv("RIRS_LAMBDA")))
         throw std::invalid_argument("missing RIRS_ALPHA or RIRS_LAMBDA");
-    const int alpha=optimized?std::stoi(std::getenv("RIRS_ALPHA")):10;
+    const bool raw=std::getenv("RIRS_RAW");
+    const bool initial=std::getenv("RIRS_IDEAL");
+    if(raw && (!cache || cell.nat!=40 || optimized || !std::getenv("RIRS_ALPHA")))
+        throw std::invalid_argument("raw BTO40 configuration");
+    const int alpha=optimized||raw?std::stoi(std::getenv("RIRS_ALPHA")):10;
     const double lambda=optimized?std::stod(std::getenv("RIRS_LAMBDA")):1e-8;
     const int nat=cell.nat,m=g.ao.back(),n=alpha*m;
     if(optimized && (nat!=40 || alpha<10 || alpha>16 || lambda<=0))
@@ -58,7 +63,7 @@ void benchmark(CV& cv, const Cell& cell, const Orbitals& basis, int lp, double c
         throw std::invalid_argument("expected Gamma BTO on four ranks");
     Point periods=cell.lat0*Point(cell.latvec.e11,cell.latvec.e22,cell.latvec.e33);
     Geometry ideal=g;
-    for (Point& pt:ideal.centers)
+    if(!raw) for (Point& pt:ideal.centers)
         for (double* coord:{&pt.x,&pt.y,&pt.z})
             *coord=std::round(*coord/3.775)*3.775;
     std::vector<Tile> tile(nat);
@@ -94,14 +99,19 @@ void benchmark(CV& cv, const Cell& cell, const Orbitals& basis, int lp, double c
         MPI_Bcast(offsets.data(),3*n,MPI_DOUBLE,0,comm);
     }
     int owned=0;
+    if(raw && !initial)
+    {
+        if(!rank) transfer(offsets,false);
+        MPI_Bcast(offsets.data(),3*n,MPI_DOUBLE,0,comm);
+    }
     for (int a=rank;a<nat;a+=size)
     {
         const int first=alpha*g.ao[a],count=alpha*g.width(a);
         ++owned;
         auto atom=std::find(g.images.begin(),g.images.end(),Image{a,{0,0,0}})-g.images.begin();
-        if (!reuse && !optimized)
+        if (!reuse && !optimized && (!raw || initial))
         {
-            auto ref=ideal.grid(a,10,la,lp,cutoff,basis);
+            auto ref=ideal.grid(a,alpha,la,lp,cutoff,basis);
             for (int i=0;i<count;++i) offsets[first+i]=ref[i]-ideal.centers[atom];
         }
         Points p(count);
@@ -115,6 +125,26 @@ void benchmark(CV& cv, const Cell& cell, const Orbitals& basis, int lp, double c
         MPI_Bcast(pts.data()+alpha*g.ao[a],3*alpha*g.width(a),MPI_DOUBLE,a%size,comm);
     MPI_Allreduce(MPI_IN_PLACE,x.data(),x.size(),MPI_DOUBLE,MPI_SUM,comm);
     const double gridded=barrier(comm);
+    if(raw)
+    {
+        if(initial)
+        {
+            for(int a=0;a<nat;++a)
+                MPI_Bcast(offsets.data()+alpha*g.ao[a],3*alpha*g.width(a),MPI_DOUBLE,a%size,comm);
+            if(!rank) transfer(offsets,true);
+        }
+        int first=n*rank/size,cols=n*(rank+1)/size-first;
+        cache->kernel=raw_kernel(cv,cell,basis,g,gpu,x,n,first,cols,rank,size,comm);
+        cache->comm=comm;
+        cache->ao=g.ao;
+        cache->local.resize(cols*m);
+        for(int j=0;j<m;++j)
+            for(int i=0;i<cols;++i) cache->local[j+i*m]=x[first+i+n*j];
+        cache->x=std::move(x);
+        double elapsed=barrier(comm)-start;
+        std::printf("RAWBUILD rank=%d seconds=%.6f bytes=%lld\n",rank,elapsed,writes()-io);
+        return;
+    }
     int minpts=n,maxpts=0;
     {
     SphereFit solver;
