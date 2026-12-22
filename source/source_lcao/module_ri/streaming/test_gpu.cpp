@@ -10,6 +10,15 @@ int main()
     rirs::Row grad(4);
     rirs::cross_gradient(gpu,grad,d,{2,1},{3,4},2,2,0,1,1);
     assert(grad==rirs::Row({33,68,6,12}));
+    // Symmetric off-diagonal perturbation with one directed C block.
+    auto robust=[](double t) {
+        const double b=3+t;
+        const double cross=3*2*(2*2+b)+4*b*(2*b+5);
+        const double both=9*4+24*b*b+16*25;
+        return 2*cross-both;
+    };
+    assert(std::abs((robust(1e-4)-robust(-1e-4))/2e-4
+                    -2*(grad[1]+grad[2]-2*12*3))<1e-7);
     auto left=rirs::exchange(gpu,x,{1,0},{4,6},d,2,2,1);
     auto right=rirs::exchange(gpu,x,{0,1},{6,8},d,2,2,1);
     assert(left==rirs::Row({8,18,0,0}));

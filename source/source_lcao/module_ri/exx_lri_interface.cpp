@@ -1,6 +1,6 @@
 #include "exx_lri_interface.h"
 #ifdef __CUDA
-#include "streaming/derivative.h"
+#include "streaming/replay.h"
 #endif
 #include "hybrid_image_domain.h"
 #include "source_base/formatter.h"
@@ -607,16 +607,25 @@ bool Exx_LRI_Interface<T, Tdata>::exx_after_converge(
     auto restart_reset = [&]()
     { // avoid calling restart related procedure in the subsequent ion steps
 #ifdef __CUDA
-        rirs::real_only(std::is_same<Tdata,double>{}, [&](auto)
+        rirs::real_only(std::is_same<Tdata,double>{}, [&](auto tag)
         {
             if (std::getenv("ABACUS_RIRS_SCREEN"))
             {
-                auto& ex = *this->exx_ptr;
+                auto& ex=static_cast<Exx_LRI<decltype(tag)>&>(*this->exx_ptr);
                 if (nspin!=1 || kv.get_nks()!=1 || kv.kvec_d[0].norm()>1e-12
                     || ex.exx_objs.size()!=1)
                     throw std::invalid_argument("RI-RS screening requires one Gamma kernel");
                 auto ds = this->prepare_exx_density(dm.get_dmk_vec(),ucell,kv,pv,nspin,true,nullptr,false);
                 this->cal_exx_elec(ds,ucell,pv);
+                if(std::getenv("RIRS_REPLAY"))
+                {
+                    rirs::Kernel k;
+                    k.dunlap=true;
+                    rirs::benchmark(ex.exx_objs.begin()->second.cv,ucell,ex.lcaos,ex.abfs_Lmax_,
+                                    *std::max_element(ex.orb_cutoff_.begin(),ex.orb_cutoff_.end()),
+                                    ds[0],ex.mpi_comm,&k);
+                    rirs::replay(ex,ds,k);
+                }
                 if (std::getenv("RIRS_GRID_SOCKET"))
                     rirs::sweep(ex.exx_objs.begin()->second.cv,ucell,ex.lcaos,ex.abfs_Lmax_,
                              *std::max_element(ex.orb_cutoff_.begin(),ex.orb_cutoff_.end()),

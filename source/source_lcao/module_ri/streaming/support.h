@@ -17,10 +17,9 @@ inline bool in_sphere(Point x, Point periods, double radius)
 
 // The parent of both MPI launches owns an abstract Linux socket.
 // Only rank zero exchanges unwrapped, per-atom Cartesian displacements.
-inline void transfer(Points& offsets, bool send_grid)
+inline int connect_grid(const char* key)
 {
     static_assert(sizeof(Point)==3*sizeof(double),"packed offsets");
-    const char* key=std::getenv("RIRS_GRID_SOCKET");
     sockaddr_un addr{};
     addr.sun_family=AF_UNIX;
     if (!key || std::strlen(key)+1>=sizeof(addr.sun_path))
@@ -34,8 +33,12 @@ inline void transfer(Points& offsets, bool send_grid)
         close(fd);
         throw std::runtime_error("grid connection failed");
     }
-    char* data=reinterpret_cast<char*>(offsets.data());
-    size_t left=offsets.size()*sizeof(Point);
+    return fd;
+}
+
+inline void grid_io(int fd,void* buffer,size_t left,bool send_grid)
+{
+    char* data=static_cast<char*>(buffer);
     while (left)
     {
         ssize_t done=send_grid?send(fd,data,left,MSG_NOSIGNAL):recv(fd,data,left,0);
@@ -47,6 +50,12 @@ inline void transfer(Points& offsets, bool send_grid)
         left-=done;
         data+=done;
     }
+}
+
+inline void transfer(Points& offsets,bool send_grid)
+{
+    int fd=connect_grid(std::getenv("RIRS_GRID_SOCKET"));
+    grid_io(fd,offsets.data(),offsets.size()*sizeof(Point),send_grid);
     close(fd);
 }
 } // namespace rirs
