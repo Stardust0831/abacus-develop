@@ -378,6 +378,30 @@ Further stress validation is needed.
 | O1 z eV/Å | 1.88167774 | 1.88245532 | -0.00077758 |
 | xx kbar | 13.341647 | 13.164430 | 0.177217 |
 
+Self-SCF coverage is 2/120 force components and 1/6 independent
+strain directions. Force max and RMS on those two components are
+0.00077758 and 0.00055478 eV/Å. The xx mismatch is 0.177217 kbar
+(0.017722 GPa).
+The negative energy slope uses eV and Å directly. For stress divide
+by the unstrained volume in Å³ and multiply by 1602.176634 kbar per
+eV/Å³. Only one step size per observable was available.
+Run audit.py after polaron_results.py to verify all six endpoint
+geometries and recompute polaron_endpoints.csv.
+
+Every endpoint retained 7440/7440 support points on every rank.
+Rounded ideal center indices were unchanged in the supplied coordinates.
+The evidence excludes a support change here. It cannot exclude pivot
+ties or wrapping differences without the selected offsets themselves.
+The earlier fixed-density sweep transferred offsets from the actual ideal
+geometry. SCF reconstructs ideal image centers by rounding to 3.775 bohr.
+The change from -0.7862 to +57.6513 meV includes this implementation
+difference and orbital relaxation. A same-kernel frozen-density replay
+would be needed to isolate the latter. For symmetric D and K the
+bilateral contraction is quadratic in D and its derivative contains
+both equivalent terms. The density directional test and two ionic
+differences support this normalization. No unique corrective factor
+is justified for the remaining native mismatch or the stress asymmetry.
+
 Jobs 3840140 and 3840154 used ±0.001 Å or ±0.0001 strain and
 the negative central energy derivative. A rigid +0.023 Å x shift
 changed the cell energy by -5.21841 meV. This single translation probes
@@ -437,6 +461,8 @@ zero aggregate write_bytes. Density residual reached 7.9026e-9 and
 the final outer change was 5.445e-10 eV before force evaluation.
 Slurm stopped the job at its time limit during second-step forces.
 The second force and longer relaxation stability remain unverified.
+Relaxation sampled peak RSS was 63.964 GiB summed over four processes,
+with device peaks 9430, 9380, 9432 and 9422 MiB.
 
 ### Polaron accounting
 
@@ -482,6 +508,26 @@ python3 "$d/stage2_results.py" 3841393-BaTiO3-135-dist
 ### BTO135 with a 3 × 3 × 3 k mesh
 
 No multi-k benchmark was run. The measured Gamma dimensions are 2511 AOs
+and 25110 points. The input geometry audit in polaron_translations.csv
+counts directed center pairs at distances strictly below twice the
+10 bohr AO cutoff. Since the cube side is 22.65 bohr and coordinates
+are in the primary cell, any translation component outside [-1,1]
+precludes overlap. All 27 translations have overlaps. There are
+52947 atom pairs and 18481203 AO pairs including 14775 and 5130207
+at the origin. Opposite translations have equal counts.
+
+For the grid adjoint W(R) proportional to a spin sum of squared
+projected density magnitudes, non-overlapping AO centers can still
+couple through off-diagonal density blocks. The overlap mask guarantees
+zero removable translations. With nonzero sampled occupied density
+the central block is nonzero. Thus 1 to 27 blocks can be nonzero,
+giving a block zero fraction between 0 and 26/27. Element sparsity
+has no useful geometric guarantee. In a time-reversal symmetric case
+W(-R) is related by transpose, so 14 representative blocks suffice
+for storage with reconstruction. This symmetry alone still costs
+65.77 GiB for dense W.
+
+The storage model uses 2511 AOs
 and 25110 points. In a real translation representation 27 dense D(R)
 matrices per spin require 27 × 2511² × 8 bytes = 1.268 GiB. An AO
 exchange Hamiltonian costs the same. The two-index grid kernel K(R)
