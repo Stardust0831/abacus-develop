@@ -126,16 +126,21 @@ void fixed(CV& cv,const Cell& cell,const AO& ao,const CC& cc,int lp,const DS& ds
     {
         int n=m*alpha,w=n/8;
         Row x(n*m),part(n*p),rhs(n*p);
+        Points probes(n);
         int off=0;
         for(int a=0;a<40;a+=8)
         {
             auto pts=g.grid(a,alpha,la,lp,10.,ao);
             auto val=g.samples(pts,10.,ao);
+            for(int t=0;t<8;++t) for(size_t j=0;j<pts.size();++j)
+                probes[off+w*t+j]=pts[j]+cell.lat0*Point(t&1,(t>>1)&1,t>>2);
             for(int t=0;t<8;++t) for(int j=0;j<m;++j)
                 std::copy_n(val.data()+pts.size()*j,pts.size(),x.data()+off+w*t+n*A[t][j]);
             off+=pts.size();
         }
-        fine_rhs(ao,cc,g,x,n,0,1,part);
+        bool orthogonal=std::getenv("RIRS_ORTH");
+        Row weighted=orthogonal?gpu.multiply(n,m,m,x,inverse_metric(gpu,S,m,"S",0)):Row{};
+        fine_rhs(ao,cc,g,orthogonal?weighted:x,n,0,1,part);
         for(int t=0;t<8;++t) for(int j=0;j<p;++j) for(int u=0;u<8;++u)
             for(int i=0;i<w;++i) rhs[i+w*u+n*j]+=part[i+w*(u^t)+n*P[t][j]];
         std::vector<int> idx(n);
@@ -146,7 +151,68 @@ void fixed(CV& cv,const Cell& cell,const AO& ao,const CC& cc,int lp,const DS& ds
         #pragma omp parallel for
         for(int j=0;j<n;++j) for(int a=0;a<h;++a) for(int b=0;b<=a;++b)
             y[a*(a+1)/2+b+k*j]=occ[j+n*a]*occ[j+n*b]*(a==b?1.:std::sqrt(2.));
-        if(root) scan_factors(gpu,alpha,n,m,p,k,x,rhs,y,gpu.multiply(m,m,h,ct,C),direct_b,vi,ev);
+        if(std::getenv("RIRS_OCC"))
+        {
+            fine_rhs(ao,cc,g,x,n,0,1,part,&probes);
+            auto ref=gpu.multiply(k,p,p,direct_b,vi);
+            for(int mode:orthogonal?std::vector<int>{2}:std::vector<int>{0,1})
+            {
+                if(mode==1)
+                {
+                    Row yt(n*k);
+                    for(int i=0;i<n;++i) for(int j=0;j<k;++j) yt[i+n*j]=y[j+k*i];
+                    rhs=gpu.multiply(n,p,k,yt,direct_b);
+                }
+                auto gram=mode==1?gpu.multiply(n,n,h,occ,occ,true):gpu.multiply(n,n,m,orthogonal?weighted:x,x,true);
+                auto z=SphereFit().solve(gram,rhs,idx,n,p,1e-8);
+                auto fit=gpu.multiply(k,p,n,y,z);
+                long double norm=0,err=0;
+                std::vector<std::pair<double,int>> top;
+                for(int i=0;i<k*p;++i)
+                {
+                    double d=std::abs(fit[i]-direct_b[i]);
+                    norm+=direct_b[i]*direct_b[i];err+=d*d;
+                    if(top.size()<10 || d>top.back().first)
+                    {
+                        top.emplace_back(d,i);
+                        std::sort(top.rbegin(),top.rend());
+                        if(top.size()>10) top.pop_back();
+                    }
+                }
+                std::printf("BNORM,%d,%d,%.17g,%.17g\n",alpha,mode,top[0].first,std::sqrt(double(err/norm)));
+                for(auto entry:top)
+                {
+                    int i=entry.second,j=i%k,q=i/k;
+                    int a=int((std::sqrt(8.*j+1)-1)/2),b=j-a*(a+1)/2;
+                    int atom=std::upper_bound(g.aux.begin(),g.aux.end(),q)-g.aux.begin()-1;
+                    int t=g.type[atom],l=0,local=q-g.aux[atom];
+                    while(local>=int(cc[t][l].size())*(2*l+1))
+                    {
+                        local-=cc[t][l].size()*(2*l+1);
+                        ++l;
+                    }
+                    double scale=a==b?1.:std::sqrt(2.);
+                    std::printf("TOP,%d,%d,%d,%d,%d,%d,%s,%d,%.17g,%.17g,%.17g,%.17g\n",
+                        alpha,mode,a,b,q,atom,t==0?"Ba":t==1?"Ti":"O",l,direct_b[i]/scale,
+                        fit[i]/scale,(fit[i]-direct_b[i])/scale,entry.first);
+                }
+                fit=gpu.multiply(k,p,p,fit,vi);
+                long double lin[2]={},quad[2]={},base=0;
+                for(int j=0;j<p;++j) for(int a=0;a<h;++a) for(int b=0;b<=a;++b)
+                {
+                    int i=k*j+a*(a+1)/2+b;
+                    long double delta=fit[i]-ref[i];
+                    base-=.5L*ref[i]*ref[i]/ev[j];
+                    lin[a!=b]-=ref[i]*delta/ev[j];
+                    quad[a!=b]-=.5L*delta*delta/ev[j];
+                }
+                for(int pair:{0,1})
+                    std::printf("PAIR,%d,%d,%d,%.17Lg,%.17Lg,%.17Lg,%.17Lg\n",alpha,mode,pair,
+                        base,lin[pair],quad[pair],lin[pair]+quad[pair]);
+                std::fflush(stdout);
+            }
+        }
+        else if(root) scan_factors(gpu,alpha,n,m,p,k,x,rhs,y,gpu.multiply(m,m,h,ct,C),direct_b,vi,ev);
         else
         {
             auto z=SphereFit().solve(gpu.multiply(n,n,m,x,x,true),rhs,idx,n,p);

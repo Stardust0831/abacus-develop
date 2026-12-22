@@ -5,7 +5,7 @@ template<class CV,class Cell> Row fourier(CV&,const Cell&,int=0,int=1,bool=false
 
 template<class Basis,class Aux>
 void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,int n,
-              int rank,int size,Row& rhs)
+              int rank,int size,Row& rhs,const Points* check=nullptr)
 {
     using Fn=void(*)(cublasHandle_t,int,int,int,int,int,double*,double*,double*,double*,double*,double*,double*,double*);
     auto lib=dlopen(std::getenv("RIRS_LIB"),RTLD_NOW);
@@ -46,6 +46,46 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
     const int nr=256,na=3470,limit=16384;
     ModuleBase::Lebedev_laikov_grid leb(na);
     leb.generate_grid_points();
+    if(check)
+    {
+        int s=check->size();
+        Row images,device(s*m);
+        for(size_t j=0;j<g.images.size();++j)
+        {
+            Point c=g.centers[j];
+            int b=g.images[j].first,t=g.type[b];
+            images.insert(images.end(),{c.x,c.y,c.z,double(offsets[b]),double(counts[b]),
+                double(std::max(basis[t].size(),aux[t].size())-1),10.});
+        }
+        di.load(images);
+        phi.reserve(s*m); psi.reserve(s*p);
+        for(int fold:{0,1})
+        {
+            Row pts;
+            int outside=0;
+            for(auto q:*check)
+            {
+                bool wrap=false;
+                for(double* v:{&q.x,&q.y,&q.z})
+                {
+                    if(*v<0 || *v>=15.1) wrap=true;
+                    if(fold) *v-=15.1*std::floor(*v/15.1);
+                }
+                outside+=wrap;
+                pts.insert(pts.end(),{q.x,q.y,q.z,1.});
+            }
+            dq.load(pts);
+            batch(h,-1,m,p,s,images.size()/7,dq.data,di.data,dt.data,phi.data,psi.data,nullptr,nullptr,nullptr);
+            if(cudaMemcpy(device.data(),phi.data,device.size()*8,cudaMemcpyDeviceToHost)!=cudaSuccess)
+                throw std::runtime_error("point comparison");
+            double peak=0;
+            for(size_t i=0;i<x.size();++i) peak=std::max(peak,std::abs(x[i]-device[i]));
+            std::printf("POINT,%d,%d,%d,%.17g\n",s,fold,outside,peak);
+        }
+        cublasDestroy(h);
+        dlclose(lib);
+        return;
+    }
     for(int a=rank;a<nat;a+=size)
     {
         if((!n || std::getenv("RIRS_FIXED")) && a%8) continue;

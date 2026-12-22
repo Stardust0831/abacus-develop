@@ -72,6 +72,7 @@ extern "C" void fine_batch(cublasHandle_t handle,int n,int m,int p,int s,int cou
     cudaMemset(phi,0,sizeof(double)*s*m);
     cudaMemset(psi,0,sizeof(double)*s*p);
     sample_grid<<<dim3((s+127)/128,count),128>>>(points,s,images,tables,phi,psi);
+    if(n<0) return;
     const double one=1,zero=0;
     if(n==0)
     {

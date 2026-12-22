@@ -1,5 +1,56 @@
 # BTO40 raw three-center audit
 
+## Occupied-space and overlap controls
+
+Ideal BTO40 jobs 3852374 and 3852508 reused 3851724 C and the
+five-site translated grids with lambda 1e-8. No SCF ran. For 7440
+and 8928 points respectively, 2754 and 3335 were outside the cell.
+The maximum discrepancy over all 744 columns between X and the CUDA
+Phi sampler was 2.72005e-15 before folding and 2.04359e-15 after
+folding into the 15.1 bohr cube. This tests the combined image sums,
+real harmonics, normalization and Hermite interpolation at these points.
+The check uses the same image list with 10 bohr AO support.
+
+| basis | alpha | max packed error | relative F | cross eV | quadratic eV | total vs global V eV |
+|---|---:|---:|---:|---:|---:|---:|
+|744 AO|10|0.022030623006160432|0.00425657|-1.451261|-0.072692|-1.523953|
+|744 AO|12|0.022020300768462064|0.00423401|-1.766798|-0.066030|-1.832828|
+|160 occupied|10|0.000756125|0.000133334|0.00007768|-0.00003355|0.00004414|
+|160 occupied|12|0.000419104|0.000067754|0.00003179|-0.00001218|0.00001961|
+|744 orthogonal|10|0.0297841|0.00739386|-0.002582|-0.345388|-0.347971|
+|744 orthogonal|12|0.0284208|0.00627787|-3.739771|-0.273340|-4.013111|
+
+The previous 14-significant-digit norm.csv maxima agree with the
+17-digit replay. Zero-based (m,n,P) are (88,88,1674) on Ti atom 9
+and (4,4,1506) on Ti atom 8, both s channels. Exact and fitted
+values are 2.76126813 and 2.73923750, then 2.76095970 and 2.73893940.
+Diagonal pairs contribute -0.123215 and -0.145193 eV, off-diagonal
+pairs -1.400738 and -1.687635 eV. The packed index is
+m(m+1)/2+n+12880P. Off-diagonal entries carry sqrt(2) for ranking.
+
+Occupied Y uses the packed grid pair matrix transposed times direct B.
+Expanding B gives the weighted integral of the elementwise square
+of Xocc Phiocc^T. The Gram uses squared Xocc Xocc^T entries.
+Full orthogonalization uses X S^-1 Phi^T with no dropped S modes
+(minimum 7.55632e-5). The occupied improvement exceeds what changing
+the full-space metric achieved here. C^T S C agrees within 3.84e-7.
+The global V offset of -0.1191 mHa/atom versus native remains.
+
+test_occ_response.py checks an occupied-space directional variation.
+Frozen Z and density-updated Z give -322.263 and +283.540 respectively,
+each within 3e-8 relative of its own finite difference. Updating Z
+requires differentiating both the right-hand side and regularized
+Gram. Freezing the initial projector instead defines a different
+functional, with reference-orbital response required for ionic forces.
+No self-consistent energy or force conclusion follows yet.
+
+Run fixed.sbatch with RIRS_FACTORS=1 and RIRS_OCC=1, adding
+RIRS_ORTH=1 for the control. Run occ_results.py in
+/home/xjc/abacus-rirs-cp2k-runs/3852374-fixed with 3852508-fixed
+alongside. See points.csv, top.csv, pairs.csv, occ.csv and account.psv.
+Mode 0 is AO, 1 occupied and 2 full orthogonal. The two single-card
+jobs used 361+353=714 GPU seconds.
+
 ## Fixed density contraction and error decomposition
 
 Job 3852161 reused 3851724 Cocc and regenerated the same ideal
