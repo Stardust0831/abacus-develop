@@ -1,5 +1,33 @@
 # BTO40 raw three-center audit
 
+## Native density availability
+
+Job 3837789 retained neither AO density matrices nor LCAO coefficients
+for either geometry. The case output directories contain a scalar charge
+restart, eigenvalues and occupations, logs and metadata. DMK, DMR and
+LCAO wavefunction output were disabled. No matching orbitals or density
+matrices were found in the independent run archives. Job 3835398 maps
+to the excluded rirs4563 project in Slurm. Its inputs and density are
+unverified, so it cannot be substituted.
+
+Each Gamma occupation list has 160 doubly occupied states (320 electrons,
+nspin=1). For spin-summed D=2 Cocc Cocc^T, the intended tests are
+Cocc^T S Cocc=I, Tr(DS)=320 and D S D=2D. Without the occupied
+coefficients the scalar density restart cannot certify these identities
+or recover the original nonlocal exchange contraction. A closed-shell
+pair sum uses one copy per ordered spatial pair before HSE mixing.
+The saved SWEEP native values multiplied by 0.25 agree with the last
+printed E_exx within 7e-8 Ry. The latter values are -70.0962875132
+and -70.1080523376 Ry, giving -160.068649 meV distorted minus ideal
+from the printed eV columns. The native convolution extent was 1.5,
+omega was 0.11 inverse bohr. No 4.2 native control was available.
+
+No fixed-D global RI or path II energies were obtained. The relaxed
+SCFs below cannot separate global and grid errors. No new SCF or GPU
+job was launched. The 2160 GPU second allocation and 22879 overall
+remain intact. See fixed_native.csv and fixed_account.csv under
+/home/xjc/abacus-rirs-cp2k-runs.
+
 ## Path II potential check
 
 The ideal-cell check contracts the periodic plain auxiliary functions
