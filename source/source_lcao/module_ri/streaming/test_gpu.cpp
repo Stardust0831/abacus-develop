@@ -1,8 +1,18 @@
 #include "sphere_fit.h"
+#include "exchange.h"
 #include <cassert>
 int main()
 {
     rirs::GPU gpu;
+    // X = identity. Summing the two slabs gives K elementwise times D.
+    rirs::Row x{1,0,0,1}, d{2,3,3,5};
+    auto left=rirs::exchange(gpu,x,{1,0},{4,6},d,2,2,1);
+    auto right=rirs::exchange(gpu,x,{0,1},{6,8},d,2,2,1);
+    assert(left==rirs::Row({8,18,0,0}));
+    assert(right==rirs::Row({0,0,18,40}));
+    // Two columns of a three-point grid with non-symmetric D * local.
+    auto slab=rirs::exchange(gpu,{1,0,1,0,1,1},{1,0,1,1},rirs::Row(6,1),d,2,3,2);
+    assert(slab==rirs::Row({25,29,18,21}));
     rirs::Point period(15.1,15.1,15.1);
     assert(rirs::in_sphere({-14,15,0},period,1.2));
     assert(!rirs::in_sphere({7.55,7.55,7.55},period,13));

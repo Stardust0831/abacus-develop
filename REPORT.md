@@ -228,3 +228,107 @@ The build and GPU tests, both native SCFs and all four radii shared one
 four-card job on abacus-group. It ran 1020 seconds. Including previous
 jobs, 9590 + 4 × 1020 = 13670 GPU seconds (3.7972 GPU hours), leaving
 40330 GPU seconds (11.2028 GPU hours). BTO135 remained paused.
+
+## Stage 2. Distorted BTO135
+
+The input is the non-repeated distorted 3 × 3 × 3 cell. The experiment
+constructs an ideal reference by rounding the atomic image centers to
+the 3.775 bohr half lattice of this specific structure. Each atom carries
+its own ideal alpha 10 offsets to the actual distorted positions. The
+13 bohr sphere uses Gamma minimum-image distances. The 22.65 bohr cube
+has a maximum minimum-image distance of 19.615 bohr. Coverage and
+accuracy cannot be inferred from the smaller cell.
+
+With ABACUS_RIRS135 enabled the native radial tables are initialized,
+but the normal full LibRI ion cache is bypassed. The benchmark runs
+once the first semilocal density converges, then exits the outer loop.
+Do not use the final total energy as an HSE SCF result. Three timed
+evaluations use that same density. Each assembles the distributed
+density, evaluates the grid density, multiplies by the bilateral
+kernel, forms the AO exchange matrix and reduces it across ranks.
+The reported raw exchange energy excludes the 0.25 mixing factor.
+
+The kernel timer includes ideal point generation, AO sampling, local
+fits using streamed LRI_CV images, V projection, and distributed kernel
+assembly. It excludes preparation of the density and native radial
+tables. Cross and Dunlap contractions are not timed here. The full
+kernel is split into contiguous column slabs. Ranks own atom indices
+congruent to their rank modulo four and broadcast their local Z tiles.
+The GPU handles GEMMs and Cholesky. CPU work includes image enumeration,
+integral projection bookkeeping, scaling, slab accumulation, the
+pointwise kernel product and MPI communication.
+
+Run `sbatch "$d/stage2.sbatch"` after the dependency probe, with
+`cases/BaTiO3-135-dist` present. Run
+`python3 "$d/stage2_results.py" "$job-BaTiO3-135-dist"` to check partitioning
+and summarize measurements. GPU memory and utilization come from
+nvidia-smi polling at approximately 0.5 second intervals. RSS sums
+simultaneous process samples, which can count shared pages more than
+once. The Slurm batch memory metric is listed separately.
+
+### Validation
+
+Job 3838087 is excluded from performance and energy results. A redundant
+transpose of the density projection changed the layout of multi-column
+tiles. The largest antisymmetric matrix difference was 0.5523 even
+though all three energies agreed. The regression now includes a
+three-point, two-column sample with a hand-computed answer, in addition
+to the two single-column tests. The corrected implementation uses
+X (D X_local^T) with no transpose of the intermediate. The analysis
+script rejects the original job's output. This failed trial consumed
+684 × 4 = 2736 GPU seconds and is included in the budget.
+
+### Historical comparison
+
+The dispatch supplied a 73 minute (4380 second) single-GPU kernel
+construction for 195 and a LibRI GPU out-of-memory result at 62 GiB.
+Neither historical job was rerun or accessed. The timer boundaries,
+algorithm and GPU count differ, and the benchmark bypasses full native
+LibRI object construction. These comparisons cover elapsed kernel time
+and completion under the stated memory allocation only. There is no
+matched speedup or HSE SCF accuracy measurement for BTO135.
+
+### Accepted job 3838157
+
+Open-SAI 16V100, abacus-group, flood-gpu, four V100s, 32 CPUs and
+60 GiB host allocation. The semilocal density converged in 22 steps
+to a residual of 8.0233e-9. Of 25110 points for 2511 AOs, each fit
+included 18139 to 18896 points (72.2 to 75.3 percent). No center
+covered the whole cell.
+
+| Kernel phase | Seconds |
+|---|---:|
+| Grid and AO samples | 6.794412 |
+| C projection, local fits and Z broadcast | 219.660034 |
+| V and V Z^T | 80.133535 |
+| Slab assembly and distribution | 136.535207 |
+| Total | 443.123189 |
+
+The four-GPU kernel took 7.39 minutes versus the historical 73 minutes
+on one GPU. The three fixed-density EXX times were 2.748285, 2.696885
+and 2.791154 seconds (mean 2.745441). Each returned −931.073569319924
+Ry before mixing. The largest absolute matrix asymmetry was 2.97e-14.
+ABACUS reported 652 seconds. MPI launch through exit took 654.122 s,
+including density preparation and teardown. Slurm recorded 701 s with
+incremental compilation and tests. These are separate timing scopes.
+
+| Rank | PCI | Atoms | Columns [start,end) | Points per fit | Peak GPU MiB | Peak utilization |
+|---:|---|---:|---|---|---:|---:|
+| 0 | 05:00.0 | 34 | 0,6277 | 18139–18840 | 6654 | 100% |
+| 1 | 08:00.0 | 34 | 6277,12555 | 18147–18798 | 6626 | 100% |
+| 2 | 0c:00.0 | 34 | 12555,18832 | 18145–18798 | 6626 | 100% |
+| 3 | 0d:00.0 | 33 | 18832,25110 | 18147–18896 | 6686 | 100% |
+
+The four process RSS samples peaked together at 48743156 KiB
+(46.485 GiB). Slurm batch MaxRSS was 37853968 KiB (36.100 GiB).
+This configuration completed within 60 GiB despite the historical
+LibRI GPU failure at 62 GiB. All four process write_bytes deltas
+were zero in both kernel and EXX intervals. Slurm batch MaxDiskWrite
+was 258.60M including build and output activity. Process counters do
+not cover every possible network filesystem write.
+
+Raw evidence is in /home/xjc/abacus-rirs-cp2k-runs/3838157-BaTiO3-135-dist
+and the adjacent slurm-3838157.out. Stage 2 used 4 × (684 + 701) = 5540
+GPU seconds including the discarded run. Cumulative use was 13670 +
+5540 = 19210 GPU seconds (5.3361 GPU hours). The remaining allowance is
+54000 − 19210 = 34790 GPU seconds (9.6639 GPU hours).
