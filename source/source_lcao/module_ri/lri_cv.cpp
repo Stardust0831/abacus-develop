@@ -7,6 +7,8 @@
 #include "lri_cv.h"
 #ifdef __CUDA
 #include "streaming/raw_probe.h"
+#include "streaming/fourier.h"
+#include "streaming/periodic_probe.h"
 #endif
 #include "lri_cv_tools.h"
 #include "exx_abfs_ctor_orbs.h"
@@ -118,11 +120,20 @@ void LRI_CV<Tdata>::set_orbitals(
 #ifdef __CUDA
         if(std::getenv("ABACUS_RAW_PROBE"))
         {
+            if(std::getenv("RIRS_FOURIER"))
+            {
+                for(int t=0;t<3;++t) std::printf("SUPPORT,%d,%.12g\n",t,cal_V_Rcut(t,t));
+                rirs::fourier(*this,ucell);
+                MPI_Finalize();
+                std::exit(0);
+            }
             Matrix_Orbs21 plain;
             plain.MGT=MGT;
             plain.init(this->abfs,this->lcaos,this->lcaos,ucell,orb,kmesh_times);
             plain.init_radial_table();
-            rirs::probe(this->lcaos,this->abfs,this->abfs_ccp,this->index_lcaos,this->index_abfs,
+            if(std::getenv("RIRS_PERIODIC"))
+                rirs::periodic_probe(*this,ucell,lcaos,index_lcaos,index_abfs,plain,m_abfslcaos_lcaos);
+            else rirs::probe(this->lcaos,this->abfs,this->abfs_ccp,this->index_lcaos,this->index_abfs,
                         plain,this->m_abfslcaos_lcaos,ucell.lat0);
             MPI_Finalize();
             std::exit(0);

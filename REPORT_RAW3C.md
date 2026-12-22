@@ -1,6 +1,116 @@
 # BTO40 raw three-center audit
 
-## Follow-up quadrature experiment
+## Reciprocal metric audit
+
+Ideal BTO40, 15.1 bohr cube, volume 3442.951 bohr cubed. The Gamma
+transform uses ABACUS real harmonics, Simpson integration on the native
+radial mesh with rab, spherical Bessel functions, 4 pi (-i)^l and
+exp(-i G.R). One representative of each nonzero +/-G pair contributes
+twice with real and imaginary columns. The same columns divided by
+sqrt(volume) give M and, weighted by the square root of
+4 pi (1-exp(-G^2/(4 omega^2)))/G^2, V. The zero mode uses pi/omega^2
+at omega=0.11 inverse bohr. The 25 percent exchange factor is excluded.
+No eigenvalue clipping is applied. Rank counts magnitudes above
+1e-12 times the largest eigenvalue.
+
+| integer radius | G max | max abs M minus native | max abs V change | V minimum |
+|---:|---:|---:|---:|---:|
+|16|6.658|0.70955|initial|2.25908e-6|
+|24|9.987|0.09847|0.14231|3.99746e-6|
+|32|13.315|0.001221|0.01051|4.75323e-6|
+|40|16.644|1.63134e-6|7.95968e-5|4.76070e-6|
+|52|21.637|4.42399e-7|4.35259e-8|4.76080e-6|
+|68|28.295|6.86942e-8|8.27512e-9|4.76082e-6|
+|80|33.288|1.54527e-8|7.34701e-10|4.76082e-6|
+|100|41.610|3.76800e-9|1.60433e-10|4.76082e-6|
+|120|49.933|3.76801e-9|9.49729e-12|4.76082e-6|
+
+M and V both have rank 4504 and zero negative eigenvalues at every
+radius. The final M change is 1.47107e-9. The maximum discrepancy
+plateaus near 3.77e-9 over the last two radii. The 1e-12 agreement target
+was missed. Radial integration and native table error remain unresolved.
+At radius 120 the spectral condition numbers are approximately
+1.40e6 for M and 9.29e8 for V. This check constrains
+normalization, phase and indexing errors independently of the V table.
+
+The old V has 310 strictly negative modes, minimum -9.357365,
+maximum asymmetry 4.97e-14 and max absolute difference 7.40916 from
+the reciprocal matrix. The convolved Ba s function still has magnitude
+0.390902 at the 15 bohr boundary. Changing only exx_ccp_rmesh_times
+to 3 extends the boundary to 30.02 bohr and reduces this to 0.00023536.
+V then has 16 negative modes, minimum -0.002593 and maximum entry
+error 0.00135645. Both table ranges (25 and 40.02 bohr) fit within
+the enumerated +/-4 cells per axis. The radius experiment implicates
+convolution truncation as the dominant cause. Residual errors remain.
+
+## Periodic grid
+
+The probe uses the actual ideal structure and the compact pair switch
+of the SCF implementation. Five sites represent eight translations
+each. For a grid sphere of radius R, centers beyond 2R+5 cannot
+affect any surviving weight with a 2.5 bohr switch. Localized test
+integrals sum translated copies of a fixed pair, keeping the two
+orbitals on the same translated pair. The first four functions give
+16 matrix elements per species. The fine probe adds a last-index test.
+
+| radius | radial x angular | volume error | max on-site M sample | max plain endpoint | max screened endpoint |
+|---:|---:|---:|---:|---:|---:|
+|7|40 x 302|5.90017|0.002492|1.64e-5|5.10e-4|
+|10|40 x 302|5.90551|0.007718|1.64e-5|5.11e-4|
+|10|80 x 590|0.77503|3.05e-4|1.71e-6|6.59e-5|
+|10|128 x 1202|0.04931|2.53e-5|1.03e-7|4.13e-6|
+|10|192 x 2030|0.003774|1.74e-6|7.44e-9|3.38e-7|
+|10|256 x 3470|0.0001483|6.53e-8|2.91e-10|2.10e-8|
+
+The first two rows use uniform midpoints. Subsequent rows use
+r=R(1-cos(pi u))/2 and the corresponding Jacobian.
+
+Job 3846313 checked complete on-site blocks and all auxiliary and AO
+indices on one directed representative bond per species at 256 x 3470.
+All 351 AO products per bond were checked against Matrix_Orbs21.
+The screened reference shares the native radial truncation. Agreement
+with that reference does not establish the long-range accuracy of V.
+
+| center | M entries | max M | entries per endpoint table | max plain | max screened |
+|---|---:|---:|---:|---:|---:|
+|Ba to O|35344|2.7360e-7|65988|1.7362e-9|4.7679e-8|
+|Ti to O|28224|1.4507e-7|58968|3.0022e-9|6.0585e-8|
+|O to Ti|4761|7.0561e-8|24219|1.7013e-9|6.0223e-8|
+
+Job 3846432 formed the complete Gamma M from periodic auxiliary sums
+on the same 10 bohr cosine grid. The five representative site Grams
+were translated by the eight Ba-site permutations before comparison
+with the native image sum. All 20,286,016 entries passed 1e-6.
+The maximum absolute errors by row species were Ba 3.09248e-7,
+Ti 3.20671e-7 and O 9.57806e-8. This translation reduction is specific
+to ideal BTO40. No distorted-grid check was made.
+
+## Scope and accounting for the reciprocal audit
+
+The reciprocal implementation is a diagnostic. The SCF kernel still
+uses the old metric and coarse grid. No new SCF, exchange spectrum,
+alpha trend or force result is claimed. The tighter reciprocal M check
+remains open. The 396 GPU seconds for five sites include build and
+startup. Scaling that entire time by 40/5 gives a rough 3168 GPU seconds
+per distorted geometry for a comparable grid pass. Two independent
+distorted passes alone would project to 6336 GPU seconds, above the
+5459 remaining here. This is a planning estimate, not a lower bound.
+Sharing sampled blocks across alphas and distributing the reciprocal
+Gram would be needed to reduce the risk of running out of time.
+
+All jobs used one paid V100. Including the failed compile, the charge
+was 45+197+281+298+398+343+394+495+694+396 = 3541 GPU seconds.
+9000-3541 = 5459 left in this step and 34959-3541 = 31418 overall.
+Raw records are in /home/xjc/abacus-rirs-cp2k-runs/fourier_account.psv
+and probe_JOBID.csv there. Run streaming/test_fourier.py with that
+directory as working directory. Use raw.sbatch with RIRS_RAW=I and
+RIRS_FOURIER=1 for the reciprocal probe, adding RIRS_HIGH_G=1 for
+80/100/120 or RIRS_EXTENT=3 for the longer convolution. For the grid
+use RIRS_PERIODIC=1 with RIRS_FINE=1 and either RIRS_ALL=1 for all
+endpoint channels or RIRS_CELL_M=1 for the full periodic overlap.
+Allow 22 minutes for the high-G job and 35 minutes for grid probes.
+
+## Earlier coarse-grid SCF experiment
 
 All eight SCFs completed on four V100s. None passed the gate.
 The new path samples periodic AO and auxiliary image sums, contracts

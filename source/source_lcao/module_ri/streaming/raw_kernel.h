@@ -22,6 +22,13 @@ inline Row inverse_metric(GPU& gpu,Row a,int p,const char* label,int rank)
     cudaMemcpy(ev.data(),w.data,p*sizeof(double),cudaMemcpyDeviceToHost);
     cudaMemcpy(a.data(),d.data,a.size()*sizeof(double),cudaMemcpyDeviceToHost);
     cusolverDnDestroy(h);
+    if(std::getenv("RIRS_FOURIER"))
+    {
+        std::printf("SPECTRUM,%s,%.14g,%.14g,%ld,%ld\n",label,ev.front(),ev.back(),
+            long(std::count_if(ev.begin(),ev.end(),[](double x){return x<0;})),
+            long(std::count_if(ev.begin(),ev.end(),[&](double x){return std::abs(x)>ev.back()*1e-12;})));
+        return {};
+    }
     Row scaled=a;
     int omitted=0;
     for(int j=0;j<p;++j)

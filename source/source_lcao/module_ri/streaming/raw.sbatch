@@ -15,4 +15,7 @@ export ABACUS_RAW_PROBE=1
 exe=$PWD/build/abacus_std_gpu
 cp -r cases/BaTiO3-40 "$SLURM_JOB_ID-probe"
 cd "$SLURM_JOB_ID-probe"
+if [[ -n ${RIRS_EXTENT:-} ]]; then
+    printf '\nexx_ccp_rmesh_times %s\n' "$RIRS_EXTENT" >> INPUT
+fi
 mpirun -np 1 --bind-to none "$exe" > stdout
