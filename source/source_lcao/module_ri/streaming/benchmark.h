@@ -56,7 +56,17 @@ void benchmark(CV& cv, const Cell& cell, const Orbitals& basis, int lp, double c
     std::vector<Tile> tile(nat);
     Points pts(n);
     Points offsets(n);
-    if (cache && !cache->offsets.empty()) offsets=cache->offsets;
+    const bool reuse=cache && !cache->offsets.empty();
+    if (reuse)
+    {
+        if (cache->ao!=g.ao) throw std::invalid_argument("changed orbital layout");
+        offsets=std::move(cache->offsets);
+        cache->tiles.clear();
+        Row().swap(cache->x);
+        Row().swap(cache->kernel);
+        Row().swap(cache->local);
+        cache->densities.clear();
+    }
     Row x(size_t(n)*m);
     int owned=0;
     for (int a=rank;a<nat;a+=size)
@@ -64,7 +74,7 @@ void benchmark(CV& cv, const Cell& cell, const Orbitals& basis, int lp, double c
         const int first=10*g.ao[a],count=10*g.width(a);
         ++owned;
         auto atom=std::find(g.images.begin(),g.images.end(),Image{a,{0,0,0}})-g.images.begin();
-        if (!cache || cache->offsets.empty())
+        if (!reuse)
         {
             auto ref=ideal.grid(a,10,la,lp,cutoff,basis);
             for (int i=0;i<count;++i) offsets[first+i]=ref[i]-ideal.centers[atom];
@@ -188,8 +198,8 @@ void benchmark(CV& cv, const Cell& cell, const Orbitals& basis, int lp, double c
         cache->x=std::move(x);
         cache->differentiated=false;
         cache->densities.clear();
-        std::printf("POLARON build rank=%d atoms=%d grid=%d support=%d,%d seconds=%.6f bytes=%lld\n",
-                    rank,owned,n,minpts,maxpts,built-start,construction_io-io);
+        std::printf("POLARON build rank=%d atoms=%d grid=%d support=%d,%d seconds=%.6f bytes=%lld reuse=%d pci=%s\n",
+                    rank,owned,n,minpts,maxpts,built-start,construction_io-io,int(reuse),pci);
         return;
     }
     double seconds[3],energy[3],asymmetry=0;

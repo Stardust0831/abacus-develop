@@ -7,6 +7,7 @@ template<class D, class Ex>
 void update(Kernel& k, const D& ds, Ex& ex)
 {
     const double start=barrier(k.comm);
+    const auto io=writes();
     int rank;
     MPI_Comm_rank(k.comm,&rank);
     const int m=k.ao.back(),n=k.x.size()/m,w=k.local.size()/m;
@@ -59,6 +60,8 @@ void update(Kernel& k, const D& ds, Ex& ex)
         k.densities.push_back(std::move(d));
     }
     double elapsed=barrier(k.comm)-start;
-    if (!rank) std::printf("POLARON spins=%zu seconds=%.6f raw_Ry=%.15g\n",ds.size(),elapsed,ex.Eexx);
+    long long bytes=writes()-io;
+    MPI_Allreduce(MPI_IN_PLACE,&bytes,1,MPI_LONG_LONG,MPI_SUM,k.comm);
+    if (!rank) std::printf("POLARON spins=%zu seconds=%.6f raw_Ry=%.15g bytes=%lld\n",ds.size(),elapsed,ex.Eexx,bytes);
 }
 } // namespace rirs

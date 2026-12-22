@@ -31,8 +31,10 @@ for job in sys.argv[1:]:
         if not final or not scf:
             continue
         energies[case]=float(final[-1])
+        outer=re.findall(r"deltaE \(eV\) from outer loop:\s+(\S+)",stdout)
         rows.append([case,final[-1],scf[-1][0],scf[-1][1].split()[-2],
-                     stdout.count("POLARON build rank=0"),stdout.count("Updating EXX")])
+                     stdout.count("POLARON build rank=0"),stdout.count("Updating EXX"),
+                     outer[-1] if outer else ""])
         if "#TOTAL-FORCE" in data:
             forces[case]={}
             for line in data.rsplit("#TOTAL-FORCE",1)[1].splitlines()[4:]:
@@ -44,7 +46,7 @@ for job in sys.argv[1:]:
         if "#TOTAL-STRESS" in data:
             stress[case]=[float(v) for line in data.rsplit("#TOTAL-STRESS",1)[1].splitlines()[4:7]
                           for v in line.split()]
-write("scf","case energy_eV last_iter last_drho builds updates",rows)
+write("scf","case energy_eV last_iter last_drho builds updates last_printed_outer_dE_eV",rows)
 write("steps","case iteration spins seconds raw_Ry",steps)
 write("stress","case xx xy xz yx yy yz zx zy zz",([k,*v] for k,v in stress.items()))
 ref="3840100-BaTiO3-40-dist"

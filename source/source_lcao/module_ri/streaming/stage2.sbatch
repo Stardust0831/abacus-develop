@@ -19,6 +19,10 @@ cp -r cases/BaTiO3-135-dist "$dir"
 cd "$dir"
 if [[ -n ${ABACUS_POLARON:-} ]]; then
     printf '\ncal_force 1\ncal_stress 1\n' >> INPUT
+    if [[ -n ${RELAX_STEPS:-} ]]; then
+        sed -i 's/^calculation scf$/calculation relax/' INPUT
+        printf 'relax_nmax %s\n' "$RELAX_STEPS" >> INPUT
+    fi
 else
     export ABACUS_RIRS135=1
 fi
@@ -27,7 +31,12 @@ gpu=$!
 (
     while true
     do
-        ps -u "$USER" -o pid=,rss=,comm= | awk '$3=="abacus_std_gpu"{print systime(),$1,$2}'
+        ps -u "$USER" -o pid=,rss=,comm= | while read -r pid kib comm
+        do
+            if [[ $comm == abacus_std_gpu && /proc/$pid/cwd -ef "$PWD" ]]; then
+                printf '%(%s)T %s %s\n' -1 "$pid" "$kib"
+            fi
+        done
         sleep 0.5
     done
 ) > rss.log &

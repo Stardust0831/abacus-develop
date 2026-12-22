@@ -15,17 +15,36 @@ with (directory / "gpu.csv").open() as source:
 
 peak = 0
 sample = {}
+pids = set()
 for line in (directory / "rss.log").read_text().splitlines():
     timestamp, pid, rss = line.split()
+    pids.add(pid)
     if pid in sample:
         sample.clear()
     sample[pid] = int(rss)
     if len(sample) == 4:
         peak = max(peak, sum(sample.values()))
         sample.clear()
-if not peak:
-    raise ValueError("missing complete RSS sample")
+if not peak or len(pids)!=4:
+    raise ValueError("expected samples from four distinct processes")
 print(f"Peak simultaneous process RSS {peak} KiB, {peak/2**20:.3f} GiB")
+lines=(directory/"stdout").read_text().splitlines()
+builds=[dict(field.split("=") for field in line.split()[2:])
+        for line in lines if line.startswith("POLARON build ")]
+if builds:
+    for i,v in enumerate(builds):
+        rank=int(v["rank"])
+        assert int(v["atoms"])==len(range(rank,135,4))
+        if "reuse" in v:
+            assert int(v["reuse"])==int(i>=4)
+    assert len(builds)%4==0
+    for i in range(0,len(builds),4):
+        assert {int(v["rank"]) for v in builds[i:i+4]}==set(range(4))
+    print("GPU peaks MiB and percent",gpu)
+    for line in lines:
+        if "POLARON" in line:
+            print(line)
+    sys.exit(0)
 ranks = {}
 energies = []
 verified_matrix = False
