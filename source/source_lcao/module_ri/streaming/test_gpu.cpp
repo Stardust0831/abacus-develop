@@ -7,6 +7,9 @@ int main()
     rirs::GPU gpu;
     // X = identity. Summing the two slabs gives K elementwise times D.
     rirs::Row x{1,0,0,1}, d{2,3,3,5};
+    rirs::Row grad(4);
+    rirs::cross_gradient(gpu,grad,d,{2,1},{3,4},2,2,0,1,1);
+    assert(grad==rirs::Row({33,68,6,12}));
     auto left=rirs::exchange(gpu,x,{1,0},{4,6},d,2,2,1);
     auto right=rirs::exchange(gpu,x,{0,1},{6,8},d,2,2,1);
     assert(left==rirs::Row({8,18,0,0}));

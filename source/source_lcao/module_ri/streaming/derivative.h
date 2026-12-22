@@ -33,6 +33,7 @@ template<class CV,class Cell,class Basis,class Ex>
 void differentiate(Kernel& k,CV& cv,const Cell& cell,const Basis& basis,double cutoff,Ex& ex)
 {
     if(k.differentiated) return;
+    if(k.dunlap) throw std::invalid_argument("Dunlap derivatives unavailable");
     const double start=barrier(k.comm);
     const auto io=writes();
     int rank,size;

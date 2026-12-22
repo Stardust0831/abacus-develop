@@ -29,6 +29,21 @@ void update(Kernel& k, const D& ds, Ex& ex)
             }
         MPI_Allreduce(MPI_IN_PLACE,d.data(),d.size(),MPI_DOUBLE,MPI_SUM,k.comm);
         Row h=exchange(gpu,k.x,k.local,k.kernel,d,m,n,w);
+        if(k.dunlap)
+        {
+            auto y=gpu.multiply(n,m,m,k.x,d);
+            Row grad(y.size()),xt(y.size());
+            for(size_t a=0;a<k.tiles.size();++a)
+            {
+                const auto& t=k.tiles[a];
+                if(!t.folded.empty())
+                    cross_gradient(gpu,grad,y,t.folded,t.vz,n,m,k.ao[a],k.ao[a+1]-k.ao[a],t.vz.size()/n);
+            }
+            for(int j=0;j<m;++j)
+                for(int i=0;i<n;++i) xt[j+i*m]=k.x[i+j*n];
+            auto cross=gpu.multiply(m,m,n,xt,grad);
+            for(size_t i=0;i<h.size();++i) h[i]=cross[i]-h[i];
+        }
         MPI_Allreduce(MPI_IN_PLACE,h.data(),h.size(),MPI_DOUBLE,MPI_SUM,k.comm);
         ex.Eexx-=(ds.size()==1?2.:1.)*std::inner_product(h.begin(),h.end(),d.begin(),0.);
         for (int a=0;a+1<int(k.ao.size());++a)

@@ -7,7 +7,7 @@ namespace rirs
 struct Tile
 {
     std::vector<int> index;
-    Row z, vz;
+    Row z, vz, folded;
 };
 
 inline double barrier(MPI_Comm comm)
@@ -26,6 +26,7 @@ struct Kernel
     std::vector<int> ao;
     MPI_Comm comm;
     bool differentiated=false;
+    bool dunlap=false;
 };
 
 template<class CV, class Cell, class Orbitals, class Density>
@@ -110,6 +111,7 @@ void benchmark(CV& cv, const Cell& cell, const Orbitals& basis, int lp, double c
         for (int j=0;j<m;++j)
             for (int i=0;i<r;++i) phi[i+j*r]=x[t.index[i]+j*n];
         Row rhs=project(gpu,phi,folded,r,m,g.ao[a],w,p);
+        if(cache && cache->dunlap) t.folded=std::move(folded);
         Row gram=gpu.multiply(r,r,m,phi,phi,true);
         std::vector<int> local_index(r);
         std::iota(local_index.begin(),local_index.end(),0);

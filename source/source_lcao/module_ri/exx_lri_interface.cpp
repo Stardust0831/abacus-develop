@@ -102,9 +102,12 @@ void Exx_LRI_Interface<T, Tdata>::cal_exx_ions(const UnitCell& ucell, const Inpu
     {
         if (!std::is_same<Tdata,double>::value || input.nspin>2 || input.symmetry!="-1" ||
             this->exx_ptr->p_kv->get_nkstot_nospin()!=1 || this->exx_ptr->p_kv->kvec_d[0].norm()>1e-12 ||
-            this->exx_ptr->exx_objs.size()!=1 || std::string(std::getenv("ABACUS_POLARON"))!="bilateral")
-            throw std::invalid_argument("expected real Gamma bilateral EXX without symmetry");
+            this->exx_ptr->exx_objs.size()!=1)
+            throw std::invalid_argument("expected real Gamma EXX without symmetry");
         if (!polaron) polaron=std::make_shared<rirs::Kernel>();
+        const std::string mode=std::getenv("ABACUS_POLARON");
+        if(mode!="bilateral" && mode!="dunlap") throw std::invalid_argument("unknown polaron mode");
+        polaron->dunlap=mode=="dunlap";
         polaron->cell=&ucell;
         rirs::real_only(std::is_same<Tdata,double>{}, [&](auto tag) {
             auto& ex=static_cast<Exx_LRI<decltype(tag)>&>(*this->exx_ptr);
