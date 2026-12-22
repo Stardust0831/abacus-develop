@@ -13,6 +13,12 @@ int main()
     // Two columns of a three-point grid with non-symmetric D * local.
     auto slab=rirs::exchange(gpu,{1,0,1,0,1,1},{1,0,1,1},rirs::Row(6,1),d,2,3,2);
     assert(slab==rirs::Row({25,29,18,21}));
+    auto energy=[&](double t) {
+        rirs::Row density{2+t,3,3,5};
+        auto h=rirs::exchange(gpu,x,x,{4,6,6,8},density,2,2,2);
+        return -std::inner_product(h.begin(),h.end(),density.begin(),0.);
+    };
+    assert(std::abs((energy(1e-4)-energy(-1e-4))/2e-4+16)<1e-7);
     rirs::Point period(15.1,15.1,15.1);
     assert(rirs::in_sphere({-14,15,0},period,1.2));
     assert(!rirs::in_sphere({7.55,7.55,7.55},period,13));

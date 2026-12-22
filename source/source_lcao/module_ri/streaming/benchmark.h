@@ -16,9 +16,20 @@ inline double barrier(MPI_Comm comm)
     return MPI_Wtime();
 }
 
+struct Kernel
+{
+    Row x,local,kernel;
+    Points offsets,points;
+    std::vector<Tile> tiles;
+    std::vector<Row> densities;
+    std::vector<int> ao;
+    MPI_Comm comm;
+    bool differentiated=false;
+};
+
 template<class CV, class Cell, class Orbitals, class Density>
 void benchmark(CV& cv, const Cell& cell, const Orbitals& basis, int lp, double cutoff,
-               const Density& density, MPI_Comm comm)
+               const Density& density, MPI_Comm comm, Kernel* cache=nullptr)
 {
     int rank,size,device;
     MPI_Comm_rank(comm,&rank);
@@ -33,8 +44,8 @@ void benchmark(CV& cv, const Cell& cell, const Orbitals& basis, int lp, double c
     int la=0;
     for (const auto& t:basis) la=std::max(la,int(t.size())-1);
     const int nat=cell.nat,m=g.ao.back(),n=10*m;
-    if (nat!=135 || size!=4 || m!=2511)
-        throw std::invalid_argument("expected BTO135 on four ranks");
+    if (size!=4 || (nat!=135 && nat!=40 && nat!=5))
+        throw std::invalid_argument("expected Gamma BTO on four ranks");
     Point periods=cell.lat0*Point(cell.latvec.e11,cell.latvec.e22,cell.latvec.e33);
     Geometry ideal=g;
     for (Point& pt:ideal.centers)
@@ -42,16 +53,22 @@ void benchmark(CV& cv, const Cell& cell, const Orbitals& basis, int lp, double c
             *coord=std::round(*coord/3.775)*3.775;
     std::vector<Tile> tile(nat);
     Points pts(n);
+    Points offsets(n);
+    if (cache && !cache->offsets.empty()) offsets=cache->offsets;
     Row x(size_t(n)*m);
     int owned=0;
     for (int a=rank;a<nat;a+=size)
     {
         const int first=10*g.ao[a],count=10*g.width(a);
         ++owned;
-        auto p=ideal.grid(a,10,la,lp,cutoff,basis);
         auto atom=std::find(g.images.begin(),g.images.end(),Image{a,{0,0,0}})-g.images.begin();
-        Point shift=g.centers[atom]-ideal.centers[atom];
-        for (auto& pt:p) pt+=shift;
+        if (!cache || cache->offsets.empty())
+        {
+            auto ref=ideal.grid(a,10,la,lp,cutoff,basis);
+            for (int i=0;i<count;++i) offsets[first+i]=ref[i]-ideal.centers[atom];
+        }
+        Points p(count);
+        for (int i=0;i<count;++i) p[i]=g.centers[atom]+offsets[first+i];
         std::copy(p.begin(),p.end(),pts.begin()+first);
         Row values=g.samples(p,cutoff,basis);
         for (int j=0;j<m;++j)
@@ -150,12 +167,28 @@ void benchmark(CV& cv, const Cell& cell, const Orbitals& basis, int lp, double c
                        slab.size(),MPI_DOUBLE,MPI_SUM,owner,comm);
         }
     }
-    tile.clear();
+    if (!cache) tile.clear();
     Row local(size_t(width)*m);
     for (int i=0;i<width;++i)
         for (int j=0;j<m;++j) local[j+i*m]=x[begin+i+j*n];
     const double built=barrier(comm);
     const auto construction_io=writes();
+    if (cache)
+    {
+        cache->comm=comm;
+        cache->ao=g.ao;
+        cache->offsets=std::move(offsets);
+        cache->points=std::move(pts);
+        cache->tiles=std::move(tile);
+        cache->kernel=std::move(kernel);
+        cache->local=std::move(local);
+        cache->x=std::move(x);
+        cache->differentiated=false;
+        cache->densities.clear();
+        std::printf("POLARON build rank=%d atoms=%d grid=%d support=%d,%d seconds=%.6f bytes=%lld\n",
+                    rank,owned,n,minpts,maxpts,built-start,construction_io-io);
+        return;
+    }
     double seconds[3],energy[3],asymmetry=0;
     for (int step=0;step<3;++step)
     {
