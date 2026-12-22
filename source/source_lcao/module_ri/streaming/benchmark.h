@@ -3,6 +3,7 @@
 #include "exchange.h"
 #include "cluster.h"
 #include "raw_kernel.h"
+#include "fourier.h"
 
 namespace rirs
 {

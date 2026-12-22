@@ -11,7 +11,7 @@ inline double error(const Row& a,const Row& b)
 }
 
 template<class CV,class Cell>
-void fourier(CV& cv,const Cell& cell)
+Row fourier(CV& cv,const Cell& cell,int rank,int size,bool production)
 {
     GPU gpu;
     Geometry g(cell,cv,60);
@@ -30,6 +30,7 @@ void fourier(CV& cv,const Cell& cell)
     {
         Point c=cell.lat0*cell.atoms[g.type[a]].tau[cell.iat2ia[a]];
         centers.push_back(c);
+        if(production) continue;
         auto blocks=cv.cal_Vs(cell,{a},g.images,{{"writable_Vws",false}});
         for(auto& e:blocks[a])
         {
@@ -52,10 +53,13 @@ void fourier(CV& cv,const Cell& cell)
     double asym=0;
     for(int i=0;i<p;++i)
         for(int j=0;j<p;++j) asym=std::max(asym,std::abs(old[i+p*j]-old[j+p*i]));
-    std::printf("CHECK asym=%.12g volume=%.12g\n",asym,cell.omega);
-    inverse_metric(gpu,old,p,"old",0);
+    if(!production)
+    {
+        std::printf("CHECK asym=%.12g volume=%.12g\n",asym,cell.omega);
+        inverse_metric(gpu,old,p,"old",0);
+    }
     int prev=-1;
-    const std::vector<int> limits=std::getenv("RIRS_HIGH_G")
+    const std::vector<int> limits=production?std::vector<int>{68}:std::getenv("RIRS_HIGH_G")
         ?std::vector<int>{80,100,120}:std::vector<int>{16,24,32,40,52,68,80};
     for(int limit:limits)
     {
@@ -90,7 +94,7 @@ void fourier(CV& cv,const Cell& cell)
                     }
         }
         Row before=V,mbefore=M;
-        for(int start=0;start<int(dirs.size());start+=2048)
+        for(int start=2048*rank;start<int(dirs.size());start+=2048*size)
         {
             int n=std::min(2048,int(dirs.size())-start);
             Row chi(p*2*n);
@@ -128,8 +132,12 @@ void fourier(CV& cv,const Cell& cell)
                     for(const auto& shell:basis[t]) f+=shell.size();
                 }
             }
-            auto part=gpu.multiply(p,p,2*n,chi,chi,true);
-            for(size_t i=0;i<M.size();++i) M[i]+=part[i];
+            Row part;
+            if(!production)
+            {
+                part=gpu.multiply(p,p,2*n,chi,chi,true);
+                for(size_t i=0;i<M.size();++i) M[i]+=part[i];
+            }
             for(int k=0;k<n;++k)
             {
                 double q=step*step*index[start+k];
@@ -139,11 +147,13 @@ void fourier(CV& cv,const Cell& cell)
             part=gpu.multiply(p,p,2*n,chi,chi,true);
             for(size_t i=0;i<V.size();++i) V[i]+=part[i];
         }
+        if(production) return V;
         std::printf("FOURIER,%d,%.12g,%.12g,%.12g,%.12g,%.12g\n",limit,step*limit,error(M,ref),error(V,before),error(V,old),error(M,mbefore));
         inverse_metric(gpu,M,p,"M",0);
         inverse_metric(gpu,V,p,"V",0);
         std::fflush(stdout);
         prev=limit*limit;
     }
+    return V;
 }
 }

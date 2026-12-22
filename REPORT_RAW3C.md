@@ -1,5 +1,47 @@
 # BTO40 raw three-center audit
 
+## Fine-grid full SCF on four V100s
+
+Both alpha values fail the energy gates. All four calculations converged
+with final DRHO below 1e-8, using 9 ideal and 11 distorted exchange updates.
+The native local LibRI reference (3837789) is -28663.36790575735 and
+-28662.60869928750 eV, giving 759.206470 meV per cell for distorted
+minus ideal. Signed errors include the unmeasured global RI baseline
+shift relative to local LibRI.
+
+| alpha | geometry | total eV | error mHa/atom | build s | mean update s | minimum -H_exx |
+|---:|---|---:|---:|---:|---:|---:|
+|10|ideal|-28665.17936541650|-1.664248|99.720|0.233|7.89354e-6|
+|10|distorted|-28664.43615272838|-1.678942|98.851|0.223|8.22239e-6|
+|12|ideal|-28665.46473668359|-1.926428|109.641|0.278|7.45244e-6|
+|12|distorted|-28664.73396337066|-1.952550|108.046|0.277|7.69605e-6|
+
+The distortion energies are 743.212688 and 730.773313 meV. Errors
+are -15.993782 and -28.433157 meV. No exchange eigenvalue fell below
+-1e-8 in any update. Build times take the maximum over ranks.
+Production used radius 68 for reciprocal V with minima 4.76082e-6
+and 4.84793e-6. Native M minima were 1.23419e-5 and 1.24774e-5.
+Neither metric lost any modes at the relative 1e-10 inverse threshold.
+
+Path I uses 256 cosine radial nodes to 10 bohr and 3470 angular nodes,
+with a 25 bohr partition neighborhood. Four ranks divide the reciprocal
+vectors and distribute grid owners cyclically. CUDA batches of up to
+16384 nodes sample periodic functions and contract the weighted square
+on device. Two points per atom were checked against CPU sampling in
+each run within 1e-8. Full distorted M and endpoint integrals were
+not independently revalidated. The ideal offsets (7440 or 8928)
+were sent in memory to the corresponding distorted sites.
+
+After build.sbatch, run paired.sbatch with RIRS_FINE=1, RIRS_RAW=I
+and RIRS_ALPHA set to 10 or 12. Run raw_results.py 3846660,I,10
+3846741,I,12 in /home/xjc/abacus-rirs-cp2k-runs to check the logs
+and regenerate fine_scf.csv and fine_steps.csv. The ledger is
+fine_account.psv. Build 3846648 and the two pairs consumed
+48 + 4*(437+443) = 3568 GPU seconds, leaving 5459-3568 = 1891
+for this allocation and 31418-3568 = 27850 overall. That leaves
+only 143 GPU seconds above the measured alpha 10 pair for the
+longer-range screened basis. Path II and forces were not run.
+
 ## Reciprocal metric audit
 
 Ideal BTO40, 15.1 bohr cube, volume 3442.951 bohr cubed. The Gamma
@@ -87,8 +129,8 @@ to ideal BTO40. No distorted-grid check was made.
 
 ## Scope and accounting for the reciprocal audit
 
-The reciprocal implementation is a diagnostic. The SCF kernel still
-uses the old metric and coarse grid. No new SCF, exchange spectrum,
+At the earlier audit stage the reciprocal implementation was a diagnostic. The SCF kernel then
+used the old metric and coarse grid. No new SCF, exchange spectrum,
 alpha trend or force result is claimed. The tighter reciprocal M check
 remains open. The 396 GPU seconds for five sites include build and
 startup. Scaling that entire time by 40/5 gives a rough 3168 GPU seconds

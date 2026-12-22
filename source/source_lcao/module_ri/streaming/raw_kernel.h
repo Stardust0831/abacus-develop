@@ -72,6 +72,9 @@ inline double partition(Point q,const Points& centers)
     return weight/total;
 }
 
+}
+#include "fine.h"
+namespace rirs {
 template<class CV,class Cell,class Basis>
 Row raw_kernel(CV& cv,const Cell& cell,const Basis& basis,const Geometry& g,GPU& gpu,
                const Row& x,int n,int first,int width,int rank,int size,MPI_Comm comm)
@@ -80,12 +83,19 @@ Row raw_kernel(CV& cv,const Cell& cell,const Basis& basis,const Geometry& g,GPU&
     const int p=g.aux.back(),m=g.ao.back();
     const auto& aux=cv.raw_basis(screened);
     Row v(p*p),overlap(p*p),rhs(n*p);
+    const bool fine=std::getenv("RIRS_FINE");
+    if(fine)
+    {
+        v=fourier(cv,cell,rank,size,true);
+        fine_rhs(basis,aux,g,x,n,rank,size,rhs);
+    }
     const int nr=40,na=302;
     ModuleBase::Lebedev_laikov_grid leb(na);
     leb.generate_grid_points();
     for(int a=rank;a<cell.nat;a+=size)
     {
         Point center=cell.lat0*cell.atoms[g.type[a]].tau[cell.iat2ia[a]];
+        if(!fine) {
         auto blocks=cv.cal_Vs(cell,{a},g.images,{{"writable_Vws",false}});
         for(auto& item:blocks[a])
         {
@@ -93,6 +103,7 @@ Row raw_kernel(CV& cv,const Cell& cell,const Basis& basis,const Geometry& g,GPU&
             for(int i=0;i<g.naux(a);++i)
                 for(int j=0;j<g.naux(b);++j)
                     v[g.aux[a]+i+p*(g.aux[b]+j)]+=item.second(i,j);
+        }
         }
         Points neighbors{center};
         std::vector<int> images;
@@ -110,6 +121,7 @@ Row raw_kernel(CV& cv,const Cell& cell,const Basis& basis,const Geometry& g,GPU&
             }
             if(delta.norm()<7+aux[g.type[b]][0][0].getRcut()) images.push_back(j);
         }
+        if(fine) continue;
         Points points;
         Row weights;
         for(int j=0;j<nr;++j)

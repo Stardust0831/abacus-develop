@@ -1,0 +1,71 @@
+#include <cuda_runtime.h>
+#include <cublas_v2.h>
+#include <cmath>
+#include <stdexcept>
+
+__global__ void sample_grid(const double* points,int s,const double* images,
+                            const double* tables,double* phi,double* psi)
+{
+    int k=blockIdx.x*blockDim.x+threadIdx.x;
+    if(k>=s) return;
+    const double* image=images+blockIdx.y*7;
+    const double* q=points+4*k;
+    double x=q[0]-image[0],y=q[1]-image[1],z=q[2]-image[2];
+    double r=sqrt(x*x+y*y+z*z);
+    if(r>=image[6]) return;
+    double u=r<1e-9?0:z/r;
+    double angle=fabs(x)>1e-9?atan(y/x)+(x<0?M_PI:0):copysign(M_PI/2,y);
+    double yl[121],diag=1;
+    int top=int(image[5]);
+    for(int m=0;m<=top;++m)
+    {
+        double a=0,b=diag,ratio=1;
+        for(int j=1;j<=2*m;++j) ratio/=j;
+        double sn,cs;
+        sincos(m*angle,&sn,&cs);
+        for(int l=m;l<=top;++l)
+        {
+            int lm=l*l+(m?2*m-1:0);
+            double c=b*sqrt((2*l+1)*(m?2.:1.)*ratio/(4*M_PI));
+            yl[lm]=c*cs;
+            if(m) yl[lm+1]=c*sn;
+            double next=((2*l+1)*u*b-(l+m)*a)/(l+1-m);
+            a=b; b=next;
+            ratio*=double(l+1-m)/(l+1+m);
+        }
+        diag*=-(2*m+1)*sqrt(fmax(0.,1-u*u));
+    }
+    const double* tab=tables+int(image[3]);
+    for(int i=0;i<int(image[4]);++i,tab+=5)
+    {
+        if(r>=tab[0]) continue;
+        double h=tab[1];
+        int j=int(r/h),l=int(tab[2]);
+        double t=r/h-j;
+        const double* p=tables+int(tab[3])+2*j;
+        double f=(1-t)*(1-t)*((1+2*t)*p[0]+h*t*p[1])+t*t*((3-2*t)*p[2]+h*(t-1)*p[3]);
+        int offset=int(tab[4]);
+        double* out=offset<0?psi+(-offset-1)*s:phi+offset*s;
+        for(int m=0;m<=2*l;++m) atomicAdd(out+k+m*s,f*yl[l*l+m]);
+    }
+}
+__global__ void square(double* o,const double* q,int n)
+{
+    int i=blockDim.x*blockIdx.x+threadIdx.x;
+    if(i<n) {int j=i+blockIdx.y*n;o[j]*=o[j]*q[4*blockIdx.y+3];}
+}
+extern "C" void fine_batch(cublasHandle_t handle,int n,int m,int p,int s,int count,
+    double* points,double* images,double* tables,double* phi,double* psi,double* x,double* o,double* rhs)
+{
+    cudaMemset(phi,0,sizeof(double)*s*m);
+    cudaMemset(psi,0,sizeof(double)*s*p);
+    sample_grid<<<dim3((s+127)/128,count),128>>>(points,s,images,tables,phi,psi);
+    const double one=1,zero=0;
+    if(cudaGetLastError()!=cudaSuccess ||
+       cublasDgemm(handle,CUBLAS_OP_N,CUBLAS_OP_T,n,s,m,&one,x,n,phi,s,&zero,o,n))
+        throw std::runtime_error("fine AO sampling");
+    square<<<dim3((n+255)/256,s),256>>>(o,points,n);
+    if(cudaGetLastError()!=cudaSuccess ||
+       cublasDgemm(handle,CUBLAS_OP_N,CUBLAS_OP_N,n,p,s,&one,o,n,psi,s,&one,rhs,n))
+        throw std::runtime_error("fine RHS contraction");
+}
