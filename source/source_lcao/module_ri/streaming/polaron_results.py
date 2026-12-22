@@ -15,24 +15,43 @@ energies={}
 forces={}
 stress={}
 steps=[]
+ionic=[]
+large={}
 rows=[]
 for job in sys.argv[1:]:
     for path in sorted(Path(".").glob(job+"-*/stdout")):
         case=path.parent.name
         log=path.parent/"OUT.ABACUS/running_scf.log"
+        stdout=path.read_text()
+        for step,part in enumerate(re.split(r"Ionic_Step:\s*\d+",stdout)[1:],1):
+            for line in part.splitlines():
+                if "POLARON " in line:
+                    tag,*fields=line.split("POLARON ",1)[1].split()
+                    if "=" in tag:
+                        fields.insert(0,tag)
+                        tag="exchange"
+                    attrs=dict(item.split("=",1) for item in fields if "=" in item)
+                    ionic.append([case,step,tag,*[attrs.get(key,"") for key in
+                                  ("rank","atoms","reuse","seconds","bytes","raw_Ry")]])
+        if "135-dist" in case:
+            source=log if log.exists() else log.with_name("running_relax.log")
+            for i,block in enumerate(source.read_text().split("#TOTAL-FORCE")[1:],1):
+                values=[float(v) for line in block.splitlines()[4:139] for v in line.split()[1:]]
+                assert len(values)==405
+                large[case+"_"+str(i)]=values
         if not log.exists():
             continue
         data=log.read_text()
-        stdout=path.read_text()
         for i,entry in enumerate(re.findall(r"POLARON spins=(\d+) seconds=(\S+) raw_Ry=(\S+)",stdout)):
             steps.append([case,i+1,*entry])
         scf=re.findall(r"^\s*GV(\d+)\s+(.*)$",stdout,re.M)
         final=re.findall(r"!FINAL_ETOT_IS\s+(\S+)",data)
-        if not final or not scf:
+        if not scf:
             continue
-        energies[case]=float(final[-1])
+        if final:
+            energies[case]=float(final[-1])
         outer=re.findall(r"deltaE \(eV\) from outer loop:\s+(\S+)",stdout)
-        rows.append([case,final[-1],scf[-1][0],scf[-1][1].split()[-2],
+        rows.append([case,final[-1] if final else "",scf[-1][0],scf[-1][1].split()[-2],
                      stdout.count("POLARON build rank=0"),stdout.count("Updating EXX"),
                      outer[-1] if outer else ""])
         if "#TOTAL-FORCE" in data:
@@ -48,6 +67,12 @@ for job in sys.argv[1:]:
                           for v in line.split()]
 write("scf","case energy_eV last_iter last_drho builds updates last_printed_outer_dE_eV",rows)
 write("steps","case iteration spins seconds raw_Ry",steps)
+write("ionic","case step phase rank atoms reuse seconds bytes raw_Ry",ionic)
+if large:
+    write("135_forces","component "+" ".join(large),([i,*row] for i,row in enumerate(zip(*large.values()))))
+    if len(large)>1:
+        first,second,*_=large.values()
+        print("135 first-step max difference",max(abs(x-y) for x,y in zip(first,second)))
 write("stress","case xx xy xz yx yy yz zx zy zz",([k,*v] for k,v in stress.items()))
 ref="3840100-BaTiO3-40-dist"
 fit="3840386-BaTiO3-40-dist"

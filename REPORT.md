@@ -332,3 +332,185 @@ and the adjacent slurm-3838157.out. Stage 2 used 4 × (684 + 701) = 5540
 GPU seconds including the discarded run. Cumulative use was 13670 +
 5540 = 19210 GPU seconds (5.3361 GPU hours). The remaining allowance is
 54000 − 19210 = 34790 GPU seconds (9.6639 GPU hours).
+
+## Polaron branch from 1c3bf97
+
+This section uses a fresh 54000 GPU-second allowance. The current implementation
+is experimental. The bilateral force error exceeds both the target and route A.
+All measurements below use real Gamma HSE06, symmetry off, alpha 10 and
+13 bohr support. The EXX path uses no 3D FFT or intermediate files. ABACUS
+still uses its ordinary density FFT, writes logs and produces SCF output.
+Grid references use the nearest ideal 3.775 bohr half-cell coordinates.
+Each atom carries its Cartesian offsets. Support membership is discrete.
+The derivative holds that membership fixed, including under strain.
+
+### Self-consistent BTO40
+
+| method and job | ideal eV | distorted eV | distortion error meV/cell |
+|---|---:|---:|---:|
+| native 3837789 | -28663.36790575735 | -28662.60869928750 | 0 |
+| bilateral 3840097 | -28661.77010012431 | -28660.95324234869 | +57.65131 |
+
+Absolute errors are 1.46796 and 1.52092 mHa/atom (divide eV by
+40 × 27.211386 and multiply by 1000). Both fail 0.05 mHa/atom.
+The earlier frozen-density distortion error cannot be used as an SCF estimate.
+Native force-only job 3840100 reproduced the distorted reference within
+4e-9 eV. Native simultaneous force and stress exceeded the Slurm memory
+limits at 60 and 120 GiB (3840043 and 3840057).
+Job 3840154 with unpolarized nspin=2 produced -28660.95324234858 eV
+with one kernel construction and nine two-spin updates. This checks spin
+normalization and sharing, leaving a localized magnetic state untested.
+
+### Derivatives
+
+Job 3840386 built in 34.767 s and differentiated in 96.199 s.
+The four ranks each handled ten atoms with all 7440 points in support.
+Construction write_bytes deltas were zero on all ranks and the derivative
+reported zero on rank zero. The derivative contracts the native dC and dV
+blocks, backpropagates through the regularized local solve and differentiates
+the moving AO samples. The stress virial uses the grid owner's position.
+The off-diagonal tensor is asymmetric (xy 1.9911 versus yx 1.6537 kbar).
+Further stress validation is needed.
+
+| observable | analytic | central SCF difference | analytic minus numerical |
+|---|---:|---:|---:|
+| Ti1 x eV/Å | -0.75495041 | -0.75505492 | 0.00010452 |
+| O1 z eV/Å | 1.88167774 | 1.88245532 | -0.00077758 |
+| xx kbar | 13.341647 | 13.164430 | 0.177217 |
+
+Jobs 3840140 and 3840154 used ±0.001 Å or ±0.0001 strain and
+the negative central energy derivative. A rigid +0.023 Å x shift
+changed the cell energy by -5.21841 meV. This single translation probes
+the combined eggbox and grid reconstruction sensitivity.
+All 120 distorted force components versus native give max/RMS
+0.762723/0.179387 eV/Å, worse than route A at 0.246/0.053.
+The largest discrepancy is Ti1 x. Agreement with two self differences
+does not establish accuracy relative to LibRI.
+BTO5 stress comparison is invalid. Native 3840427 oscillated and ended
+at inner step 100 with residual 1.84e-7. Bilateral 3840438 exhausted
+100 EXX updates. Their raw stress values are retained only for diagnosis.
+
+### Dunlap and BTO135
+
+The Dunlap update contracts both density derivatives of C V Ctilde^T
+and subtracts the bilateral term. It retains folded C in memory.
+Job 3840604 failed convergence. Ideal ended at 100 EXX updates with
+0.08305 eV outer change. Distorted timed out at 87 updates with a last
+reported change of 4.8094 eV. No Dunlap distortion energy is valid.
+Dunlap ionic derivatives are disabled. GPU tests cover the two-term
+cross gradient on a synthetic matrix and the local fit adjoint.
+A complete variational check on converged Dunlap states is outstanding.
+
+BTO135 job 3840551 completed full bilateral SCF, force and stress on
+four V100s with a 60 GiB allocation. Total energy was -96715.28331249 eV,
+last density residual 8.0785e-9 and final outer change 6.31e-10 eV.
+No native BTO135 accuracy inference follows from the BTO40 comparison.
+Construction including sampling, fit and assembly took 436.308 s with
+34/34/34/33 atoms and 18139 to 18896 points per fit. All four build
+write_bytes deltas were zero. Eleven EXX updates averaged 2.95797 s
+(2.887 to 2.979), including density communication and Hamiltonian
+assembly. The EXX derivative took 984.893 s with zero rank-zero
+write_bytes delta. Total cal_force was 998.56 s. Launcher wall time
+was 2197.934 s and allocation time 2205 s. The update write counter
+was added subsequently. The historical 73-minute single-GPU build
+and 62 GiB LibRI OOM used different implementations and resources.
+
+Half-second sampling recorded 9376/9334/9332/9422 MiB on buses
+05/08/0c/0d and 100% maximum utilization each. Four simultaneous
+process RSS values peaked in aggregate at 66644372 KiB (63.557 GiB).
+Exactly four distinct PIDs were found. Shared pages can be counted
+more than once. Slurm batch MaxRSS was 58602872 KiB (55.888 GiB).
+The allocation succeeded but 60 GiB is not an upper bound on summed RSS.
+
+### Relaxation
+
+Job 3841393 reached the second ionic step. The first build took
+436.486 s with reuse=0. The EXX derivative took 974.303 s.
+Across 405 force components the maximum difference from job 3840551
+was 1e-10 eV/Å at printed precision. The largest gradient was
+2.814874 eV/Å. This tests repeatability for the same input.
+All eleven first-step exchange updates reported zero aggregate write_bytes.
+SSH stopped accepting connections after the start of step two. The last
+available log does not verify second-step offset reuse or convergence.
+
+### Polaron accounting
+
+ElapsedRaw times allocated GPUs, including builds and failures, gives
+31142 GPU seconds before relaxation. The last observed 2325 seconds
+of job 3841393 brought this to 31142 + 4 × 2325 = 40442 GPU seconds.
+Reserving its full 64 minutes gives 31142 + 4 × 3840 = 46502 GPU seconds
+(12.9172 GPU hours), leaving 7498 seconds before any scheduler overrun.
+Final accounting awaits sacct. No retry was launched.
+
+### Reproduction
+
+Use the existing GPU build environment and the three case directories
+under cases. Run from the remote project root on Open-SAI.
+The native executable name in polaron.sbatch refers to the unmodified
+1c3bf97 build. Submit each measurement separately within the allocation.
+
+```bash
+d=source/source_lcao/module_ri/streaming
+python3 "$d/perturb.py"
+sbatch "$d/build.sbatch"
+# After GPU tests and compilation
+sbatch --export=ALL,FORCE=0,STRESS=0 "$d/polaron.sbatch" bilateral BaTiO3-40 BaTiO3-40-dist
+sbatch "$d/polaron.sbatch" bilateral BaTiO3-40-dist
+sbatch --export=ALL,STRESS=0 --ntasks=8 --gpus-per-node=8 "$d/polaron.sbatch" native BaTiO3-40-dist
+sbatch --export=ALL,FORCE=0,STRESS=0 "$d/polaron.sbatch" bilateral Tip Tim Op Om
+sbatch --export=ALL,FORCE=0,STRESS=0 "$d/polaron.sbatch" bilateral strainp strainm translatep spinp
+sbatch --export=ALL,FORCE=0,STRESS=0 "$d/polaron.sbatch" dunlap BaTiO3-40 BaTiO3-40-dist
+sbatch --export=ALL,ABACUS_POLARON=bilateral "$d/stage2.sbatch"
+sbatch -t 64 --export=ALL,ABACUS_POLARON=bilateral,RELAX_STEPS=2 "$d/stage2.sbatch"
+```
+
+Raw stdout, running logs, GPU and RSS samples and polaron_*.csv live in
+/home/xjc/abacus-rirs-cp2k-runs. From that directory use the absolute
+streaming directory as d. The force and FD comparison IDs are bound to
+this experiment in polaron_results.py.
+
+```bash
+python3 "$d/polaron_results.py" 3837789 3840097 3840100 3840140 3840154 3840386 3840427 3840438 3840551 3840604 3841393
+python3 "$d/stage2_results.py" 3840551-BaTiO3-135-dist
+python3 "$d/stage2_results.py" 3841393-BaTiO3-135-dist
+```
+
+### BTO135 with a 3 × 3 × 3 k mesh
+
+No multi-k benchmark was run. The measured Gamma dimensions are 2511 AOs
+and 25110 points. In a real translation representation 27 dense D(R)
+matrices per spin require 27 × 2511² × 8 bytes = 1.268 GiB. An AO
+exchange Hamiltonian costs the same. The two-index grid kernel K(R)
+and its force adjoint W(R) each require 126.84 GiB at 27 × 25110² × 8.
+Complex storage doubles these figures. Current dense storage has zero
+structural sparsity in D, K and W. The 72.2–75.3% local fit coverage
+is a Z statistic. Numerical sparsity of individual translations is
+unidentifiable after Gamma summation. At retained fractions fK and fW
+the two grid arrays cost 126.84 × (fK + fW) GiB before indexing.
+A pilot must histogram per-translation block norms and measure omitted
+energy, force and stress versus a dense small-cell reference.
+
+| dense real arrays | total host GiB | per 4-way rank GiB | per 8-way rank GiB |
+|---|---:|---:|---:|
+| D and AO Hamiltonian | 2.54 | 0.63 | 0.32 |
+| grid K and W | 253.68 | 63.42 | 31.71 |
+| single translation K and W | 9.40 | 2.35 | 1.17 |
+
+These are array costs, excluding solver workspaces, replicated AO
+samples, local fits and MPI buffers. Adding 26 K and 27 W arrays to
+the four-rank Gamma summed RSS gives about 313 GiB before additional
+density buffers. With eight ranks the same 249 GiB grid increment
+applies and replication could double the 63.56 GiB base. Full residency
+exceeds 16 GiB per V100 even on eight GPUs. Streaming one translation
+at a time adds at most 2.35 or 1.17 GiB for two evenly distributed slabs
+to a 9.20 GiB measured four-card device peak, assuming unchanged workspaces.
+
+An independent dense replay model on four cards costs 27 × 436.31 =
+11780 s for construction, 27 × 2.958 = 79.9 s per EXX update and
+27 × 984.89 = 26592 s for derivatives. Ideal eight-way scaling halves
+those figures. Reusing local fits may reduce construction. Phase transforms,
+translation convolutions and MPI can increase costs. No k-SCF wall
+time is established. A rough engineering estimate is 2–3 person-weeks
+for translation-resolved AO, C/V and D transforms, 2–3 for distributed
+slabs and screening, 3–5 for adjoints, image virials and regression.
+Validate Hermiticity and small-cell finite differences before scaling.
