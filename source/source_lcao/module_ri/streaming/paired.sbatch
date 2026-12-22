@@ -1,0 +1,17 @@
+#!/bin/bash
+#SBATCH -A abacus-group
+#SBATCH -p 16V100
+#SBATCH --qos=flood-gpu
+#SBATCH --gpus-per-node=4
+#SBATCH --ntasks=4
+#SBATCH --time=00:45:00
+set -e
+d=source/source_lcao/module_ri/streaming
+bash "$d/build.sbatch"
+source /etc/profile
+source /opt/sai/runtime/mps_mapping.d/16V100.bash
+module load abacus/3.11.0-beta15-auto
+export LD_LIBRARY_PATH=$PWD/prefix/lib:$LD_LIBRARY_PATH
+export TMPDIR=$PWD/tmp
+export OMP_NUM_THREADS=7 OPENBLAS_NUM_THREADS=1 MAP_OPT
+python3 "$d/paired.py"

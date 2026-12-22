@@ -1,6 +1,6 @@
 #include "exx_lri_interface.h"
 #ifdef __CUDA
-#include "streaming/contract.h"
+#include "streaming/sweep.h"
 #endif
 #include "hybrid_image_domain.h"
 #include "source_base/formatter.h"
@@ -549,7 +549,11 @@ bool Exx_LRI_Interface<T, Tdata>::exx_after_converge(
                     throw std::invalid_argument("RI-RS screening requires one Gamma kernel");
                 auto ds = this->prepare_exx_density(dm.get_dmk_vec(),ucell,kv,pv,nspin,true,nullptr,false);
                 this->cal_exx_elec(ds,ucell,pv);
-                rirs::screen(ex.exx_objs.begin()->second.cv,ucell,ex.lcaos,ex.abfs_Lmax_,
+                if (std::getenv("RIRS_GRID_SOCKET"))
+                    rirs::sweep(ex.exx_objs.begin()->second.cv,ucell,ex.lcaos,ex.abfs_Lmax_,
+                             *std::max_element(ex.orb_cutoff_.begin(),ex.orb_cutoff_.end()),
+                             ds[0],ex.mpi_comm,ex.Eexx);
+                else rirs::screen(ex.exx_objs.begin()->second.cv,ucell,ex.lcaos,ex.abfs_Lmax_,
                              *std::max_element(ex.orb_cutoff_.begin(),ex.orb_cutoff_.end()),
                              ds[0],ex.mpi_comm,ex.Eexx);
             }

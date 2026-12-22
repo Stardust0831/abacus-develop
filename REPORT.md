@@ -119,3 +119,112 @@ Open-SAI abacus-group, 16V100. The compilation jobs 3837271, 3837281,
 jobs used 4 × (1067 + 1179) = 8984 GPU seconds. Total 9590 / 3600 =
 2.6639 GPU hours, leaving 12.3361 of 15 GPU hours. Local logs are in
 /home/xjc/abacus-rirs-cp2k-runs under the corresponding job IDs.
+
+## Fixed offsets and support sweep
+
+CP2K ri_rs_setup.F lines 314–320 define the support radius by adding
+the RI metric cutoff and the radius of the most diffuse RI function.
+Lines 424–432 select support with minimum-image distances at Gamma.
+The Gaussian cutoff parameters do not directly transfer to HSE06 LRI.
+Here 11, 13 and 14 bohr are empirical support tests. The 3 Å case
+controls for the narrower support used in the preceding run.
+
+Following the relative-grid convention of ri_rs_first_geometry_restart.F,
+the four ranks select the ideal grid once at alpha 10, using the same
+Lebedev candidate rule and 1.4 nearest-distance cluster as before.
+The parent holds Cartesian offsets in memory between two MPI launches
+through an abstract Linux socket. The distorted geometry adds those
+offsets to its own atom positions without reselecting any points.
+Only the fit sphere uses minimum-image distances. Every grid point
+occurs once in the Gamma grid, while AO samples and HSE integrals sum
+over periodic images. For the 15.1 bohr cubic cell the maximum possible
+minimum-image distance is 7.55 × sqrt(3) = 13.077 bohr.
+
+Each rank handles ten RI centers. The shared timer covers grid setup,
+AO sampling, Gram construction, directed C projection and V folding.
+For each radius, the additional timer covers selection, equilibrated
+GPU Cholesky, Z distribution, V Z^T, and construction and reduction
+of the full bilateral kernel. The sum estimates a single-radius build
+on top of initialized native radial tables. It excludes the native SCF,
+density-dependent cross projection and exchange energy evaluation.
+The process write counters cover shared setup and each radius separately.
+The fixed-density screening still uses native SCF objects, dense global
+matrices and per-rank folded coefficients during the shared phase.
+
+After the dependency probe, submit `sbatch "$d/paired.sbatch"` from
+the same prepared directory. The script builds the executable and runs
+the GPU unit test before both SCFs. Run
+`python3 "$d/sweep_results.py" "$job-BaTiO3-40/stdout" "$job-BaTiO3-40-dist/stdout"`
+with the returned job number.
+
+### Results for job 3837789
+
+| Radius | Method | Ideal mHa/atom | Distorted mHa/atom | Difference meV |
+|---|---|---:|---:|---:|
+| 3 Å | cross | -2.383301 | -1.773924 | 663.2801 |
+| 3 Å | bilateral | -9.072179 | -7.972451 | 1197.0049 |
+| 3 Å | Dunlap | 4.305576 | 4.424603 | 129.5553 |
+| 11 bohr | cross | 0.969336 | 0.930633 | -42.1268 |
+| 11 bohr | bilateral | 1.772110 | 1.696894 | -81.8685 |
+| 11 bohr | Dunlap | 0.166563 | 0.164372 | -2.3851 |
+| 13 bohr | cross | 0.935478 | 0.935699 | 0.2409 |
+| 13 bohr | bilateral | 1.728613 | 1.727890 | -0.7862 |
+| 13 bohr | Dunlap | 0.142344 | 0.143509 | 1.2680 |
+| 14 bohr | cross | 0.935478 | 0.935699 | 0.2409 |
+| 14 bohr | bilateral | 1.728613 | 1.727890 | -0.7862 |
+| 14 bohr | Dunlap | 0.142344 | 0.143509 | 1.2680 |
+
+| Geometry | Radius | Points per center | Shared s | Additional s | Sum s | Shared + additional bytes |
+|---|---|---:|---:|---:|---:|---:|
+| ideal | 3 Å | 1427 to 1811 | 25.113 | 1.801 | 26.913 | 0 + 0 |
+| ideal | 11 bohr | 7107 to 7258 | 25.113 | 4.007 | 29.120 | 0 + 0 |
+| ideal | 13 bohr | 7440 to 7440 | 25.113 | 4.232 | 29.345 | 0 + 0 |
+| ideal | 14 bohr | 7440 to 7440 | 25.113 | 4.072 | 29.184 | 0 + 0 |
+| distorted | 3 Å | 1406 to 1817 | 24.572 | 1.841 | 26.413 | 0 + 0 |
+| distorted | 11 bohr | 7098 to 7270 | 24.572 | 3.882 | 28.453 | 0 + 0 |
+| distorted | 13 bohr | 7440 to 7440 | 24.572 | 4.105 | 28.677 | 0 + 0 |
+| distorted | 14 bohr | 7440 to 7440 | 24.572 | 4.351 | 28.923 | 0 + 0 |
+
+| Native SCF | Outer iteration | First-step residual | Absolute energy change (eV) |
+|---|---:|---:|---:|
+| ideal | 1 | 1.8350e-02 | 2.329774e+00 |
+| ideal | 2 | 1.6511e-03 | 1.396701e-01 |
+| ideal | 5 | 8.9737e-06 | 9.156282e-04 |
+| ideal | 10 | 5.4562e-07 | 4.095433e-06 |
+| ideal | 20 | 7.7449e-09 | 5.877797e-10 |
+| distorted | 1 | 1.8439e-02 | 2.299658e+00 |
+| distorted | 2 | 1.6664e-03 | 1.403176e-01 |
+| distorted | 5 | 9.0709e-06 | 9.025018e-04 |
+| distorted | 10 | 6.9312e-07 | 8.018862e-06 |
+| distorted | 20 | 1.1134e-07 | 3.333144e-07 |
+| distorted | 29 | 5.8025e-08 | 1.071925e-07 |
+| distorted | 30 | 5.4754e-08 | 1.175559e-10 |
+| distorted | 31 | 5.2258e-08 | 8.715227e-08 |
+| distorted | 32 | 4.9046e-08 | 7.882436e-08 |
+| distorted | 33 | 4.7397e-08 | 6.923983e-07 |
+| distorted | 34 | 4.4054e-08 | 6.461246e-08 |
+| distorted | 40 | 3.7304e-08 | 3.628148e-08 |
+| distorted | 50 | 3.1518e-08 | 1.417477e-08 |
+| distorted | 60 | 1.6354e-08 | 5.952043e-09 |
+| distorted | 70 | 3.0189e-08 | 2.567669e-09 |
+| distorted | 74 | 9.6753e-09 | 1.658158e-09 |
+
+The ideal 3 Å cross error reproduces job 3837475 within 0.000001 mHa/atom.
+Carrying the offsets to the distorted cell at fixed 3 Å increased the
+cross difference error from +33.79 to +663.28 meV. Increasing support
+with those same offsets reduced it to −42.13 meV at 11 bohr and +0.24 meV
+at 13 bohr. All centers already included every point at 13 bohr in both
+geometries, so the identical 14 bohr result is expected. This saturation
+depends on the cell size. Neither a universal radius nor transfer to a
+larger cell follows from this comparison.
+
+The 13 and 14 bohr cross, bilateral and Dunlap differences all meet
+the 5 meV screening threshold. Even the smallest absolute error pair,
+Dunlap at full coverage, exceeds 0.05 mHa/atom. The native outer loop
+was nonmonotone around iterations 30–33. Both final first-step residuals
+passed 1e-8. These are fixed-density comparisons only.
+
+The build and GPU tests, both native SCFs and all four radii shared one
+four-card job on abacus-group. It ran 1020 seconds. Including previous
+jobs, 9590 + 4 × 1020 = 13670 GPU seconds (3.7972 GPU hours), leaving
+40330 GPU seconds (11.2028 GPU hours). BTO135 remained paused.
