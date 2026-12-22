@@ -27,7 +27,8 @@ class SphereFit
     ~SphereFit() { cusolverDnDestroy(handle); }
 
     // gram contains the AO overlap of sampled rows, before squaring.
-    Row solve(const Row& gram, const Row& rhs, const std::vector<int>& index, int n, int p)
+    Row solve(const Row& gram, const Row& rhs, const std::vector<int>& index, int n, int p,
+              double lambda=1e-8)
     {
         const int r=index.size();
         Row mat(size_t(r)*r),scale(r),y(size_t(r)*p);
@@ -41,7 +42,7 @@ class SphereFit
                 double g=gram[index[i]+n*index[j]];
                 mat[i+r*j]=g*g*scale[i]*scale[j];
             }
-            mat[j*(1+r)]+=1e-8;
+            mat[j*(1+r)]+=lambda;
         }
         for (int q=0;q<p;++q)
             for (int i=0;i<r;++i) y[i+r*q]=scale[i]*rhs[index[i]+n*q];

@@ -5,6 +5,8 @@
 int main()
 {
     rirs::GPU gpu;
+    assert(rirs::owns_point({{0,0,0},{2,0,0}},0,{1,0,0}));
+    assert(!rirs::owns_point({{0,0,0},{2,0,0}},1,{1,0,0}));
     // X = identity. Summing the two slabs gives K elementwise times D.
     rirs::Row x{1,0,0,1}, d{2,3,3,5};
     rirs::Row grad(4);

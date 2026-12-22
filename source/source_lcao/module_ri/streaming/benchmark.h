@@ -1,6 +1,7 @@
 #pragma once
 #include "sweep.h"
 #include "exchange.h"
+#include "cluster.h"
 
 namespace rirs
 {
@@ -45,7 +46,14 @@ void benchmark(CV& cv, const Cell& cell, const Orbitals& basis, int lp, double c
     Geometry g(cell,cv,6*cutoff);
     int la=0;
     for (const auto& t:basis) la=std::max(la,int(t.size())-1);
-    const int nat=cell.nat,m=g.ao.back(),n=10*m;
+    const bool optimized=std::getenv("RIRS_LBFGS");
+    if(optimized && (!std::getenv("RIRS_ALPHA") || !std::getenv("RIRS_LAMBDA")))
+        throw std::invalid_argument("missing RIRS_ALPHA or RIRS_LAMBDA");
+    const int alpha=optimized?std::stoi(std::getenv("RIRS_ALPHA")):10;
+    const double lambda=optimized?std::stod(std::getenv("RIRS_LAMBDA")):1e-8;
+    const int nat=cell.nat,m=g.ao.back(),n=alpha*m;
+    if(optimized && (nat!=40 || alpha<10 || alpha>16 || lambda<=0))
+        throw std::invalid_argument("invalid optimization parameters");
     if (size!=4 || (nat!=135 && nat!=40 && nat!=5))
         throw std::invalid_argument("expected Gamma BTO on four ranks");
     Point periods=cell.lat0*Point(cell.latvec.e11,cell.latvec.e22,cell.latvec.e33);
@@ -68,13 +76,30 @@ void benchmark(CV& cv, const Cell& cell, const Orbitals& basis, int lp, double c
         cache->densities.clear();
     }
     Row x(size_t(n)*m);
+    if(optimized && !reuse)
+    {
+        if(!rank)
+        {
+            std::map<int,Points> shared;
+            SphereFit fit;
+            for(int a=0;a<nat;++a)
+            {
+                auto& p=shared[g.type[a]];
+                if(p.empty())
+                    p=optimize_cluster(cv,cell,g,basis,a,g.grid(a,alpha,la,lp,cutoff,basis),
+                                       lambda,gpu,fit);
+                std::copy(p.begin(),p.end(),offsets.begin()+alpha*g.ao[a]);
+            }
+        }
+        MPI_Bcast(offsets.data(),3*n,MPI_DOUBLE,0,comm);
+    }
     int owned=0;
     for (int a=rank;a<nat;a+=size)
     {
-        const int first=10*g.ao[a],count=10*g.width(a);
+        const int first=alpha*g.ao[a],count=alpha*g.width(a);
         ++owned;
         auto atom=std::find(g.images.begin(),g.images.end(),Image{a,{0,0,0}})-g.images.begin();
-        if (!reuse)
+        if (!reuse && !optimized)
         {
             auto ref=ideal.grid(a,10,la,lp,cutoff,basis);
             for (int i=0;i<count;++i) offsets[first+i]=ref[i]-ideal.centers[atom];
@@ -87,7 +112,7 @@ void benchmark(CV& cv, const Cell& cell, const Orbitals& basis, int lp, double c
             std::copy_n(values.data()+count*j,count,x.data()+n*j+first);
     }
     for (int a=0;a<nat;++a)
-        MPI_Bcast(pts.data()+10*g.ao[a],30*g.width(a),MPI_DOUBLE,a%size,comm);
+        MPI_Bcast(pts.data()+alpha*g.ao[a],3*alpha*g.width(a),MPI_DOUBLE,a%size,comm);
     MPI_Allreduce(MPI_IN_PLACE,x.data(),x.size(),MPI_DOUBLE,MPI_SUM,comm);
     const double gridded=barrier(comm);
     int minpts=n,maxpts=0;
@@ -125,7 +150,7 @@ void benchmark(CV& cv, const Cell& cell, const Orbitals& basis, int lp, double c
         Row gram=gpu.multiply(r,r,m,phi,phi,true);
         std::vector<int> local_index(r);
         std::iota(local_index.begin(),local_index.end(),0);
-        t.z=solver.solve(gram,rhs,local_index,r,p);
+        t.z=solver.solve(gram,rhs,local_index,r,p,lambda);
     }
     }
     for (int a=0;a<nat;++a)
