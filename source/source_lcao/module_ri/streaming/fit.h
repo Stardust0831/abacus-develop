@@ -43,6 +43,16 @@ class Fit
                 }
     }
 
+    void project(int start, int width, const Array& projected)
+    {
+        if (projected.size()!=size_t(n)*width*p || start<0 || start+width>m)
+            throw std::invalid_argument("RI-RS projection shape");
+        for (int q=0;q<p;++q)
+            for (int i=0;i<width;++i)
+                for (int l=0;l<n;++l)
+                    rhs[l+n*q]+=projected[l+n*(i+width*q)]*phi[l+n*(start+i)];
+    }
+
     Array solve() &&
     {
         Array gram(size_t(n)*n), scale(n);
