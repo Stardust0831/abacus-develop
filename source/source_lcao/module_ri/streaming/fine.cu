@@ -250,6 +250,54 @@ inline void site_points(const TranslationGrid& grid,const Sublattice& group,int 
     translated.upload(all);
 }
 
+// Move a row stripe between arbitrary physical columns and translation order.
+// Each stripe touches all columns before overwriting any of them in place.
+template<bool restore>
+__global__ void stripe(double* physical,double* ordered,const double* columns,int n,int rows)
+{
+    const int j=blockIdx.y;
+    const int k=columns ? int(columns[j]) : j;
+    const int i=blockIdx.x*blockDim.x+threadIdx.x;
+    if(i>=rows) return;
+    if(restore)
+    {
+        if(k>=0) physical[i+size_t(n)*k]=ordered[i+rows*j];
+    }
+    else ordered[i+rows*j]=k<0 ? 0 : physical[i+size_t(n)*k];
+}
+
+inline void transform_columns(cublasHandle_t h,int n,int p,int cells,int width,double* y,double* columns,
+                              double* fourier,double* source,double* target,bool inverse)
+{
+    const int channels=p/cells;
+    for(int first=0;first<n;first+=width)
+    {
+        const int rows=std::min(width,n-first);
+        const dim3 shape((rows+127)/128,p);
+        double* gather=inverse ? nullptr : columns;
+        double* scatter=inverse ? columns : nullptr;
+        stripe<false><<<shape,128>>>(y+first,source,gather,n,rows);
+        transform(h,rows*channels,cells,source,fourier,target,inverse);
+        stripe<true><<<shape,128>>>(y+first,target,scatter,n,rows);
+    }
+}
+
+inline int points_per_tile(int n,int m,int p,int cells,int d,int width)
+{
+    size_t free_bytes=0;
+    size_t total_bytes=0;
+    if(cudaMemGetInfo(&free_bytes,&total_bytes)!=cudaSuccess)
+        throw std::runtime_error("periodic sampling memory query");
+    const size_t fixed=size_t(n)*(m+d)+size_t(2)*width*p;
+    const size_t per_point=size_t(2)*n*cells+std::max(p,d*cells)+3*p+m+4*(cells+1);
+    // Include allocation slack, cuBLAS workspace and image descriptors.
+    const size_t margin=std::min(total_bytes/16,size_t(512)<<20);
+    const size_t budget=free_bytes>margin ? (free_bytes-margin)/sizeof(double) : 0;
+    if(budget<fixed+per_point) throw std::bad_alloc();
+    const int points=std::min<size_t>(1024,(budget-fixed)/per_point);
+    return points>=64 ? (points/64)*64 : points;
+}
+
 extern "C" void periodic_integrate(cublasHandle_t h,int n,int m,int p,double* xd,double* rhs,
                                    double* tables,const TranslationGrid& grid,bool reverse)
 {
@@ -258,13 +306,14 @@ extern "C" void periodic_integrate(cublasHandle_t h,int n,int m,int p,double* xd
     const int real=grid.self_conjugate;
     const int pairs=(cells-real)/2;
     const int d=grid.defects.size();
-    const int limit=std::min(1024,96000000/(n*cells)/128*128);
+    const int width=std::min(n,256);
+    const int limit=points_per_tile(n,m,p,cells,d,width);
     const double one=1;
     DeviceTile forward;
     DeviceTile inverse;
     DeviceTile columns;
     DeviceTile missing;
-    DeviceTile y;
+    double* y=reverse ? xd+size_t(n)*m : rhs;
     DeviceTile defects;
     DeviceTile projection;
     DeviceTile modes;
@@ -279,20 +328,16 @@ extern "C" void periodic_integrate(cublasHandle_t h,int n,int m,int p,double* xd
     inverse.upload(grid.inverse);
     columns.upload(grid.index);
     missing.upload(grid.defects);
-    y.clear(size_t(n)*p);
-    defects.clear(size_t(n)*d);
-    const size_t samples=size_t(n)*limit*cells;
-    projection.reserve(std::max(size_t(n)*p,samples));
+    defects.reserve(size_t(n)*d);
+    const size_t samples=std::max(size_t(n)*limit*cells,size_t(width)*p);
+    projection.reserve(samples);
     modes.reserve(samples);
-    const dim3 regular((n+255)/256,p);
-    const dim3 offsite((n+255)/256,d);
-    if(reverse)
-    {
-        double* bar=xd+size_t(n)*m;
-        active_columns<false><<<regular,256>>>(projection.ptr,bar,columns.ptr,n);
-        transform(h,n*b,cells,projection.ptr,forward.ptr,y.ptr,false);
-        if(d) active_columns<false><<<offsite,256>>>(defects.ptr,bar,missing.ptr,n);
-    }
+    psi.reserve(size_t(limit)*std::max(p,d*cells));
+    ao.phi.reserve(size_t(limit)*m);
+    ao.packed.reserve(size_t(n)*m);
+    const dim3 offsite((n+127)/128,d);
+    if(d) stripe<false><<<offsite,128>>>(y,defects.ptr,missing.ptr,n,n);
+    transform_columns(h,n,p,cells,width,y,columns.ptr,forward.ptr,projection.ptr,modes.ptr,false);
     for(const Sublattice& group:grid.sublattices)
         for(int first=0;first<int(group.kept.size());first+=limit)
         {
@@ -308,13 +353,13 @@ extern "C" void periodic_integrate(cublasHandle_t h,int n,int m,int p,double* xd
             sample_potential(group.images,p,s,points.ptr,tables,images,psi);
             transformed.reserve(size_t(p)*s);
             transform(h,b*s,cells,psi.ptr,forward.ptr,transformed.ptr,false);
-            contract_modes(h,n,s,b,real,modes.ptr,transformed.ptr,y.ptr,reverse);
+            contract_modes(h,n,s,b,real,modes.ptr,transformed.ptr,y,reverse);
             if(pairs)
             {
                 packed.reserve(size_t(4)*s*b*pairs);
                 const int offset=b*s*real;
                 pack_modes<<<dim3((s*b+255)/256,pairs),256>>>(transformed.ptr+offset,packed.ptr,s,b);
-                contract_modes(h,n,2*s,2*b,pairs,modes.ptr+n*s*real,packed.ptr,y.ptr+n*b*real,reverse);
+                contract_modes(h,n,2*s,2*b,pairs,modes.ptr+n*s*real,packed.ptr,y+n*b*real,reverse);
             }
             if(reverse) transform(h,n*s,cells,modes.ptr,inverse.ptr,projection.ptr,true);
             if(d)
@@ -335,9 +380,8 @@ extern "C" void periodic_integrate(cublasHandle_t h,int n,int m,int p,double* xd
         }
     if(!reverse)
     {
-        transform(h,n*b,cells,y.ptr,inverse.ptr,projection.ptr,true);
-        active_columns<true><<<regular,256>>>(projection.ptr,rhs,columns.ptr,n);
-        if(d) active_columns<true><<<offsite,256>>>(defects.ptr,rhs,missing.ptr,n);
+        transform_columns(h,n,p,cells,width,y,columns.ptr,inverse.ptr,projection.ptr,modes.ptr,true);
+        if(d) stripe<true><<<offsite,128>>>(rhs,defects.ptr,missing.ptr,n,n);
     }
     if(cudaGetLastError()!=cudaSuccess || cudaDeviceSynchronize()!=cudaSuccess)
         throw std::runtime_error("periodic grid sampling");
