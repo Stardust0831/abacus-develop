@@ -72,40 +72,60 @@ inline void factor(Matrix& a, const char* operation)
 }
 
 // For V = L L^T, T = L^-T is a full-rank whitening factor (T T^T = V^-1).
-// No metric cutoff. V and T are the only large allocations during TRSM.
+// Use one distributed identity panel if the full output and workspace fit.
+// All panels start at process-column cycle boundaries, including the tail.
 inline void whiten(Matrix& v, Row& local)
 {
     factor(v, "V is not positive definite");
-    Matrix t(v.grid, v.m, v.n);
-    local.assign(t.elements, 0.);
-    for (int j = 0; j < t.cols; ++j)
-    {
-        const int d = t.col(j);
-        if (d / block % t.grid.nr == t.grid.ir)
-        {
-            const int i = d / block / t.grid.nr * block + d % block;
-            local[i + size_t(j) * t.rows] = 1.;
-        }
-    }
-    t.load(local);
     const double alpha = 1.;
     cublasMpHandle_t h = v.grid.handles.cublasmp_handle;
     Workspace w;
-    check(cublasMpTrsm_bufferSize(h, CUBLAS_SIDE_LEFT, CUBLAS_FILL_MODE_LOWER, CUBLAS_OP_T,
-                                  CUBLAS_DIAG_NON_UNIT, t.m, t.n, &alpha, v.ptr(), 1, 1, v.blas,
-                                  t.ptr(), 1, 1, t.blas, CUBLAS_COMPUTE_64F, &w.wd, &w.wh),
-          "metric TRSM size");
-    if (!v.grid.rank)
+    auto query = [&](const Matrix& rhs, int columns) {
+        check(cublasMpTrsm_bufferSize(h, CUBLAS_SIDE_LEFT, CUBLAS_FILL_MODE_LOWER, CUBLAS_OP_T,
+                                      CUBLAS_DIAG_NON_UNIT, v.m, columns, &alpha, v.ptr(), 1, 1, v.blas,
+                                      rhs.ptr(), 1, 1, rhs.blas, CUBLAS_COMPUTE_64F, &w.wd, &w.wh),
+              "metric TRSM size");
+    };
+    query(v, v.n);
+    size_t available;
+    size_t total;
+    check(cudaMemGetInfo(&available, &total), "TRSM available memory");
+    const size_t reserved = w.wd + (size_t(512) << 20);
+    const size_t budget = available > reserved ? available - reserved : 0;
+    const size_t panel_bytes = size_t(v.rows) * (stripe / v.grid.nc) * sizeof(double);
+    int width = v.n;
+    if (budget < v.elements * sizeof(double)) width = int(budget / panel_bytes) * stripe;
+    if (std::getenv("RIRS_STRIPE_SOLVE")) width = std::min(width, stripe);
+    Parallel_Reduce::reduce_min(width);
+    if (width <= 0) throw std::bad_alloc();
+    Matrix t(v.grid, v.m, width);
+    local.assign(v.elements, 0.);
+    for (int j = 0; j < v.cols; ++j)
     {
-        std::printf("V_CHOLESKY,%d,%zu,%zu,%zu\n", v.m, v.elements, w.wd, w.wh);
+        const int d = v.col(j);
+        if (d / block % v.grid.nr == v.grid.ir)
+        {
+            const int i = d / block / v.grid.nr * block + d % block;
+            local[i + size_t(j) * v.rows] = 1.;
+        }
     }
-    w.allocate();
-    check(cublasMpTrsm(h, CUBLAS_SIDE_LEFT, CUBLAS_FILL_MODE_LOWER, CUBLAS_OP_T,
-                       CUBLAS_DIAG_NON_UNIT, t.m, t.n, &alpha, v.ptr(), 1, 1, v.blas,
-                       t.ptr(), 1, 1, t.blas, CUBLAS_COMPUTE_64F, w.device.data, w.wd,
-                       w.host.data(), w.wh), "metric TRSM");
-    v.grid.sync();
-    t.save(local);
+    std::printf("V_CHOLESKY,%d,%zu,%zu,%zu,%d,%d,%zu\n",
+                v.m, v.elements, w.wd, w.wh, v.grid.rank, width, available);
+    for (int first = 0; first < v.n; first += width)
+    {
+        const int count = std::min(width, v.n - first);
+        const size_t length = size_t(local_count(count, v.grid.ic, v.grid.nc)) * v.rows;
+        double* panel = local.data() + size_t(first / v.grid.nc) * v.rows;
+        if (length) upload(t.ptr(), panel, length);
+        query(t, count);
+        w.allocate();
+        check(cublasMpTrsm(h, CUBLAS_SIDE_LEFT, CUBLAS_FILL_MODE_LOWER, CUBLAS_OP_T,
+                           CUBLAS_DIAG_NON_UNIT, v.m, count, &alpha, v.ptr(), 1, 1, v.blas,
+                           t.ptr(), 1, 1, t.blas, CUBLAS_COMPUTE_64F, w.device.data, w.wd,
+                           w.host.data(), w.wh), "metric TRSM");
+        v.grid.sync();
+        if (length) download(panel, t.ptr(), length);
+    }
 }
 
 inline void rescale(Matrix& b, const Row& scale)

@@ -8,7 +8,7 @@ from pathlib import Path
 import re
 from statistics import fmean
 
-from production_results import forces, updates
+from production_results import convergence, forces
 
 
 def final_energy(log):
@@ -52,7 +52,13 @@ def resources(root, ranks):
     complete = [sum(row.values()) for row in sweeps.values() if len(row) == ranks]
     if not complete or len(device) != ranks:
         raise ValueError("Missing device or synchronous process samples")
+    accounting = root / "sacct.psv"
+    records = []
+    if accounting.exists():
+        with accounting.open() as f:
+            records = list(csv.DictReader(f, delimiter="|"))
     return {"concurrent_RSS_KiB": max(complete), "complete_scans": len(complete),
+            "allocation_and_steps": records,
             "device_peak_MiB": [device[k] for k in sorted(device)],
             "whole_process_sampled_write_bytes": {k: max(v) - min(v) for k, v in written.items()}}
 
@@ -89,7 +95,7 @@ def phases(stdout, ranks, steps):
             raw_counts = [len(rows[i]) for i in range(ranks)]
             if raw_counts != [calls[phase][i] for i in range(ranks)]:
                 missing[phase + "_batches"] = raw_counts
-            rows = {i: [s + extra for _, _, s, extra in batch_cost[phase][i]] for i in range(ranks)}
+            rows = {i: [s + overhead for _, _, s, overhead in batch_cost[phase][i]] for i in range(ranks)}
         observed = [len(rows[i]) for i in range(ranks)]
         if observed != [amount] * ranks:
             missing[phase] = observed
@@ -102,7 +108,19 @@ def phases(stdout, ranks, steps):
     fits = defaultdict(list)
     for rank, timings in re.findall(r"BLOCK_FIT,(\d+),([\d.,e+-]+)", stdout):
         fits[int(rank)].append([float(x) for x in timings.split(",")])
+    plans = {}
+    for label in ("ROW_PLAN", "POINT_TILE", "TRANSLATION_SHAPE", "PERIODIC_GRID",
+                  "V_CHOLESKY", "BLOCK_GRID"):
+        plans[label] = [list(map(int, match.split(",")))
+                        for match in re.findall(rf"{label},([0-9,]+)", stdout)]
+    paths = [len(samples[r]) for r in range(ranks)]
+    if paths != [calls["grid"][r] + calls["reverse_grid"][r] + 1 for r in range(ranks)]:
+        missing["quadrature"] = paths
+    calls_fit = [len(fits[r]) for r in range(ranks)]
+    if calls_fit != [ngrid] * ranks:
+        missing["fit"] = calls_fit
     return {"max_rank_seconds": maxima, "write_bytes_per_call": writes,
+            "plans": plans,
             "batches_rows_seconds_overhead": batch_cost, "quadrature_paths": samples,
             "fit_timings": fits,
             "incomplete_counts": missing, "zero_writes": not missing and
@@ -113,16 +131,20 @@ def report(root, ranks, count, reference):
     case, = root.glob("*-BaTiO3-*-dist")
     stdout = (case / "stdout").read_text()
     log = (case / "OUT.ABACUS/running_scf.log").read_text()
-    seconds = updates(stdout)
+    seconds, outer, residual = convergence(root, True, stdout)
+    cycles = [int(x) for x in re.findall(r"^\s*GV(\d+)\s", stdout, re.M)]
+    inner = [x for x, following in zip(cycles, cycles[1:] + [1]) if following == 1]
     summary = {"energy_eV": final_energy(log), "steps": len(seconds),
+               "last_density_residual": residual, "inner_cycles": inner,
+               "force_components": len(forces(log, count)),
                "inner_iterations": len(re.findall(r"^\s*GV\d+\s", stdout, re.M)),
                "update_seconds": seconds, "steady_mean_s": fmean(seconds[1:]) if len(seconds)>1 else None,
                "grid_build_s": re.findall(r"GRID_BUILD,(\S+)", stdout),
                "support_comparison": re.findall(r"SUPPORT_CHECK,(\S+)", stdout),
-               "outer_deltaE_eV": re.findall(r"deltaE \(eV\) from outer loop:\s+(\S+)", stdout),
+               "outer_deltaE_eV": list(map(float, outer)),
                **resources(root, ranks), **phases(stdout, ranks, len(seconds))}
-    if len(summary["outer_deltaE_eV"]) != len(seconds):
-        raise ValueError("Incomplete outer loop accounting")
+    if sum(inner) != len(cycles):
+        raise ValueError("Incomplete inner loop accounting")
     if reference:
         if count != 135:
             raise ValueError("3864120 reference requires BTO135")
