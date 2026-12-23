@@ -71,9 +71,7 @@ void integrate_grid(const Basis& basis,const Aux& aux,const Geometry& g,const Ro
     ModuleBase::Lebedev_laikov_grid leb(na);
     leb.generate_grid_points();
     TranslationGrid folded;
-    Points centers;
-    const bool translate=row_shard && !forces && local && size_t(n)*p<=120000000
-        && translation_sites(g,folded,centers);
+    const bool translate=row_shard && !forces && local && translation_sites(g,folded);
     if(translate)
     {
         std::printf("PERIODIC_GRID,%d,%d,%zu,%zu,%d\n",rank,folded.cells,folded.sublattices.size(),folded.defects.size(),int(reverse));

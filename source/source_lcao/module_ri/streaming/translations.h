@@ -10,23 +10,26 @@ namespace rirs
 {
 // Only the auxiliary response is circulant. The density, AO samples and
 // partition weights remain specific to every site, including ideal sites.
-inline void translation_modes(TranslationGrid& grid,int edge)
+inline void translation_modes(TranslationGrid& grid)
 {
     const int count=grid.cells;
+    const int nx=grid.nx;
+    const int ny=grid.ny;
+    const int nz=grid.nz;
     for(int pass=0;pass<2;++pass)
         for(int k=0;k<count;++k)
         {
-            const int i=k%edge;
-            const int j=k/edge%edge;
-            const int l=k/(edge*edge);
-            const int minus=(edge-i)%edge+edge*((edge-j)%edge+edge*((edge-l)%edge));
+            const int i=k%nx;
+            const int j=k/nx%ny;
+            const int l=k/(nx*ny);
+            const int minus=(nx-i)%nx+nx*((ny-j)%ny+ny*((nz-l)%nz));
             if(minus<k || (minus!=k)!=bool(pass)) continue;
             if(!pass) ++grid.self_conjugate;
             for(int imaginary=0;imaginary<=pass;++imaginary)
                 for(int r=0;r<count;++r)
                 {
-                    const int dot=i*(r%edge)+j*(r/edge%edge)+l*(r/(edge*edge));
-                    const double phase=2*M_PI*(dot%edge)/edge;
+                    const int dot=i*(r%nx)*ny*nz+j*(r/nx%ny)*nx*nz+l*(r/(nx*ny))*nx*ny;
+                    const double phase=2*M_PI*(dot%count)/count;
                     const double value=imaginary ? std::sin(phase) : std::cos(phase);
                     grid.transform.push_back(value);
                     grid.inverse.push_back((1+pass)*value/count);
@@ -34,16 +37,18 @@ inline void translation_modes(TranslationGrid& grid,int edge)
         }
 }
 
-// For BTO, one primitive unit contains five atoms. Require a cubic array
-// and recognize exact half-lattice sites up to input and FP64 roundoff.
+// Infer the repeat count from a one-site species, then verify all channels
+// and the complete rectangular translation group before folding any site.
 // Off-site centers and columns are integrated at their actual coordinates.
-inline bool translation_sites(const Geometry& g,TranslationGrid& grid,Points& centers)
+inline bool translation_sites(const Geometry& g,TranslationGrid& grid)
 {
     const int nat=g.type.size();
-    const int edge=std::lround(std::cbrt(nat/5.));
-    const int count=edge*edge*edge;
-    if(5*count!=nat || edge<2) return false;
-    centers.resize(nat);
+    std::map<int,int> population;
+    for(int t:g.type) ++population[t];
+    int count=nat;
+    for(const std::pair<const int,int>& item:population) count=std::min(count,item.second);
+    if(count<2 || nat%count) return false;
+    Points centers(nat);
     Point shift;
     for(size_t j=0;j<g.images.size();++j)
     {
@@ -52,9 +57,22 @@ inline bool translation_sites(const Geometry& g,TranslationGrid& grid,Points& ce
         if(g.images[j]==Image{0,{1,1,1}}) shift=g.centers[j];
     }
     const Point periods=shift-centers[0];
-    if(periods.x<=0 || periods.x!=periods.y || periods.y!=periods.z) return false;
-    const double h=periods.x/(2*edge);
-    const double roundoff=16*std::numeric_limits<double>::epsilon()*periods.x;
+    if(periods.x<=0 || periods.y<=0 || periods.z<=0) return false;
+    const double unit=std::cbrt(periods.x*periods.y*periods.z/count);
+    const int nx=std::lround(periods.x/unit);
+    const int ny=std::lround(periods.y/unit);
+    const int nz=std::lround(periods.z/unit);
+    if(nx*ny*nz!=count) return false;
+    grid.nx=nx;
+    grid.ny=ny;
+    grid.nz=nz;
+    grid.lx=periods.x;
+    grid.ly=periods.y;
+    grid.lz=periods.z;
+    const double hx=periods.x/(2*nx);
+    const double hy=periods.y/(2*ny);
+    const double hz=periods.z/(2*nz);
+    const double roundoff=16*std::numeric_limits<double>::epsilon()*std::max({periods.x,periods.y,periods.z});
     grid.cells=count;
     grid.family.assign(nat,-1);
     grid.cell.assign(nat,-1);
@@ -62,18 +80,17 @@ inline bool translation_sites(const Geometry& g,TranslationGrid& grid,Points& ce
     for(int a=0;a<nat;++a)
     {
         const Point c=centers[a];
-        const int x=std::lround(c.x/h);
-        const int y=std::lround(c.y/h);
-        const int z=std::lround(c.z/h);
-        const Point site(x*h,y*h,z*h);
+        const int x=std::lround(c.x/hx);
+        const int y=std::lround(c.y/hy);
+        const int z=std::lround(c.z/hz);
+        const Point site(x*hx,y*hy,z*hz);
         // read_stru.cpp::check_dtau wraps direct coordinates after adding
         // 10000. Recognize that exact representation of a half-cell too.
-        const double extent=2*edge;
-        const Point wrapped(periods.x*std::fmod(10000.+x/extent,1.),
-                            periods.y*std::fmod(10000.+y/extent,1.),
-                            periods.z*std::fmod(10000.+z/extent,1.));
+        const Point wrapped(periods.x*std::fmod(10000.+x/(2.*nx),1.),
+                            periods.y*std::fmod(10000.+y/(2.*ny),1.),
+                            periods.z*std::fmod(10000.+z/(2.*nz),1.));
         if(((site-c).norm()>roundoff && (wrapped-c).norm()>roundoff) || x<0 || y<0 || z<0 ||
-           x>=2*edge || y>=2*edge || z>=2*edge)
+           x>=2*nx || y>=2*ny || z>=2*nz)
         {
             for(int j=g.aux[a];j<g.aux[a+1];++j) grid.defects.push_back(j);
             continue;
@@ -86,19 +103,19 @@ inline bool translation_sites(const Geometry& g,TranslationGrid& grid,Points& ce
             families.emplace(label,next);
             grid.sublattices.emplace_back();
             Sublattice& family=grid.sublattices.back();
-            family.origin={h*(x%2),h*(y%2),h*(z%2)};
+            family.origin={hx*(x%2),hy*(y%2),hz*(z%2)};
             family.sites.resize(count);
             grid.channels+=g.naux(a);
         }
         grid.family[a]=families.at(label);
-        grid.cell[a]=x/2+edge*(y/2+edge*(z/2));
+        grid.cell[a]=x/2+nx*(y/2+ny*(z/2));
         SiteSamples& samples=grid.sublattices[grid.family[a]].sites[grid.cell[a]];
         if(!samples.center.empty()) return false;
         samples.center={c.x,c.y,c.z};
     }
-    if(families.size()!=5 || count*grid.channels!=g.aux.back() ||
+    if(families.size()*count!=size_t(nat) || count*grid.channels!=g.aux.back() ||
        grid.defects.size()*5>size_t(g.aux.back())) return false;
-    translation_modes(grid,edge);
+    translation_modes(grid);
     return true;
 }
 
@@ -122,7 +139,6 @@ inline void translation_images(const Geometry& g,TranslationGrid& grid,
                                const Row& radii,const Row& order,Row& tables)
 {
     const int ncell=grid.cells;
-    const int edge=std::lround(std::cbrt(ncell));
     const int nat=g.type.size();
     std::vector<int> column(nat);
     std::vector<int> prototype(grid.sublattices.size());
@@ -148,9 +164,9 @@ inline void translation_images(const Geometry& g,TranslationGrid& grid,
     }
     const int span=std::lround(std::cbrt(g.images.size()/nat));
     const int mid=span/2;
-    const size_t step=size_t(span)*span*nat;
-    const double period=g.centers[step].x-g.centers[0].x;
-    const double lattice=period/edge;
+    const double dx=grid.lx/grid.nx;
+    const double dy=grid.ly/grid.ny;
+    const double dz=grid.lz/grid.nz;
     for(size_t j=0;j<g.images.size();++j)
     {
         const int a=g.images[j].first;
@@ -173,9 +189,9 @@ inline void translation_images(const Geometry& g,TranslationGrid& grid,
                 for(int y=-mid;y<=mid;++y)
                     for(int z=-mid;z<=mid;++z)
                     {
-                        const Point p(site[0]+lattice*(r%edge)+period*x,
-                                      site[1]+lattice*(r/edge%edge)+period*y,
-                                      site[2]+lattice*(r/(edge*edge))+period*z);
+                        const Point p(site[0]+dx*(r%grid.nx)+grid.lx*x,
+                                      site[1]+dy*(r/grid.nx%grid.ny)+grid.ly*y,
+                                      site[2]+dz*(r/(grid.nx*grid.ny))+grid.lz*z);
                         for(Sublattice& group:grid.sublattices)
                         {
                             const Point center(group.origin[0],group.origin[1],group.origin[2]);

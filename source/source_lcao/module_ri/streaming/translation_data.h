@@ -26,6 +26,12 @@ struct TranslationGrid
     int cells=0;
     int self_conjugate=0;
     int channels=0;
+    int nx=0;
+    int ny=0;
+    int nz=0;
+    double lx=0;
+    double ly=0;
+    double lz=0;
     std::vector<double> transform;
     std::vector<double> inverse;
     std::vector<double> index;
