@@ -113,13 +113,22 @@ def phases(stdout, ranks, steps):
                   "V_CHOLESKY", "BLOCK_GRID"):
         plans[label] = [list(map(int, match.split(",")))
                         for match in re.findall(rf"{label},([0-9,]+)", stdout)]
+    plans["FOURIER_MODES"] = [[float(v) for v in match.split(",")]
+                              for match in re.findall(r"FOURIER_MODES,([\d.,e+-]+)", stdout)]
+    plans["RI_POTRS"] = [[float(v) for v in match.split(",")]
+                         for match in re.findall(r"RI_POTRS,([\d.,e+-]+)", stdout)]
     paths = [len(samples[r]) for r in range(ranks)]
     if paths != [calls["grid"][r] + calls["reverse_grid"][r] + 1 for r in range(ranks)]:
         missing["quadrature"] = paths
     calls_fit = [len(fits[r]) for r in range(ranks)]
     if calls_fit != [ngrid] * ranks:
         missing["fit"] = calls_fit
+    fit_breakdown = {}
+    if "fit" not in missing:
+        for i, name in enumerate(("gram", "fit", "back", "becke", "ao", "y", "reverse")):
+            fit_breakdown[name] = [max(fits[r][k][i] for r in range(ranks)) for k in range(ngrid)]
     return {"max_rank_seconds": maxima, "write_bytes_per_call": writes,
+            "max_fit_seconds": fit_breakdown,
             "plans": plans,
             "batches_rows_seconds_overhead": batch_cost, "quadrature_paths": samples,
             "fit_timings": fits,

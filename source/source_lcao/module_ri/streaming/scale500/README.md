@@ -14,11 +14,15 @@ d=src/source/source_lcao/module_ri/streaming
 python3 "$d/scale_cases.py" cases
 sbatch --job-name=solve232-libxc build.sbatch
 sbatch --job-name=solve232-fit test.sbatch
-sbatch --job-name=solve232-135 --export=ALL,NAT=135,COMMIT=f72c3d7,BUILD=3867034 run.sbatch
+sbatch --job-name=solve232-135 --export=ALL,NAT=135,COMMIT=1dc9ac1,BUILD=3868131 run.sbatch
 ```
 
-Run build first and check its success. Substitute the actual build ID and
-revision into the last command. For 320 and 500, set NAT and request
+Run build first and check its success. For subsequent builds update all
+streaming sources, including CUDA headers, then run incremental.sbatch.
+Check the C++ and CUDA compile and link lines before using the new build.
+Substitute the actual build ID and revision into the last command. Each
+job starts by making private copies of the executable and shared library.
+Keep the build unchanged until this copy completes. For 320 and 500, set NAT and request
 `--ntasks=8 --gpus-per-node=8`. Keep one rank per V100. The driver uses
 an in-memory socket to deliver offsets from a separate ideal-cell process.
 The 135-atom first update also evaluates all AO columns as a control.
@@ -49,14 +53,30 @@ locally before one final sum.
 
 The 128-row cyclic sampling distribution goes through ScaLAPACK
 Cpdgemr2d in stripes of at most 2048 columns into the 2 x 2 or 2 x 4
-row-major BLACS grid. CUDA and CPU arrays are column-major. The
+row-major BLACS grid with 512 x 512 blocks. CUDA and CPU arrays are column-major. The
 ABACUS CublasMpResources wrapper constructs NCCL and the matching
 GPU grid. MPI ranks own disjoint blocks even for the force adjoint.
-The fit reuses POTRF, solving POTRS in stripes. The full T and V
-blocks coexist only during whitening. There are at most four local
+The fit reuses POTRF. POTRS switches to 2048-column stripes for workspace
+above 1 GiB. TRSM reserves its queried workspace plus 512 MiB before
+choosing a common output width across ranks. For a forced stripe test,
+set RIRS_STRIPE_SOLVE=1. The full T and V blocks coexist only during
+whitening. There are at most four local
 quadratic device arrays during the fit. The spectral and single-GPU
 implementations remain available for the existing small experiments
 without RIRS_DISTRIBUTED.
+
+In reciprocal space, group the original half-sphere waves by the three
+integer residues modulo the supercell repeats. Translation adds a constant
+phase for every wave in a group. Accumulate real and imaginary parts with
+cuBLAS on the independent basis channels, keeping a distinct center for
+each displaced atom. The left derivative multiplies each complex orbital
+by -i G. Recombine the partial results in panels of four translations and
+contract local metric derivatives before the final atomic reduction.
+RIRS_FOURIER_DIRECT=1 selects the explicit distributed reciprocal sum.
+Ordinary quadrature uses AO and auxiliary translation modes and the
+actual displaced sites. The dense first-step control and explicit ionic
+integrals are direct. The in-place transforms use up to 256 rows and
+choose a point batch from the current device headroom.
 
 ## Measurement
 
@@ -66,8 +86,8 @@ plus input files, gpu.csv, rss.csv, logs/run-JOB.log and Slurm accounting.
 Compare 135 to the original central geometry, never a displaced job.
 
 ```sh
+sacct -P -j JOB --format=JobID,Partition,QOS,State,Start,End,ElapsedRaw,MaxRSS,AllocTRES,ExitCode > runs/JOB/sacct.psv
 python3 "$d/scale_results.py" runs/JOB 135 4 --reference reference
-sacct -nP -j JOB --format=JobID,State,ElapsedRaw,MaxRSS,AllocTRES
 ```
 
 The reference directory contains 3864120-BaTiO3-135-dist. Match all
@@ -86,6 +106,8 @@ and [cuBLASMp requirements](https://docs.nvidia.com/cuda/cublasmp/getting_starte
 specify compute capability 7.0 for CUDA 12. CUDA 13 needs 7.5.
 The [cuSOLVERMp POTRS API](https://docs.nvidia.com/cuda/cusolvermp/usage/functions.html#cusolvermppotrs)
 allows column offsets. Do not infer workspace from local matrix sizes.
-At 56300 x 56300 the eight-card probe reported 14763212544 bytes per GPU
-for SYEVD and 7272136704 for full POTRS. With 2048 right hand sides POTRS
-needed 86507520 bytes. The left TRSM still needed 7272136704 bytes.
+At 56300 x 56300 the eight-card probe 3867912 with 512 x 512 blocks
+reported 14763212544 bytes per GPU for SYEVD. With 2048 right hand sides
+POTRS needed 346030080 bytes. The left TRSM needed 7851737088 bytes even
+for a narrow RHS descriptor. The 16V100 flood-gpu QoS allowed four hours
+per job at the time of measurement.

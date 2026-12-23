@@ -97,21 +97,22 @@ inline void apply_gram(Matrix& w, const Row& gram)
     });
 }
 
-inline void metric_response(const Row& kernel, Matrix& zth, Row& response)
+inline void metric_response(const Row& kernel, Matrix& zth, Buffer& response)
 {
     const int p = zth.m;
     Matrix t(zth.grid, p, p);
-    t.load(kernel);
+    load_whitening(t, kernel);
     Matrix right(zth.grid, p, p);
     product(right, zth, t, CUBLAS_OP_N, CUBLAS_OP_T, 1., 0.);
     product(zth, t, right, CUBLAS_OP_N, CUBLAS_OP_N, -1., 0.);
-    zth.save(response);
+    std::swap(response.data, zth.storage.data);
+    std::swap(response.capacity, zth.storage.capacity);
 }
 
 // On entry Y and XD have unique grid-row owners. On exit XD is followed
 // by the matching rows of B T^T. No process ever owns a full G, Y or V.
 inline double fit(Grid& grid, int n, int m, int p, const Row& kernel, Row& x,
-                  Row& xd, Row& y, Row* u, Row* dv)
+                  Row& xd, Row& y, Row* u, Buffer* dv)
 {
     GridTimes& timing = grid_times();
     const double start = MPI_Wtime();
@@ -121,7 +122,7 @@ inline double fit(Grid& grid, int n, int m, int p, const Row& kernel, Row& x,
         rhs.redistribute(y.data(), true);
         Row().swap(y);
         Matrix t(grid, p, p);
-        t.load(kernel);
+        load_whitening(t, kernel);
         product(z, rhs, t, CUBLAS_OP_N, CUBLAS_OP_N, 1., 0.);
     }
     const double before_gram = MPI_Wtime();
@@ -184,7 +185,7 @@ inline double fit(Grid& grid, int n, int m, int p, const Row& kernel, Row& x,
     w.release();
     {
         Matrix t(grid, p, p);
-        t.load(kernel);
+        load_whitening(t, kernel);
         Matrix adjoint(grid, n, p);
         product(adjoint, *b, t, CUBLAS_OP_N, CUBLAS_OP_T, 1., 0.);
         b.reset();

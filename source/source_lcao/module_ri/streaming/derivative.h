@@ -48,11 +48,11 @@ void differentiate(Kernel& k,CV& cv,const Cell& cell,const Basis& basis,double c
         {
             IonicBars bars;
             Row h;
-            adaptive(k,gpu,d,&h,&bars);
+            const bool blocked = !k.rows.empty();
+            adaptive(k,gpu,d,blocked ? nullptr : &h,&bars);
             gpu.clear();
             Row().swap(h);
             Row force(3*cell.nat);
-            const bool blocked = !k.rows.empty();
             const int local = blocked ? int(k.rows.size()) : n;
             const int first_atom = blocked ? 0 : rank;
             const int stride = blocked ? 1 : size;
@@ -92,6 +92,14 @@ void differentiate(Kernel& k,CV& cv,const Cell& cell,const Basis& basis,double c
                     force[3*a]-=grad.x; force[3*a+1]-=grad.y; force[3*a+2]-=grad.z;
                 }
             Row().swap(bars.x);
+            if (blocked)
+            {
+                bars.v.resize(bars.metric.capacity);
+                if (cudaMemcpy(bars.v.data(), bars.metric.data, bars.v.size() * sizeof(double),
+                               cudaMemcpyDeviceToHost) != cudaSuccess)
+                    throw std::runtime_error("Fourier response download");
+                bars.metric.clear();
+            }
             if(k.shared_fit)
             {
                 bars.v.resize(size_t(k.metric_width)*k.metric_width);

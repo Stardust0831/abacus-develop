@@ -71,6 +71,36 @@ inline void factor(Matrix& a, const char* operation)
     w.verify(a.grid, operation);
 }
 
+// Row ownership is cyclic, so every local column of the upper triangular
+// matrix has a contiguous prefix ending at or above its global diagonal.
+inline size_t upper_elements(const Matrix& v)
+{
+    size_t result = 0;
+    for (int j = 0; j < v.cols; ++j)
+        result += local_count(v.col(j) + 1, v.grid.ir, v.grid.nr);
+    return result;
+}
+
+inline void load_whitening(Matrix& t, const Row& packed)
+{
+    if (packed.size() != upper_elements(t)) throw std::invalid_argument("whitening shape");
+    Row buffer(size_t(t.rows) * block);
+    size_t pos = 0;
+    for (int first = 0; first < t.cols; first += block)
+    {
+        const int count = std::min(block, t.cols - first);
+        for (int j = 0; j < count; ++j)
+        {
+            const int height = local_count(t.col(first + j) + 1, t.grid.ir, t.grid.nr);
+            double* dst = buffer.data() + size_t(j) * t.rows;
+            std::copy_n(packed.data() + pos, height, dst);
+            std::fill(dst + height, dst + t.rows, 0.);
+            pos += height;
+        }
+        upload(t.ptr() + size_t(first) * t.rows, buffer.data(), size_t(count) * t.rows);
+    }
+}
+
 // For V = L L^T, T = L^-T is a full-rank whitening factor (T T^T = V^-1).
 // Use one distributed identity panel if the full output and workspace fit.
 // All panels start at process-column cycle boundaries, including the tail.
@@ -99,24 +129,30 @@ inline void whiten(Matrix& v, Row& local)
     Parallel_Reduce::reduce_min(width);
     if (width <= 0) throw std::bad_alloc();
     Matrix t(v.grid, v.m, width);
-    local.assign(v.elements, 0.);
-    for (int j = 0; j < v.cols; ++j)
-    {
-        const int d = v.col(j);
-        if (d / block % v.grid.nr == v.grid.ir)
-        {
-            const int i = d / block / v.grid.nr * block + d % block;
-            local[i + size_t(j) * v.rows] = 1.;
-        }
-    }
+    local.resize(upper_elements(v));
+    size_t pos = 0;
+    Row buffer(size_t(v.rows) * block);
     std::printf("V_CHOLESKY,%d,%zu,%zu,%zu,%d,%d,%zu\n",
                 v.m, v.elements, w.wd, w.wh, v.grid.rank, width, available);
     for (int first = 0; first < v.n; first += width)
     {
         const int count = std::min(width, v.n - first);
-        const size_t length = size_t(local_count(count, v.grid.ic, v.grid.nc)) * v.rows;
-        double* panel = local.data() + size_t(first / v.grid.nc) * v.rows;
-        if (length) upload(t.ptr(), panel, length);
+        const int cols = local_count(count, v.grid.ic, v.grid.nc);
+        for (int offset = 0; offset < cols; offset += block)
+        {
+            const int length = std::min(block, cols - offset);
+            std::fill_n(buffer.data(), size_t(length) * t.rows, 0.);
+            for (int j = 0; j < length; ++j)
+            {
+                const int d = first + t.col(offset + j);
+                if (d / block % t.grid.nr == t.grid.ir)
+                {
+                    const int i = d / block / t.grid.nr * block + d % block;
+                    buffer[i + size_t(j) * t.rows] = 1.;
+                }
+            }
+            upload(t.ptr() + size_t(offset) * t.rows, buffer.data(), size_t(length) * t.rows);
+        }
         query(t, count);
         w.allocate();
         check(cublasMpTrsm(h, CUBLAS_SIDE_LEFT, CUBLAS_FILL_MODE_LOWER, CUBLAS_OP_T,
@@ -124,8 +160,19 @@ inline void whiten(Matrix& v, Row& local)
                            t.ptr(), 1, 1, t.blas, CUBLAS_COMPUTE_64F, w.device.data, w.wd,
                            w.host.data(), w.wh), "metric TRSM");
         v.grid.sync();
-        if (length) download(panel, t.ptr(), length);
+        for (int offset = 0; offset < cols; offset += block)
+        {
+            const int length = std::min(block, cols - offset);
+            download(buffer.data(), t.ptr() + size_t(offset) * t.rows, size_t(length) * t.rows);
+            for (int j = 0; j < length; ++j)
+            {
+                const int height = local_count(first + t.col(offset + j) + 1, t.grid.ir, t.grid.nr);
+                std::copy_n(buffer.data() + size_t(j) * t.rows, height, local.data() + pos);
+                pos += height;
+            }
+        }
     }
+    if (pos != local.size()) throw std::runtime_error("incomplete triangular factor");
 }
 
 inline void rescale(Matrix& b, const Row& scale)

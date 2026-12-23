@@ -13,6 +13,42 @@ double amplitude(int i)
     return (1. + (i % 13)) / 13.;
 }
 
+// L = 2I + e_last e_first^T couples the final, short column panel to the first.
+void check_whitening(Grid& grid, int n)
+{
+    Matrix v(grid, n, n);
+    Row values(v.elements);
+    for (int j = 0; j < v.cols; ++j)
+    {
+        for (int i = 0; i < v.rows; ++i)
+        {
+            const int a = v.row(i);
+            const int b = v.col(j);
+            if (a == b) values[i + size_t(j) * v.rows] = a == n - 1 ? 5. : 4.;
+            if (std::abs(a - b) == n - 1) values[i + size_t(j) * v.rows] = 2.;
+        }
+    }
+    Row packed;
+    v.load(values);
+    whiten(v, packed);
+    load_whitening(v, packed);
+    v.save(values);
+    double error = 0.;
+    for (int j = 0; j < v.cols; ++j)
+    {
+        for (int i = 0; i < v.rows; ++i)
+        {
+            const int a = v.row(i);
+            const int b = v.col(j);
+            const double exact = a == b ? .5 : (b - a == n - 1 ? -.25 : 0.);
+            error = std::max(error, std::abs(values[i + size_t(j) * v.rows] - exact));
+        }
+    }
+    Parallel_Reduce::reduce_max(error);
+    if (!grid.rank) std::printf("packed whitening error %.15g\n", error);
+    check(!(error < 1e-12), "packed whitening");
+}
+
 void verify(int rank, int size)
 {
     Grid grid(rank, size);
@@ -21,6 +57,7 @@ void verify(int rank, int size)
     const int repeats = profile ? 6 : 1;
     const int n = repeats * m;
     const int p = profile ? 15201 : 2051;
+    if (!profile) check_whitening(grid, p);
     const std::vector<int> rows = sampling_rows(n, rank, size);
     const size_t ld = rows.size();
     Row t;
@@ -50,10 +87,12 @@ void verify(int rank, int size)
         }
     }
     Row u;
-    Row dv;
+    rirs::Buffer response;
     const double start = MPI_Wtime();
-    const double energy = fit(grid, n, m, p, t, x, xd, y, &u, &dv);
+    const double energy = fit(grid, n, m, p, t, x, xd, y, &u, &response);
     const double elapsed = MPI_Wtime() - start;
+    Row dv(response.capacity);
+    download(dv.data(), response.data, dv.size());
     double sn = 0.;
     double sp = 0.;
     for (int i = 0; i < m; ++i) sn += amplitude(i) * amplitude(i);

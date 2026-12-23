@@ -8,6 +8,7 @@ namespace rirs {
 struct IonicBars
 {
     Row x,v,xd;
+    Buffer metric;
 };
 #ifdef __CUBLASMP
 inline double adaptive_blocks(Kernel& k, GPU& gpu, const Row& d, Row* gradient, IonicBars* bars)
@@ -30,24 +31,30 @@ inline double adaptive_blocks(Kernel& k, GPU& gpu, const Row& d, Row* gradient, 
     double energy;
     {
         distributed::Grid grid(rank, size);
-        Row* output = gradient ? &u : nullptr;
-        Row* dv = bars ? &bars->v : nullptr;
+        Row* output = gradient || bars ? &u : nullptr;
+        Buffer* dv = bars ? &bars->metric : nullptr;
         energy = distributed::fit(grid, n, m, p, k.kernel, k.x, xd, y, output, dv);
     }
-    if (!gradient) return energy;
+    if (!gradient && !bars) return energy;
     Row back(k.x.size());
     k.integrate(xd, back, true);
     const double reverse = MPI_Wtime();
     if (bars)
     {
-        Row dx(u.size());
-        for (size_t i = 0; i < u.size(); ++i) dx[i] = 4 * (u[i] + back[i]);
+        Row copy;
+        if (gradient) copy = u;
+        Row& dx = gradient ? copy : u;
+        for (size_t i = 0; i < dx.size(); ++i) dx[i] = 4 * (dx[i] + back[i]);
+        if (!gradient) Row().swap(back);
         bars->x = gpu.multiply(local, m, m, dx, d);
         bars->xd = std::move(xd);
     }
-    for (size_t i = 0; i < u.size(); ++i) u[i] += 2 * back[i];
-    *gradient = gpu.multiply(m, m, local, k.x, u, false, true);
-    Parallel_Reduce::reduce_all(gradient->data(), m * m);
+    if (gradient)
+    {
+        for (size_t i = 0; i < u.size(); ++i) u[i] += 2 * back[i];
+        *gradient = gpu.multiply(m, m, local, k.x, u, false, true);
+        Parallel_Reduce::reduce_all(gradient->data(), m * m);
+    }
     timing.back += MPI_Wtime() - reverse;
     std::printf("BLOCK_FIT,%d,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g\n",
                 rank, timing.gram, timing.fit, timing.back, timing.becke, timing.ao, timing.y, timing.reverse);
