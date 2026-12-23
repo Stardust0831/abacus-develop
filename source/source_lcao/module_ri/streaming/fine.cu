@@ -3,6 +3,9 @@
 #include <cmath>
 #include <stdexcept>
 #include "ionic.cuh"
+#include "translation_data.h"
+#include <algorithm>
+#include <thrust/device_vector.h>
 
 __global__ void sample_grid(const double* points,int s,const double* images,
                             const double* tables,double* phi,double* psi,const double* mapping)
@@ -39,6 +42,7 @@ __global__ void sample_grid(const double* points,int s,const double* images,
     const double* tab=tables+int(image[3]);
     for(int i=0;i<int(image[4]);++i,tab+=5)
     {
+        if(!psi && tab[4]<0) break;
         if(r>=tab[0]) continue;
         double h=tab[1];
         int j=int(r/h),l=int(tab[2]);
@@ -79,9 +83,266 @@ __global__ void active_columns(double* packed,double* dense,const double* mappin
     int i=blockIdx.x*blockDim.x+threadIdx.x;
     if(i>=n) return;
     int j=blockIdx.y,k=int(mapping[j]);
+    if(k<0)
+    {
+        if(!scatter) packed[i+n*j]=0;
+        return;
+    }
     if(scatter) dense[i+n*k]+=packed[i+n*j];
     else packed[i+n*j]=dense[i+n*k];
 }
+
+// Auxiliary projection on the primitive translation group.
+namespace rirs
+{
+// Real DGEMMs implement one complex product per conjugate pair. Transposing
+// this same block gives the conjugate product for the reverse integration.
+__global__ void pack_modes(const double* modes,double* products,int s,int b)
+{
+    const int j=blockIdx.x*blockDim.x+threadIdx.x;
+    if(j>=s*b) return;
+    const int i=j+j/s*s+blockIdx.y*4*s*b;
+    const int input=j+blockIdx.y*2*s*b;
+    const double re=modes[input];
+    const double im=modes[input+s*b];
+    products[i]=re;
+    products[i+s]=-im;
+    products[i+2*s*b]=im;
+    products[i+2*s*b+s]=re;
+}
+
+struct DeviceTile
+{
+    thrust::device_vector<double> storage;
+    double* ptr=nullptr;
+
+    void reserve(size_t count)
+    {
+        if(storage.size()<count)
+        {
+            storage.resize(count);
+            ptr=thrust::raw_pointer_cast(storage.data());
+        }
+    }
+    void upload(const std::vector<double>& values)
+    {
+        reserve(values.size());
+        if(!values.empty() && cudaMemcpy(ptr,values.data(),values.size()*sizeof(double),
+                                         cudaMemcpyHostToDevice)!=cudaSuccess)
+            throw std::runtime_error("periodic sampling upload");
+    }
+    void clear(size_t count)
+    {
+        reserve(count);
+        if(count && cudaMemset(ptr,0,count*sizeof(double))!=cudaSuccess)
+            throw std::runtime_error("periodic sampling initialization");
+    }
+};
+
+inline void transform(cublasHandle_t h,int rows,int cells,double* x,double* matrix,double* out,bool inverse)
+{
+    const double one=1;
+    const double zero=0;
+    const cublasOperation_t op=inverse ? CUBLAS_OP_T : CUBLAS_OP_N;
+    if(cublasDgemm(h,CUBLAS_OP_N,op,rows,cells,cells,&one,x,rows,matrix,cells,&zero,out,rows))
+        throw std::runtime_error("periodic basis transform");
+}
+
+inline void contract_modes(cublasHandle_t h,int n,int s,int p,int count,double* projection,
+                           double* potential,double* integral,bool reverse)
+{
+    if(!count || !p) return;
+    const double one=1;
+    const double zero=0;
+    if(reverse)
+    {
+        if(cublasDgemmStridedBatched(h,CUBLAS_OP_N,CUBLAS_OP_T,n,s,p,&one,integral,n,n*p,
+                                    potential,s,s*p,&zero,projection,n,n*s,count))
+            throw std::runtime_error("periodic adjoint contraction");
+    }
+    else if(cublasDgemmStridedBatched(h,CUBLAS_OP_N,CUBLAS_OP_N,n,p,s,&one,projection,n,n*s,
+                                     potential,s,s*p,&one,integral,n,n*p,count))
+        throw std::runtime_error("periodic quadrature contraction");
+}
+
+struct SiteProjection
+{
+    DeviceTile phi;
+    DeviceTile packed;
+    DeviceTile images;
+    DeviceTile map;
+
+    void evaluate(cublasHandle_t h,int n,int m,int s,const Sublattice& group,double* points,
+                  double* tables,double* xd,double* rhs,double* values,double* derivative,double radius)
+    {
+        const double one=1;
+        const double zero=0;
+        const size_t slab=size_t(n)*s;
+        for(const SiteSamples& site:group.sites)
+        {
+            if(!site.center.empty())
+            {
+                std::vector<double> mapping(m,-1.);
+                for(int j=0;j<m;++j) if(site.lower[j]<=radius)
+                {
+                    mapping[j]=mapping.size()-m;
+                    mapping.push_back(j);
+                }
+                const int active=mapping.size()-m;
+                const int count=site.images.size()/7;
+                images.upload(site.images);
+                map.upload(mapping);
+                packed.reserve(size_t(n)*active);
+                phi.clear(size_t(s)*active);
+                sample_grid<<<dim3((s+127)/128,count),128>>>(points,s,images.ptr,tables,phi.ptr,nullptr,map.ptr);
+                const dim3 columns((n+255)/256,active);
+                active_columns<false><<<columns,256>>>(packed.ptr,xd,map.ptr+m,n);
+                if(cublasDgemm(h,CUBLAS_OP_N,CUBLAS_OP_T,n,s,active,&one,packed.ptr,n,phi.ptr,s,&zero,values,n))
+                    throw std::runtime_error("periodic AO projection");
+                const dim3 tile((n+255)/256,s);
+                if(derivative)
+                {
+                    response<<<tile,256>>>(values,derivative,points,n);
+                    if(cublasDgemm(h,CUBLAS_OP_N,CUBLAS_OP_N,n,active,s,&one,values,n,phi.ptr,s,&zero,packed.ptr,n))
+                        throw std::runtime_error("periodic AO adjoint");
+                    active_columns<true><<<columns,256>>>(packed.ptr,rhs,map.ptr+m,n);
+                }
+                else square<<<tile,256>>>(values,points,n);
+            }
+            else if(!derivative) cudaMemset(values,0,slab*sizeof(double));
+            values+=slab;
+            points+=4*s;
+            if(derivative) derivative+=slab;
+        }
+    }
+};
+
+inline void sample_potential(const std::vector<double>& images,int width,int s,double* points,
+                             double* tables,DeviceTile& image_tile,DeviceTile& psi)
+{
+    image_tile.upload(images);
+    psi.clear(size_t(width)*s);
+    const int count=images.size()/7;
+    sample_grid<<<dim3((s+127)/128,count),128>>>(points,s,image_tile.ptr,tables,nullptr,psi.ptr,nullptr);
+}
+
+inline void site_points(const TranslationGrid& grid,const Sublattice& group,int first,int s,
+                        DeviceTile& sample_points,DeviceTile& translated)
+{
+    std::vector<double> origin(4*s);
+    std::vector<double> all(4*s*grid.cells);
+    for(int j=0;j<s;++j)
+    {
+        const int index=group.kept[first+j];
+        const double* offset=grid.offsets.data()+3*index;
+        for(int i=0;i<3;++i) origin[4*j+i]=group.origin[i]+offset[i];
+        for(int r=0;r<grid.cells;++r)
+        {
+            const SiteSamples& site=group.sites[r];
+            if(site.center.empty()) continue;
+            double* q=all.data()+4*(j+s*r);
+            for(int i=0;i<3;++i) q[i]=site.center[i]+offset[i];
+            q[3]=site.weights[index];
+        }
+    }
+    sample_points.upload(origin);
+    translated.upload(all);
+}
+
+extern "C" void periodic_integrate(cublasHandle_t h,int n,int m,int p,double* xd,double* rhs,
+                                   double* tables,const TranslationGrid& grid,bool reverse)
+{
+    const int cells=grid.cells;
+    const int b=grid.channels;
+    const int real=grid.self_conjugate;
+    const int pairs=(cells-real)/2;
+    const int d=grid.defects.size();
+    const int limit=std::min(1024,96000000/(n*cells)/128*128);
+    const double one=1;
+    DeviceTile forward;
+    DeviceTile inverse;
+    DeviceTile columns;
+    DeviceTile missing;
+    DeviceTile y;
+    DeviceTile defects;
+    DeviceTile projection;
+    DeviceTile modes;
+    DeviceTile points;
+    DeviceTile translated;
+    DeviceTile images;
+    DeviceTile psi;
+    DeviceTile packed;
+    DeviceTile transformed;
+    SiteProjection ao;
+    forward.upload(grid.transform);
+    inverse.upload(grid.inverse);
+    columns.upload(grid.index);
+    missing.upload(grid.defects);
+    y.clear(size_t(n)*p);
+    defects.clear(size_t(n)*d);
+    const size_t samples=size_t(n)*limit*cells;
+    projection.reserve(std::max(size_t(n)*p,samples));
+    modes.reserve(samples);
+    const dim3 regular((n+255)/256,p);
+    const dim3 offsite((n+255)/256,d);
+    if(reverse)
+    {
+        double* bar=xd+size_t(n)*m;
+        active_columns<false><<<regular,256>>>(projection.ptr,bar,columns.ptr,n);
+        transform(h,n*b,cells,projection.ptr,forward.ptr,y.ptr,false);
+        if(d) active_columns<false><<<offsite,256>>>(defects.ptr,bar,missing.ptr,n);
+    }
+    for(const Sublattice& group:grid.sublattices)
+        for(int first=0;first<int(group.kept.size());first+=limit)
+        {
+            const int s=std::min(limit,int(group.kept.size())-first);
+            const double* last=grid.offsets.data()+3*group.kept[first+s-1];
+            const double radius=std::sqrt(last[0]*last[0]+last[1]*last[1]+last[2]*last[2]);
+            site_points(grid,group,first,s,points,translated);
+            if(!reverse)
+            {
+                ao.evaluate(h,n,m,s,group,translated.ptr,tables,xd,rhs,projection.ptr,nullptr,radius);
+                transform(h,n*s,cells,projection.ptr,forward.ptr,modes.ptr,false);
+            }
+            sample_potential(group.images,p,s,points.ptr,tables,images,psi);
+            transformed.reserve(size_t(p)*s);
+            transform(h,b*s,cells,psi.ptr,forward.ptr,transformed.ptr,false);
+            contract_modes(h,n,s,b,real,modes.ptr,transformed.ptr,y.ptr,reverse);
+            if(pairs)
+            {
+                packed.reserve(size_t(4)*s*b*pairs);
+                const int offset=b*s*real;
+                pack_modes<<<dim3((s*b+255)/256,pairs),256>>>(transformed.ptr+offset,packed.ptr,s,b);
+                contract_modes(h,n,2*s,2*b,pairs,modes.ptr+n*s*real,packed.ptr,y.ptr+n*b*real,reverse);
+            }
+            if(reverse) transform(h,n*s,cells,modes.ptr,inverse.ptr,projection.ptr,true);
+            if(d)
+            {
+                const int all=s*cells;
+                sample_potential(grid.defect_images,d,all,translated.ptr,tables,images,psi);
+                if(reverse)
+                {
+                    if(cublasDgemm(h,CUBLAS_OP_N,CUBLAS_OP_T,n,all,d,&one,defects.ptr,n,
+                                   psi.ptr,all,&one,projection.ptr,n))
+                        throw std::runtime_error("off-site auxiliary adjoint");
+                }
+                else if(cublasDgemm(h,CUBLAS_OP_N,CUBLAS_OP_N,n,d,all,&one,projection.ptr,n,
+                                    psi.ptr,all,&one,defects.ptr,n))
+                    throw std::runtime_error("off-site auxiliary contraction");
+            }
+            if(reverse) ao.evaluate(h,n,m,s,group,translated.ptr,tables,xd,rhs,modes.ptr,projection.ptr,radius);
+        }
+    if(!reverse)
+    {
+        transform(h,n*b,cells,y.ptr,inverse.ptr,projection.ptr,true);
+        active_columns<true><<<regular,256>>>(projection.ptr,rhs,columns.ptr,n);
+        if(d) active_columns<true><<<offsite,256>>>(defects.ptr,rhs,missing.ptr,n);
+    }
+    if(cudaGetLastError()!=cudaSuccess || cudaDeviceSynchronize()!=cudaSuccess)
+        throw std::runtime_error("periodic grid sampling");
+}
+}
+
 extern "C" void fine_batch(cublasHandle_t handle,int n,int m,int p,int s,int count,
     double* points,double* images,double* tables,double* phi,double* psi,double* x,double* o,double* rhs,
     double* mapping,int active,double* packed,bool occupied)

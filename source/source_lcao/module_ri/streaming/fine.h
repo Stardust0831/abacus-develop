@@ -2,6 +2,7 @@
 #include <dlfcn.h>
 #include "contract.h"
 #include "grid_plan.h"
+#include "translations.h"
 namespace rirs {
 template<class CV,class Cell> Row fourier(CV&,const Cell&,int=0,int=1,bool=false,const Row* =nullptr);
 
@@ -61,7 +62,6 @@ void integrate_grid(const Basis& basis,const Aux& aux,const Geometry& g,const Ro
     const bool occupied=n==160 && fixed_density;
     long long selected_columns=0,total_columns=0;
     long long selected_aux=0,total_aux=0,selected_images=0,total_images=0;
-    dt.load(tables);
     if(n) dx.load(x);
     if(!forces) dr.load(rhs);
     const auto& plan=grid_plan();
@@ -70,6 +70,36 @@ void integrate_grid(const Basis& basis,const Aux& aux,const Geometry& g,const Ro
     const int limit=n>10000 || p>10000 ? 4096 : 16384;
     ModuleBase::Lebedev_laikov_grid leb(na);
     leb.generate_grid_points();
+    TranslationGrid folded;
+    Points centers;
+    const bool translate=row_shard && !forces && local && size_t(n)*p<=120000000
+        && translation_sites(g,folded,centers);
+    if(translate)
+    {
+        std::printf("PERIODIC_GRID,%d,%d,%zu,%zu,%d\n",rank,folded.cells,folded.sublattices.size(),folded.defects.size(),int(reverse));
+        std::fflush(stdout);
+        Row radii(nat);
+        Row order(nat);
+        for(int a=0;a<nat;++a)
+        {
+            const int t=g.type[a];
+            radii[a]=std::max(10.,aux[t][0][0].getRcut());
+            order[a]=std::max(basis[t].size(),aux[t].size())-1;
+        }
+        translation_images(g,folded,offsets,counts,radii,order,tables);
+        for(int j=0;j<nr;++j)
+        {
+            const double v=(j+.5)/nr;
+            const double u=M_PI*(j+.5)/nr;
+            const double r=plan.map==1 ? 10*v*v : 5*(1-std::cos(u));
+            for(int k=0;k<na;++k)
+            {
+                const Point q=r*leb.get_grid_coor()[k];
+                folded.offsets.insert(folded.offsets.end(),{q.x,q.y,q.z});
+            }
+        }
+    }
+    dt.load(tables);
     if(check)
     {
         int s=check->size();
@@ -162,6 +192,11 @@ void integrate_grid(const Basis& basis,const Aux& aux,const Geometry& g,const Ro
         stats.becke+=MPI_Wtime()-partition_start;
         }
         if(!reverse) stats.points+=pts.size()/4;
+        if(translate && folded.family[a]>=0)
+        {
+            translation_site(folded,a,pts,g,images,atoms);
+            continue;
+        }
         for(int start=0;start<int(pts.size()/4);start+=limit)
         {
             int s=std::min(limit,int(pts.size()/4)-start);
@@ -289,6 +324,26 @@ void integrate_grid(const Basis& basis,const Aux& aux,const Geometry& g,const Ro
                 if(!(err<1e-8)) throw std::runtime_error("CUDA basis mismatch");
             }
         }
+    }
+    if(translate)
+    {
+        di.clear();
+        phi.clear();
+        psi.clear();
+        packed.clear();
+        o.clear();
+        for(Sublattice& group:folded.sublattices)
+            for(int i=0;i<nr*na;++i)
+                for(const SiteSamples& site:group.sites)
+                    if(!site.weights.empty() && site.weights[i])
+                    {
+                        group.kept.push_back(i);
+                        break;
+                    }
+        using Fold=void(*)(cublasHandle_t,int,int,int,double*,double*,double*,const TranslationGrid&,bool);
+        Fold integrate=reinterpret_cast<Fold>(dlsym(lib,"periodic_integrate"));
+        if(!integrate) throw std::runtime_error(dlerror());
+        integrate(h,n,m,p,dx.data,dr.data,dt.data,folded,reverse);
     }
     if(!forces && cudaMemcpy(rhs.data(),dr.data,rhs.size()*8,cudaMemcpyDeviceToHost)!=cudaSuccess)
         throw std::runtime_error("fine grid failed");
