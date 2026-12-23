@@ -1,7 +1,7 @@
 """Check all Cartesian BTO forces under the six permutations of the cubic axes.
 
 Run with Python 3 and NumPy from this checkout. The input must be a converged
-nonmagnetic Gamma SCF with an axis-aligned cubic Direct STRU. The electronic
+Gamma SCF with an axis-aligned cubic Direct STRU. The electronic
 state and any fields must preserve the same permutations about the origin.
 Residuals compare each component to the mean of its six images. The maximum
 difference is the largest range within a set of images. A symmetric force
@@ -22,7 +22,7 @@ def periodic_match(delta):
     return np.all(np.abs(delta - np.rint(delta)) <= 1e-8, axis=-1)
 
 
-def read_scf(stru, log):
+def read_scf(stru, log, collinear=False):
     """Require a single complete force table in STRU atom order."""
     lines = [" ".join(line.split()) for line in log.splitlines()]
 
@@ -44,9 +44,9 @@ def read_scf(stru, log):
             or not np.array_equal(cell, vectors)):
         raise ValueError("SCF lattice differs from STRU")
     k = lines.index("KPOINTS DIRECT_X DIRECT_Y DIRECT_Z WEIGHT") + 1
-    if (scalar("nspin") != 1 or scalar("nkstot") != 1
+    if (scalar("nspin") != (2 if collinear else 1) or scalar("nkstot") != 1
             or list(map(float, lines[k].split()[1:4])) != [0, 0, 0]):
-        raise ValueError("expected a nonmagnetic Gamma calculation")
+        raise ValueError("inconsistent spin mode or non-Gamma calculation")
 
     species = stru["species"]
     counts = {s["symbol"]: s["natom"] for s in species}
@@ -107,11 +107,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("run", type=Path, help="directory containing STRU and OUT.ABACUS/running_scf.log")
     parser.add_argument("--stru", type=Path, help="original STRU for an archived run missing its input")
+    parser.add_argument("--collinear", action="store_true", help="measure spatial symmetry for nspin=2")
     args = parser.parse_args()
     try:
         stru = read_stru(args.stru or args.run / "STRU")
         log = (args.run / "OUT.ABACUS/running_scf.log").read_text()
-        atoms, positions, forces = read_scf(stru, log)
+        atoms, positions, forces = read_scf(stru, log, args.collinear)
         rms, peak, spread = symmetry_errors(atoms, positions, forces)
     except (OSError, ValueError, KeyError, IndexError) as error:
         parser.error(str(error))

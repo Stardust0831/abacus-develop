@@ -47,7 +47,7 @@ void evaluate(const Basis& basis, Point delta, double* out, int stride,
         }
 }
 
-// The BTO supercells have orthogonal lattice vectors and wrapped positions.
+// Positions are wrapped. Bound each integer translation using its dual vector.
 struct Geometry
 {
     Points centers;
@@ -65,13 +65,12 @@ struct Geometry
             aux.push_back(aux.back()+cv.get_index_abfs_size(t));
         }
         const auto& l = cell.latvec;
-        double side = cell.lat0*std::min({l.e11,l.e22,l.e33});
-        if (side<=0 || l.e12 || l.e13 || l.e21 || l.e23 || l.e31 || l.e32)
-            throw std::invalid_argument("RI-RS requires diagonal BTO lattice");
-        const int n = 1+int(radius/side);
-        for (int x=-n; x<=n; ++x)
-            for (int y=-n; y<=n; ++y)
-                for (int z=-n; z<=n; ++z)
+        const auto dual=l.Inverse().Transpose();
+        const auto bound=[&](Point u){return 1+int(radius*(u*dual).norm()/cell.lat0);};
+        const int nx=bound({1,0,0}),ny=bound({0,1,0}),nz=bound({0,0,1});
+        for (int x=-nx; x<=nx; ++x)
+            for (int y=-ny; y<=ny; ++y)
+                for (int z=-nz; z<=nz; ++z)
                     for (int b=0; b<cell.nat; ++b)
                     {
                         images.push_back({b,{x,y,z}});

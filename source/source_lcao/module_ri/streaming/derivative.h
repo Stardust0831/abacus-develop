@@ -43,7 +43,9 @@ void differentiate(Kernel& k,CV& cv,const Cell& cell,const Basis& basis,double c
         Geometry g(cell,cv,60.);
         GPU gpu;
         const int n=k.points.size(),m=g.ao.back(),alpha=n/m;
-        Row sum(3*cell.nat);
+        const int nf=3*cell.nat;
+        const bool strain=PARAM.inp.cal_stress;
+        Row sum(nf+(strain?9:0));
         for(const auto& d:k.densities)
         {
             IonicBars bars;
@@ -51,7 +53,7 @@ void differentiate(Kernel& k,CV& cv,const Cell& cell,const Basis& basis,double c
             adaptive(k,gpu,d,&h,&bars);
             gpu.clear();
             Row().swap(h);
-            Row force(3*cell.nat);
+            Row force(sum.size());
             {
                 Row tmp(size_t(n)*m);
                 fine_rhs(basis,cv.raw_basis(true),g,bars.xd,n,rank,size,tmp,nullptr,nullptr,true,&force);
@@ -68,8 +70,8 @@ void differentiate(Kernel& k,CV& cv,const Cell& cell,const Basis& basis,double c
                         if(delta.norm()<cutoff)
                             evaluate(basis[g.type[b]],delta,bars.x.data()+i+n*g.ao[b],n,&grad);
                     }
-                    force[3*b]+=grad.x; force[3*b+1]+=grad.y; force[3*b+2]+=grad.z;
-                    force[3*a]-=grad.x; force[3*a+1]-=grad.y; force[3*a+2]-=grad.z;
+                    Point origin=cell.lat0*cell.atoms[g.type[a]].tau[cell.iat2ia[a]];
+                    add_image_force(force,cell.nat,a,b,g.centers[j]-origin,grad);
                 }
             Row().swap(bars.x);
             if(k.shared_fit)
@@ -77,12 +79,20 @@ void differentiate(Kernel& k,CV& cv,const Cell& cell,const Basis& basis,double c
                 bars.v.resize(size_t(k.metric_width)*k.metric_width);
                 MPI_Bcast(bars.v.data(),bars.v.size(),MPI_DOUBLE,0,k.comm);
             }
-            auto dv=fourier(cv,cell,rank,size,true,&bars.v);
+            Row ds(9);
+            auto dv=fourier(cv,cell,rank,size,true,&bars.v,strain?&ds:nullptr);
+            if(strain) dv.insert(dv.end(),ds.begin(),ds.end());
             for(size_t i=0;i<sum.size();++i) sum[i]+=(k.densities.size()==1?-2.:-1.)*(force[i]-dv[i]);
         }
         MPI_Allreduce(MPI_IN_PLACE,sum.data(),sum.size(),MPI_DOUBLE,MPI_SUM,k.comm);
         ex.force_exx.create(cell.nat,3);
-        std::copy(sum.begin(),sum.end(),ex.force_exx.c);
+        std::copy_n(sum.begin(),nf,ex.force_exx.c);
+        if(strain)
+        {
+            ex.stress_exx.create(3,3);
+            for(int i=0;i<3;++i) for(int j=0;j<3;++j)
+                ex.stress_exx(i,j)=(sum[nf+3*i+j]+sum[nf+3*j+i])/(2*cell.omega);
+        }
         k.differentiated=true;
         std::printf("RIRS_IO,force,%d,%.9g,%lld\n",rank,barrier(k.comm)-tic,(long long)(writes()-before));
         return;

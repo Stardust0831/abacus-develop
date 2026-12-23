@@ -22,10 +22,13 @@ if [[ -n ${RIRS_MONITOR:-} ]]; then
     nvidia-smi --query-gpu=timestamp,index,uuid,memory.used,memory.total --format=csv,noheader,nounits -lms 500 > "$SLURM_JOB_ID-gpu.csv" &
     gpu=$!
     (
+        exe=$(readlink -f "${RIRS_EXE:-$PWD/build/abacus_std_gpu}")
         while true; do
-            ps -u "$USER" -o pid=,rss=,comm= | while read -r pid kib comm; do
-                if [[ $comm == abacus_std_gpu && $(readlink /proc/$pid/cwd) == "$PWD/$SLURM_JOB_ID-"* ]]; then
-                    printf '%s,%s,%s\n' "$EPOCHREALTIME" "$pid" "$kib"
+            when=$EPOCHREALTIME
+            ps -u "$USER" -o pid=,rss= | while read -r pid kib; do
+                if [[ /proc/$pid/exe -ef $exe &&
+                      $(readlink /proc/$pid/cwd) == "$PWD/$SLURM_JOB_ID-"* ]]; then
+                    printf '%s,%s,%s\n' "$when" "$pid" "$kib"
                 fi
             done
             sleep .5

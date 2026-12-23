@@ -2,9 +2,84 @@
 #include "benchmark.h"
 #include "adaptive.h"
 #include "source_base/module_external/lapack_connector.h"
+#include "source_base/module_mixing/broyden_mixing.h"
 
 namespace rirs
 {
+// Mix full spin operators together. The quadrature and adjoint always see
+// occupied, positive semidefinite densities from the preceding diagonalization.
+struct ExchangeHistory
+{
+    Base_Mixing::Broyden_Mixing mix{8};
+    Base_Mixing::Mixing_Data data;
+    Row input;
+
+    explicit ExchangeHistory(const Row& initial):input(initial)
+    {
+        mix.mixing_beta=1.;
+        mix.init_mixing_data(data,input.size(),sizeof(double));
+    }
+
+    void advance(Row& output)
+    {
+        Base_Mixing::Mixing& base=mix;
+        base.push_data(data,input.data(),output.data(),nullptr,true);
+        base.cal_coef(data,[this](double* a,double* b) {
+            return std::inner_product(a,a+input.size(),b,0.);
+        });
+        base.mix_data(data,output.data());
+        input=output;
+    }
+};
+
+template<class Ex>
+void mix_exchange(Kernel& k,Ex& ex,int rank)
+{
+    if(k.confirm)
+    {
+        k.exchange_history.reset();
+        k.extrapolated=false;
+        if(!rank) std::printf("EXCHANGE_OPERATOR physical\n");
+        return;
+    }
+    const int m=k.ao.back();
+    Row op(size_t(m)*m*ex.Hexxs.size());
+    auto transfer=[&](bool pack) {
+        size_t at=0;
+        for(auto& spin:ex.Hexxs)
+            for(auto& row:spin)
+                for(auto& col:row.second)
+                {
+                    auto& block=col.second;
+                    for(size_t i=0;i<block.shape[0];++i)
+                        for(size_t j=0;j<block.shape[1];++j,++at)
+                            if(pack) op[at]=block(i,j);
+                            else block(i,j)=op[at];
+                }
+        if(at!=op.size()) throw std::runtime_error("incomplete Gamma exchange");
+    };
+    int extrapolated=0;
+    if(!rank)
+    {
+        transfer(true);
+        if(!k.exchange_history)
+            k.exchange_history=std::make_shared<ExchangeHistory>(op);
+        else
+        {
+            k.exchange_history->advance(op);
+            extrapolated=1;
+        }
+        std::printf("EXCHANGE_OPERATOR %s\n",extrapolated?"mixed":"physical");
+    }
+    MPI_Bcast(&extrapolated,1,MPI_INT,0,k.comm);
+    k.extrapolated=extrapolated;
+    if(extrapolated)
+    {
+        MPI_Bcast(op.data(),op.size(),MPI_DOUBLE,0,k.comm);
+        transfer(false);
+    }
+}
+
 template<class D, class Ex>
 void update(Kernel& k, const D& ds, Ex& ex)
 {
@@ -90,6 +165,7 @@ void update(Kernel& k, const D& ds, Ex& ex)
             }
         k.densities.push_back(std::move(d));
     }
+    if(std::getenv("RIRS_MIX_OPERATOR")) mix_exchange(k,ex,rank);
     double elapsed=barrier(k.comm)-start;
     long long bytes=writes()-io;
     if(k.integrate) std::printf("RIRS_IO,exchange,%d,%.9g,%lld\n",rank,elapsed,bytes);

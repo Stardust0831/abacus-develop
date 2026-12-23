@@ -3,7 +3,20 @@
 #include "contract.h"
 #include "grid_plan.h"
 namespace rirs {
-template<class CV,class Cell> Row fourier(CV&,const Cell&,int=0,int=1,bool=false,const Row* =nullptr);
+template<class CV,class Cell> Row fourier(CV&,const Cell&,int=0,int=1,bool=false,const Row* =nullptr,Row* =nullptr);
+
+// Point offsets stay Cartesian. Only the separation between the two
+// physical image centers is strained, even for images of the same atom.
+inline void add_image_force(Row& out,int nat,int a,int b,Point image_delta,Point grad)
+{
+    for(int i=0;i<3;++i)
+    {
+        out[3*b+i]+=grad[i];
+        out[3*a+i]-=grad[i];
+        if(out.size()>size_t(3*nat))
+            for(int j=0;j<3;++j) out[3*nat+3*i+j]+=grad[i]*image_delta[j];
+    }
+}
 
 template<class Basis,class Aux>
 void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,int n,
@@ -218,14 +231,16 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
                 Row bars(s+3*image_atoms.size());
                 if(cudaMemcpy(bars.data(),dr.data,bars.size()*8,cudaMemcpyDeviceToHost)!=cudaSuccess)
                     throw std::runtime_error("ionic adjoint");
-                for(size_t i=0;i<image_atoms.size();++i) for(int j=0;j<3;++j)
+                const auto& selected_images_data=local?batch_images:images;
+                for(size_t i=0;i<image_atoms.size();++i)
                 {
-                    (*forces)[3*image_atoms[i]+j]+=bars[s+3*i+j];
-                    (*forces)[3*a+j]-=bars[s+3*i+j];
+                    const double* c=selected_images_data.data()+7*i;
+                    add_image_force(*forces,nat,a,image_atoms[i],Point(c[0],c[1],c[2])-center,
+                                    Point(bars[s+3*i],bars[s+3*i+1],bars[s+3*i+2]));
                 }
                 #pragma omp parallel
                 {
-                    Row local(3*nat),dist,grad;
+                    Row local(forces->size()),dist,grad;
                     std::vector<int> selected;
                     #pragma omp for schedule(dynamic,64)
                     for(int l=0;l<s;++l)
@@ -245,12 +260,11 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
                         {
                             int j=selected[i],b=owners[j];
                             auto v=(q-neighbors[j])*(bars[l]*t[3]*grad[i]/(part*dist[i]));
-                            local[3*b]+=v.x; local[3*b+1]+=v.y; local[3*b+2]+=v.z;
-                            local[3*a]-=v.x; local[3*a+1]-=v.y; local[3*a+2]-=v.z;
+                            add_image_force(local,nat,a,b,neighbors[j]-center,v);
                         }
                     }
                     #pragma omp critical
-                    for(int i=0;i<3*nat;++i) (*forces)[i]+=local[i];
+                    for(size_t i=0;i<local.size();++i) (*forces)[i]+=local[i];
                 }
                 continue;
             }

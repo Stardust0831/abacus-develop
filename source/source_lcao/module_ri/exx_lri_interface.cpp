@@ -117,6 +117,9 @@ void Exx_LRI_Interface<T, Tdata>::cal_exx_ions(const UnitCell& ucell, const Inpu
             this->exx_ptr->exx_objs.size()!=1)
             throw std::invalid_argument("expected real Gamma EXX without symmetry");
         if (!polaron) polaron=std::make_shared<rirs::Kernel>();
+        if (std::getenv("RIRS_MIX_OPERATOR") &&
+            (!this->info_global.separate_loop || this->info_global.mixing_beta_for_loop1 != 1.))
+            throw std::invalid_argument("operator mixing requires unmixed separate-loop densities");
         const std::string mode=std::getenv("ABACUS_POLARON");
         if(mode!="bilateral" && mode!="dunlap") throw std::invalid_argument("unknown polaron mode");
         polaron->dunlap=mode=="dunlap";
@@ -239,7 +242,6 @@ void Exx_LRI_Interface<T, Tdata>::cal_exx_stress(const double& omega, const doub
         { throw std::runtime_error("Exx Hamiltonian unfinished when "+std::string(__FILE__)+" line "+std::to_string(__LINE__)); }
 
 #ifdef __CUDA
-    if(polaron && polaron->integrate) throw std::invalid_argument("adaptive stress unavailable");
     if(polaron) this->cal_exx_force(polaron->cell->nat);
     else
 #endif
@@ -782,10 +784,17 @@ bool Exx_LRI_Interface<T, Tdata>::exx_after_converge(
         const double ediff = std::abs(etot - etot_last_outer_loop) * ModuleBase::Ry_to_eV;
         if (two_level_step)
             { std::cout << FmtCore::format(" deltaE (eV) from outer loop: %.8e \n", ediff); }
+        // The first successful step with an extrapolated operator is provisional.
+        // Rebuild from its physical density and test again without extrapolation.
+        bool extrapolated = false;
+#ifdef __CUDA
+        extrapolated = polaron && polaron->extrapolated;
+        if (polaron && ((extrapolated && iter == 1) || this->two_level_step + 1 == this->hybrid_step_))
+            polaron->confirm = true;
+#endif
         // exx converged or get max exx steps
         if (this->two_level_step == this->hybrid_step_
-            || (iter == 1 && this->two_level_step != 0) // density convergence of outer loop
-            || (ediff < scf_ene_thr && this->two_level_step != 0))   //energy convergence of outer loop
+            || (this->two_level_step != 0 && !extrapolated && (iter == 1 || ediff < scf_ene_thr)))
         {
             restart_reset();
             return true;

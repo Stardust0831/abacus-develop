@@ -1,5 +1,6 @@
 """Carry the ideal grid in memory across two independent native SCFs."""
 import os
+import hashlib
 from pathlib import Path
 import secrets
 import shutil
@@ -34,10 +35,34 @@ with socket.socket(socket.AF_UNIX) as listener:
                     row[:3] = [str(round(float(v)*6)/6) for v in row[:3]]
                     lines[i] = " ".join(row)
             path.write_text("\n".join(lines)+"\n")
+        elif not ideal and os.environ.get("RIRS_TEST_CASE")=="charged":
+            from charged_input import populate
+            populate(reference,folder,breathing=float(os.getenv("RIRS_BREATHING",".09")),
+                     mag=float(os.getenv("RIRS_MAG","1")),max_updates=25)
         else:
             shutil.copytree(reference, folder)
         if not ideal and "RIRS_TEST_CASE" in os.environ:
             test=os.environ["RIRS_TEST_CASE"]
+            if test in ("stress","xxp","xxm","xyp","xym"):
+                path=folder/"STRU"
+                lines=path.read_text().splitlines()
+                start=lines.index("LATTICE_VECTORS")+1
+                assert lines[lines.index("ATOMIC_POSITIONS")+1]=="Direct"
+                if test!="stress":
+                    h=.0001 if test[-1]=="p" else -.0001
+                    axis="xy".index(test[1])
+                    for i in range(start,start+3):
+                        row=lines[i].split()
+                        row[0]=str(float(row[0])+h*float(row[axis]))
+                        lines[i]=" ".join(row)
+                    path.write_text("\n".join(lines)+"\n")
+                path=folder/"INPUT"
+                rows=path.read_text().splitlines()
+                rows=[r for r in rows if r.split()[:1] not in (["ecutwfc"],["ecutrho"])]
+                rows.extend(["ecutwfc 100.012","ecutrho 400.048","exx_hybrid_step 25"])
+                if test=="stress":
+                    rows.extend(["cal_stress 1","test_stress 1"])
+                path.write_text("\n".join(rows)+"\n")
             if checkpoint:
                 with (folder/"INPUT").open("a") as f:
                     f.write("\nnspin 2\nnupdown 2\nexx_hybrid_step 1\nexx_mixing_beta 0.8\n")
@@ -77,7 +102,7 @@ with socket.socket(socket.AF_UNIX) as listener:
                             f.write("exx_separate_loop 0\nout_mat_exx 1 17\nout_app_flag 0\n")
                         if "RIRS_EXX_BETA" in os.environ:
                             f.write("exx_mixing_beta "+os.environ["RIRS_EXX_BETA"]+"\n")
-        if "RIRS_EXTENT" in os.environ:
+        if "RIRS_EXTENT" in os.environ and (ideal or os.environ.get("RIRS_TEST_CASE")!="charged"):
             with (folder / "INPUT").open("a") as f:
                 f.write("\nexx_ccp_rmesh_times "+os.environ["RIRS_EXTENT"]+"\n")
                 if not ideal and "RIRS_PAIR_FORCE" in os.environ:
@@ -90,7 +115,7 @@ with socket.socket(socket.AF_UNIX) as listener:
         if ideal:
             env["RIRS_IDEAL"] = "1"
         cmd = ["mpirun", "-np", env["SLURM_NTASKS"], "--map-by", env["MAP_OPT"],
-               str(root / "build" / "abacus_std_gpu")]
+               os.getenv("RIRS_EXE",str(root / "build" / "abacus_std_gpu"))]
         with (folder / "stdout").open("w") as log, subprocess.Popen(
             cmd, cwd=folder, env=env, stdout=log
         ) as proc:
@@ -112,7 +137,7 @@ with socket.socket(socket.AF_UNIX) as listener:
                         raise ValueError("invalid grid coordinates")
                 else:
                     conn.sendall(grid)
-            print(case, "offsets", len(grid) // 24, flush=True)
+            print(case, "offsets", len(grid) // 24,hashlib.sha256(grid).hexdigest(),flush=True)
             if proc.wait():
                 raise RuntimeError(f"{case} failed")
         if "RIRS_RAW" in env:

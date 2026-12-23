@@ -5,9 +5,11 @@
 #include "raw_kernel.h"
 #include "fourier.h"
 #include <functional>
+#include <memory>
 
 namespace rirs
 {
+struct ExchangeHistory;
 struct Tile
 {
     std::vector<int> index;
@@ -28,6 +30,9 @@ struct Kernel
     Points offsets,points;
     std::vector<Tile> tiles;
     std::vector<Row> densities;
+    std::shared_ptr<ExchangeHistory> exchange_history;
+    bool extrapolated=false;
+    bool confirm=false;
     std::vector<int> ao;
     MPI_Comm comm;
     bool differentiated=false;
@@ -48,6 +53,11 @@ void benchmark(CV& cv, const Cell& cell, const Orbitals& basis, int lp, double c
     cudaDeviceGetPCIBusId(pci,sizeof(pci),device);
     const auto io=writes();
     const double start=barrier(comm);
+    if(cache)
+    {
+        cache->exchange_history.reset();
+        cache->extrapolated=cache->confirm=false;
+    }
     GPU gpu;
     Geometry g(cell,cv,std::getenv("RIRS_FINE")?60.:6*cutoff);
     int la=0;
