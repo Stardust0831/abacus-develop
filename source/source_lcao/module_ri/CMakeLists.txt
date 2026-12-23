@@ -37,6 +37,10 @@ if(ENABLE_LIBRI)
   endif()
   add_library(ri OBJECT ${objects})
 
+  if(ENABLE_CUBLASMP AND ENABLE_LCAO)
+    add_subdirectory(streaming)
+  endif()
+
   if(BUILD_TESTING)
     if(ENABLE_MPI)
       add_subdirectory(unittests)

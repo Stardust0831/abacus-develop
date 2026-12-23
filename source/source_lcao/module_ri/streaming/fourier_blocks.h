@@ -8,6 +8,41 @@ namespace rirs
 {
 namespace distributed
 {
+// The radial integral depends on |G| and species, not on the atom.
+// Each occupied shell is computed once; the communication buffer is
+// bounded by 2048 shells, including for the rectangular supercell.
+inline void share_radial(std::vector<Row>& radial, const std::vector<unsigned char>& present)
+{
+    int shells = radial[0].size();
+    Parallel_Reduce::reduce_max(shells);
+    Row packet;
+    for (size_t first = 0; first < radial.size(); first += stripe)
+    {
+        const size_t end = std::min(radial.size(), first + stripe);
+        const int occupied = std::count(present.begin() + first, present.begin() + end, 1);
+        if (!occupied) continue;
+        packet.assign(size_t(occupied) * shells, 0.);
+        size_t offset = 0;
+        for (size_t j = first; j < end; ++j)
+        {
+            if (!present[j]) continue;
+            if (!radial[j].empty())
+            {
+                std::copy(radial[j].begin(), radial[j].end(), packet.begin() + offset);
+            }
+            offset += shells;
+        }
+        Parallel_Reduce::reduce_all(packet.data(), occupied * shells);
+        offset = 0;
+        for (size_t j = first; j < end; ++j)
+        {
+            if (!present[j]) continue;
+            radial[j].assign(packet.begin() + offset, packet.begin() + offset + shells);
+            offset += shells;
+        }
+    }
+}
+
 struct Harmonic
 {
     int l;

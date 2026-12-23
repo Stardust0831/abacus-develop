@@ -14,6 +14,6 @@ cmake -S src -B build -DCMAKE_CUDA_ARCHITECTURES=70 -DUSE_CUDA=ON \
     -DENABLE_LIBXC=ON -DENABLE_LIBXC_CUDA=OFF \
     -DLIBRI_DIR="$PWD/LibRI-gpu" -DLIBCOMM_DIR="$PWD/LibComm" \
     -DENABLE_CUSOLVERMP=ON -DENABLE_CUBLASMP=ON
-nvcc -arch=sm_70 -O3 -shared -Xcompiler -fPIC src/source/source_lcao/module_ri/streaming/fine.cu -lcublas -o "build/fine-$SLURM_JOB_ID.so"
-cmake --build build -j${BUILD_JOBS:-25}
+cmake --build build -j${BUILD_JOBS:-25} --target abacus_std_gpu rirs_quadrature
+cp build/librirs_quadrature.so "build/fine-$SLURM_JOB_ID.so"
 build/abacus_std_gpu --version

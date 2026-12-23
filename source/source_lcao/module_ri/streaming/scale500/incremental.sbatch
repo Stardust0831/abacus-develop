@@ -8,7 +8,7 @@
 #SBATCH -o logs/build-%j.log
 set -e
 source env.sh
-d=src/source/source_lcao/module_ri/streaming
-nvcc -arch=sm_70 -O3 -shared -Xcompiler -fPIC "$d/fine.cu" -lcublas -o "build/fine-$SLURM_JOB_ID.so"
-cmake --build build -j8
+cmake --build build -j8 --target abacus_std_gpu
+cmake --build build -j8 --target rirs_quadrature
+cp build/librirs_quadrature.so "build/fine-$SLURM_JOB_ID.so"
 build/abacus_std_gpu --version

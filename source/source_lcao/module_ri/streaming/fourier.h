@@ -87,6 +87,7 @@ Row fourier(CV& cv,const Cell& cell,int rank,int size,bool production,const Row*
     {
         std::vector<Row> radial(limit*limit+1);
         std::vector<unsigned char> present(radial.size());
+        int owned = 0;
         std::vector<int> index;
         Points dirs;
         for(int i=0;i<=limit;i+=sx)
@@ -99,10 +100,17 @@ Row fourier(CV& cv,const Cell& cell,int rank,int size,bool production,const Row*
                     index.push_back(s);
                     present[s] = 1;
                 }
+        if (blocked)
+        {
+            for (unsigned char& in_sphere : present)
+            {
+                if (in_sphere) in_sphere = 1 + (owned++ % size);
+            }
+        }
         #pragma omp parallel for schedule(dynamic)
         for(int s=prev+1;s<=limit*limit;++s)
         {
-            if (!present[s]) continue;
+            if (!present[s] || (blocked && present[s] != rank + 1)) continue;
             for(const auto& type:basis)
                 for(int l=0;l<int(type.size());++l)
                     for(const auto& f:type[l])
@@ -121,6 +129,11 @@ Row fourier(CV& cv,const Cell& cell,int rank,int size,bool production,const Row*
         if (blocked)
         {
 #ifdef __CUBLASMP
+            for (unsigned char& owner : present)
+            {
+                if (owner) owner = 1;
+            }
+            distributed::share_radial(radial, present);
             return distributed::fourier_blocks(basis, g, centers, dirs, index, radial, step, omega,
                                                 cell.omega, rank, size, adjoint);
 #else
