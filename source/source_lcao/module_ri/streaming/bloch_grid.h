@@ -5,6 +5,66 @@
 
 namespace rirs
 {
+// In the real periodic gauge the shift is a permutation. Upload each
+// input once and accumulate translated results before downloading them.
+struct RealTranslations
+{
+    Buffer source;
+    Buffer adjoint;
+    Buffer accumulated;
+    size_t bytes=0;
+
+    static void upload(const Matrix& data,Buffer& buffer)
+    {
+        Row values(data.size());
+        for (size_t i=0; i<data.size(); ++i) values[i]=data[i].real();
+        buffer.load(values);
+    }
+
+    void prepare(const Matrix& xd,const Matrix* bar,size_t output)
+    {
+        const size_t inputs=xd.size()+(bar?bar->size():0);
+        const size_t need=(inputs+output)*sizeof(double);
+        size_t available=0;
+        size_t total=0;
+        if (cudaMemGetInfo(&available,&total)!=cudaSuccess) throw std::runtime_error("Bloch memory query failed");
+        if (need>available/4) return;
+        upload(xd,source);
+        if (bar) upload(*bar,adjoint);
+        if (output)
+        {
+            accumulated.reserve(output);
+            if (cudaMemset(accumulated.data,0,output*sizeof(double))!=cudaSuccess)
+                throw std::runtime_error("Bloch accumulator initialization failed");
+        }
+        bytes=need;
+    }
+
+    void gather(double* x,size_t ao,size_t aux,size_t count,size_t j,size_t r) const
+    {
+        if (cudaMemcpyAsync(x+ao*j,source.data+ao*r,ao*sizeof(double),cudaMemcpyDeviceToDevice)!=cudaSuccess)
+            throw std::runtime_error("Bloch orbital gather failed");
+        if (adjoint.data && cudaMemcpyAsync(x+ao*count+aux*j,adjoint.data+aux*r,aux*sizeof(double),
+                                            cudaMemcpyDeviceToDevice)!=cudaSuccess)
+            throw std::runtime_error("Bloch auxiliary gather failed");
+    }
+
+    void scatter(GridWorkspace& work,int width,size_t j,size_t r)
+    {
+        const double one=1;
+        if (cublasDaxpy(work.handle,width,&one,work.dr.data+width*j,1,accumulated.data+width*r,1)
+            !=CUBLAS_STATUS_SUCCESS) throw std::runtime_error("Bloch grid scatter failed");
+    }
+
+    void download(Matrix& out) const
+    {
+        Row values(out.size());
+        if (cudaMemcpy(values.data(),accumulated.data,values.size()*sizeof(double),cudaMemcpyDeviceToHost)!=cudaSuccess)
+            throw std::runtime_error("Bloch grid download failed");
+        std::copy(values.begin(),values.end(),out.begin());
+    }
+};
+
 // Sample one primitive cell. Only images in the same BvK class *and*
 // carrying the same twist can share a real orbital column in fine_batch.
 struct ImageGrid
@@ -93,8 +153,14 @@ struct ImageGrid
         Row response(3*orbitals.type.size());
         Row* gradient=forces?&response:nullptr;
         const size_t input_width=bar?mw+pw:mw;
-        Row x(size_t(n)*input_width);
-        const size_t output_size=forces?0:size_t(n)*cols;
+        RealTranslations device;
+        if (components==1 && mesh.count>groups) device.prepare(xd,bar,out.size());
+        const GridPass pass={samples,device.bytes};
+        const size_t input_size=size_t(n)*input_width;
+        if (device.bytes) samples.workspace.dx.reserve(input_size);
+        const size_t host_input=device.bytes?0:input_size;
+        Row x(host_input);
+        const size_t output_size=forces || device.bytes?0:size_t(n)*cols;
         Row rhs(output_size);
         for (int l=group; l<mesh.count; l+=groups)
         {
@@ -104,6 +170,13 @@ struct ImageGrid
                 for (size_t j=0; j<shifts.size(); ++j)
                 {
                     const int r=mesh.difference(shifts[j],mesh.cells[l]);
+                    if (device.bytes)
+                    {
+                        const size_t ao=size_t(n)*m;
+                        const size_t aux_count=size_t(n)*p;
+                        device.gather(samples.workspace.dx.data,ao,aux_count,shifts.size(),j,r);
+                        continue;
+                    }
                     const Complex phase=std::conj(twist[j]);
                     for (int i=0; i<n*m; ++i)
                     {
@@ -117,13 +190,19 @@ struct ImageGrid
                         for (int i=0; i<n*p; ++i)
                             x[i+size_t(n)*(mw+p*j)]=(*bar)[i+size_t(n)*p*r].real();
                 }
-                if (magnitude==0) continue;
+                if (!device.bytes && magnitude==0) continue;
                 const bool reverse=bar!=nullptr;
-                fine_rhs<true>(basis,aux,orbitals,x,n,local_rank,local_size,rhs,&points,reverse,gradient,&samples);
+                fine_rhs<true>(basis,aux,orbitals,x,n,local_rank,local_size,rhs,&points,reverse,gradient,&pass);
                 if (forces) continue;
                 for (size_t j=0; j<shifts.size(); ++j)
                 {
                     const int r=mesh.difference(shifts[j],mesh.cells[l]);
+                    if (device.bytes)
+                    {
+                        const int block_size=n*width;
+                        device.scatter(samples.workspace,block_size,j,r);
+                        continue;
+                    }
                     const Complex axis=part?Complex(0,1):Complex(1,0);
                     const Complex factor=bar?twist[j]*axis:Complex(1,0);
                     for (int i=0; i<n*width; ++i)
@@ -131,6 +210,7 @@ struct ImageGrid
                 }
             }
         }
+        if (!forces && device.bytes) device.download(out);
         if (forces)
             for (size_t i=0; i<response.size(); ++i) (*forces)[i%(3*nat)]+=response[i];
         return out;

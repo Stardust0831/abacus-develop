@@ -73,10 +73,18 @@ struct Samples
     }
 };
 
+struct GridPass
+{
+    Samples& cache;
+    size_t resident_bytes;
+};
+
 template<bool bloch_samples,class Basis,class Aux>
 void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,int n,
-              int rank,int size,Row& rhs,std::vector<Row>* cache,bool reverse,Row* forces,Samples* samples_gpu)
+              int rank,int size,Row& rhs,std::vector<Row>* cache,bool reverse,Row* forces,const GridPass* pass)
 {
+    Samples* samples_gpu=pass?&pass->cache:nullptr;
+    const size_t resident=pass?pass->resident_bytes:0;
     constexpr int iterations=bloch_samples?2:3;
     const long long io_before=writes();
     const double tic=grid_seconds();
@@ -141,12 +149,13 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
     long long selected_images=0;
     long long total_images=0;
     dt.load(tables);
-    dx.load(x);
+    if (!resident) dx.load(x);
     if (bloch_samples && !forces)
     {
         // Each translation starts at zero and overwrites the host result.
-        dr.reserve(rhs.size());
-        if (cudaMemset(dr.data,0,rhs.size()*sizeof(double))!=cudaSuccess)
+        const size_t entries=size_t(n)*(reverse?m:p);
+        dr.reserve(entries);
+        if (cudaMemset(dr.data,0,entries*sizeof(double))!=cudaSuccess)
             throw std::runtime_error("cannot clear the Bloch grid accumulator");
     }
     else if (!forces) dr.load(rhs);
@@ -285,7 +294,7 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
             if (profile)
             {
                 const size_t fields=sizeof(double)*(phi.capacity+psi.capacity);
-                const size_t other=sizeof(double)*(dt.capacity+di.capacity+dq.capacity+dx.capacity
+                const size_t other=resident+sizeof(double)*(dt.capacity+di.capacity+dq.capacity+dx.capacity
                                    +dr.capacity+o.capacity+map.capacity+packed.capacity);
                 const size_t held=samples_gpu->cached+fields+other;
                 if (held>peak)
@@ -351,7 +360,7 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
             }
         }
     }
-    if(!forces && cudaMemcpy(rhs.data(),dr.data,rhs.size()*8,cudaMemcpyDeviceToHost)!=cudaSuccess)
+    if(!resident && !forces && cudaMemcpy(rhs.data(),dr.data,rhs.size()*8,cudaMemcpyDeviceToHost)!=cudaSuccess)
         throw std::runtime_error("fine grid failed");
     if(local) std::printf("SUPPORT,%d,%lld,%lld\n",rank,selected_columns,total_columns);
     if(local) std::printf("AUX_COVERAGE,%s,%d,%lld,%lld,%lld,%lld\n",
