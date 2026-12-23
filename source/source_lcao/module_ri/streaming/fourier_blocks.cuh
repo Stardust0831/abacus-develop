@@ -20,6 +20,44 @@ __global__ void fourier_sample(int count, int stride, const double* waves,
     chi[i + size_t(2 * k + 1) * count] = amplitude * sine;
 }
 
+// With paired real/imaginary columns, (-Im, Re) projects the imaginary
+// part of chi_i conj(chi_j). The left derivative is -i G chi_i.
+__global__ void rotate_waves(int rows, int stride, const double* waves, const double* chi,
+                             double* rotated, int axis)
+{
+    const int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= rows) return;
+    const int k = blockIdx.y;
+    const int j = i + (2 * k) * rows;
+    const double scale = axis < 0 ? 1. : -waves[size_t(k) * stride + axis];
+    rotated[j] = -scale * chi[j + rows];
+    rotated[j + rows] = scale * chi[j];
+}
+
+extern "C" void fourier_mode(cublasHandle_t h, int rows, int count, int stride, const double* waves,
+                             const double* orbitals, double* chi, double* quadrature, double* derivative,
+                             double* coefficients, size_t axis_stride, bool first)
+{
+    const dim3 launch((rows + 255) / 256, count);
+    fourier_sample<<<launch, 256>>>(rows, stride, waves, orbitals, chi);
+    rotate_waves<<<launch, 256>>>(rows, stride, waves, chi, quadrature, -1);
+    const double one = 1.;
+    const double beta = first ? 0. : 1.;
+    for (int axis = 0; axis < (derivative ? 3 : 1); ++axis)
+    {
+        if (derivative) rotate_waves<<<launch, 256>>>(rows, stride, waves, chi, derivative, axis);
+        for (int part = 0; part < 2; ++part)
+        {
+            double* out = coefficients + axis * axis_stride + size_t(part) * rows * rows;
+            if (cublasDgemm(h, CUBLAS_OP_N, CUBLAS_OP_T, rows, rows, 2 * count, &one,
+                            derivative ? derivative : chi, rows, part ? quadrature : chi, rows,
+                            &beta, out, rows) != CUBLAS_STATUS_SUCCESS)
+                throw std::runtime_error("Fourier mode contraction");
+        }
+    }
+    if (cudaGetLastError() != cudaSuccess) throw std::runtime_error("Fourier mode projection");
+}
+
 __global__ void fourier_response(int rows, int count, int stride, const double* waves,
                                  const double* orbitals, const double* chi,
                                  const double* back, double* gradient)

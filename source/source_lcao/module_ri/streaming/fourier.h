@@ -135,7 +135,7 @@ Row fourier(CV& cv,const Cell& cell,int rank,int size,bool production,const Row*
             }
             distributed::share_radial(radial, present);
             return distributed::fourier_blocks(basis, g, centers, dirs, index, radial, step, omega,
-                                                cell.omega, rank, size, adjoint);
+                                                cell.omega, rank, size, adjoint, sx, sy, sz);
 #else
             throw std::invalid_argument("RIRS_DISTRIBUTED requires cuBLASMp");
 #endif

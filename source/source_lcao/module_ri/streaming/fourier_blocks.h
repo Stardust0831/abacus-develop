@@ -2,6 +2,7 @@
 #define RIRS_FOURIER_BLOCKS_H
 
 #include "distributed_matrix.h"
+#include "fourier_modes.h"
 #include <dlfcn.h>
 
 namespace rirs
@@ -53,7 +54,7 @@ struct Harmonic
 template<class Basis>
 Row fourier_blocks(const Basis& basis, const Geometry& g, const Points& centers, const Points& dirs,
                    const std::vector<int>& index, const std::vector<Row>& radial, double step,
-                   double omega, double volume, int rank, int size, const Row* adjoint)
+                   double omega, double volume, int rank, int size, const Row* adjoint, int sx, int sy, int sz)
 {
     const int p = g.aux.back();
     const int nc = size / 2;
@@ -76,6 +77,44 @@ Row fourier_blocks(const Basis& basis, const Geometry& g, const Points& centers,
             }
         }
     }
+    auto describe = [&](Row& descriptors, const Point& c, int a, int l) {
+        const int h = initial[g.type[a]] + l;
+        descriptors.insert(descriptors.end(), {c.x, c.y, c.z, M_PI * harmonics[h].l / 2,
+                                               double(h), double(a)});
+    };
+    auto pack = [&](double* out, size_t k) {
+        const int s = index[k];
+        const Point& d = dirs[k];
+        out[0] = step * d.x;
+        out[1] = step * d.y;
+        out[2] = step * d.z;
+        const double q = step * step * s;
+        const double weight = std::sqrt(q ? -4 * M_PI * std::expm1(-q / (4 * omega * omega)) / q
+                                           : M_PI / (omega * omega));
+        const double normalization = std::sqrt((s ? 2. : 1.) / volume);
+        ModuleBase::matrix y(121, 1);
+        Point unit = s ? d : Point(0, 0, 1);
+        ModuleBase::YlmReal::Ylm_Real(121, 1, &unit, y);
+        for (size_t j = 0; j < harmonics.size(); ++j)
+        {
+            const Harmonic& f = harmonics[j];
+            out[j + 3] = radial[s][f.radial] * normalization * y(f.lm, 0) * weight;
+        }
+    };
+    void* library = dlopen(std::getenv("RIRS_LIB"), RTLD_NOW);
+    if (!library) throw std::runtime_error(dlerror());
+    cublasHandle_t h;
+    check(cublasCreate(&h), "Fourier cuBLAS");
+    const int stride = 3 + harmonics.size();
+    TranslationGrid grid;
+    if (!std::getenv("RIRS_FOURIER_DIRECT") && translation_sites(g, grid) && grid.cells >= size)
+    {
+        FourierModes modes(g, centers, grid, dirs, sx, sy, sz, rank, size, describe);
+        Row result = project_modes(g, grid, modes, library, h, rank, size, stride, adjoint, pack);
+        check(cublasDestroy(h), "Fourier handle");
+        dlclose(library);
+        return result;
+    }
     Buffer rowmap;
     Buffer colmap;
     for (int axis = 0; axis < 2; ++axis)
@@ -88,22 +127,14 @@ Row fourier_blocks(const Basis& basis, const Geometry& g, const Points& centers,
         {
             const int id = global_index(i, process, processes);
             const int a = std::upper_bound(g.aux.begin(), g.aux.end(), id) - g.aux.begin() - 1;
-            const int h = initial[g.type[a]] + id - g.aux[a];
-            const Point& c = centers[a];
-            descriptors.insert(descriptors.end(), {c.x, c.y, c.z, M_PI * harmonics[h].l / 2,
-                                                   double(h), double(a)});
+            describe(descriptors, centers[a], a, id - g.aux[a]);
         }
         (axis ? colmap : rowmap).load(descriptors);
     }
     typedef void (*Block)(cublasHandle_t, int, int, int, int, const double*, const double*,
                           const double*, double*, double*, double*, double*, double*, bool);
-    void* library = dlopen(std::getenv("RIRS_LIB"), RTLD_NOW);
-    if (!library) throw std::runtime_error(dlerror());
     Block run = reinterpret_cast<Block>(dlsym(library, "fourier_block"));
     if (!run) throw std::runtime_error(dlerror());
-    cublasHandle_t h;
-    check(cublasCreate(&h), "Fourier cuBLAS");
-    const int stride = 3 + harmonics.size();
     const int chunk = 1024;
     Buffer left;
     Buffer right;
@@ -131,24 +162,7 @@ Row fourier_blocks(const Basis& basis, const Geometry& g, const Points& centers,
         #pragma omp parallel for
         for (int k = 0; k < count; ++k)
         {
-            double* out = packet.data() + size_t(k) * stride;
-            const int s = index[first + k];
-            const Point& d = dirs[first + k];
-            out[0] = step * d.x;
-            out[1] = step * d.y;
-            out[2] = step * d.z;
-            const double q = step * step * s;
-            const double weight = std::sqrt(q ? -4 * M_PI * std::expm1(-q / (4 * omega * omega)) / q
-                                               : M_PI / (omega * omega));
-            const double normalization = std::sqrt((s ? 2. : 1.) / volume);
-            ModuleBase::matrix y(121, 1);
-            Point unit = s ? d : Point(0, 0, 1);
-            ModuleBase::YlmReal::Ylm_Real(121, 1, &unit, y);
-            for (size_t j = 0; j < harmonics.size(); ++j)
-            {
-                const Harmonic& f = harmonics[j];
-                out[j + 3] = radial[s][f.radial] * normalization * y(f.lm, 0) * weight;
-            }
+            pack(packet.data() + size_t(k) * stride, first + k);
         }
         waves.load(packet);
         run(h, rows, cols, count, stride, waves.data, rowmap.data, colmap.data, left.data, right.data,
