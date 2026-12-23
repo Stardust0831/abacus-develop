@@ -3,6 +3,7 @@
 #include <cmath>
 #include <stdexcept>
 #include "ionic.cuh"
+#include "fourier_blocks.cuh"
 
 __global__ void sample_grid(const double* points,int s,const double* images,
                             const double* tables,double* phi,double* psi,const double* mapping)

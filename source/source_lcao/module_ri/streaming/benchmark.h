@@ -5,6 +5,9 @@
 #include "raw_kernel.h"
 #include "fourier.h"
 #include <functional>
+#ifdef __CUBLASMP
+#include "distributed_linalg.h"
+#endif
 
 namespace rirs
 {
@@ -29,6 +32,7 @@ struct Kernel
     std::vector<Tile> tiles;
     std::vector<Row> densities;
     std::vector<int> ao;
+    std::vector<int> rows;
     MPI_Comm comm;
     bool differentiated=false;
     bool dunlap=false;
@@ -57,7 +61,10 @@ void benchmark(CV& cv, const Cell& cell, const Orbitals& basis, int lp, double c
         throw std::invalid_argument("missing RIRS_ALPHA or RIRS_LAMBDA");
     const bool raw=std::getenv("RIRS_RAW");
     const bool initial=std::getenv("RIRS_IDEAL");
-    if(raw && (!cache || (cell.nat!=40 && !(cell.nat==135 && std::getenv("RIRS_ADAPT")))
+    const bool blocked = std::getenv("RIRS_DISTRIBUTED");
+    if (blocked && (!raw || !std::getenv("RIRS_ADAPT") || !cache))
+        throw std::invalid_argument("distributed fit requires adaptive RI-RS");
+    if(raw && (!cache || (cell.nat!=40 && !blocked && !(cell.nat==135 && std::getenv("RIRS_ADAPT")))
                || optimized || !std::getenv("RIRS_ALPHA")))
         throw std::invalid_argument("raw BTO configuration");
     const int alpha=optimized||raw?std::stoi(std::getenv("RIRS_ALPHA")):10;
@@ -67,7 +74,7 @@ void benchmark(CV& cv, const Cell& cell, const Orbitals& basis, int lp, double c
         throw std::invalid_argument("invalid optimization parameters");
     if (size!=4 && !std::getenv("RIRS_ADAPT"))
         throw std::invalid_argument("nonadaptive BTO benchmark requires four ranks");
-    if (nat!=135 && nat!=40 && nat!=5)
+    if (nat!=135 && nat!=40 && nat!=5 && !(blocked && (nat==320 || nat==500)))
         throw std::invalid_argument("expected Gamma BTO");
     Point periods=cell.lat0*Point(cell.latvec.e11,cell.latvec.e22,cell.latvec.e33);
     Geometry ideal=g;
@@ -88,7 +95,7 @@ void benchmark(CV& cv, const Cell& cell, const Orbitals& basis, int lp, double c
         Row().swap(cache->local);
         cache->densities.clear();
     }
-    Row x(size_t(n)*m);
+    Row x(blocked ? 0 : size_t(n)*m);
     if(optimized && !reuse)
     {
         if(!rank)
@@ -125,13 +132,14 @@ void benchmark(CV& cv, const Cell& cell, const Orbitals& basis, int lp, double c
         Points p(count);
         for (int i=0;i<count;++i) p[i]=g.centers[atom]+offsets[first+i];
         std::copy(p.begin(),p.end(),pts.begin()+first);
+        if (blocked) continue;
         Row values=g.samples(p,cutoff,basis);
         for (int j=0;j<m;++j)
             std::copy_n(values.data()+count*j,count,x.data()+n*j+first);
     }
     for (int a=0;a<nat;++a)
         MPI_Bcast(pts.data()+alpha*g.ao[a],3*alpha*g.width(a),MPI_DOUBLE,a%size,comm);
-    MPI_Allreduce(MPI_IN_PLACE,x.data(),x.size(),MPI_DOUBLE,MPI_SUM,comm);
+    if (!blocked) MPI_Allreduce(MPI_IN_PLACE,x.data(),x.size(),MPI_DOUBLE,MPI_SUM,comm);
     const double gridded=barrier(comm);
     if(raw)
     {
@@ -150,6 +158,42 @@ void benchmark(CV& cv, const Cell& cell, const Orbitals& basis, int lp, double c
         if(std::getenv("RIRS_ADAPT"))
         {
             cache->points=pts;
+            cache->metric_width = g.aux.back();
+            if (blocked)
+            {
+#ifdef __CUBLASMP
+                cache->rows = distributed::sampling_rows(n, rank, size);
+                const int local = cache->rows.size();
+                x.resize(size_t(local) * m);
+                #pragma omp parallel for schedule(dynamic)
+                for (int start = 0; start < local; start += distributed::block)
+                {
+                    const int width = std::min(distributed::block, local - start);
+                    const int offset = cache->rows[start];
+                    Points batch(pts.begin() + offset, pts.begin() + offset + width);
+                    Row values = g.samples(batch, cutoff, basis);
+                    for (int j = 0; j < m; ++j)
+                    {
+                        std::copy_n(values.data() + size_t(j) * width, width, x.data() + size_t(j) * local + start);
+                    }
+                }
+                const double sampled = barrier(comm);
+                Row v = fourier(cv, cell, rank, size, true);
+                const double built = barrier(comm);
+                distributed::Grid grid(rank, size);
+                distributed::Matrix metric(grid, cache->metric_width, cache->metric_width);
+                metric.load(v);
+                Row().swap(v);
+                distributed::whiten(metric, cache->kernel);
+                const double ready = barrier(comm);
+                std::printf("BLOCK_GRID,%d,%d,%d,%d,%d,%zu\n", rank, n, m, cache->metric_width, local, metric.elements);
+                if (!rank) std::printf("GRID_BUILD,%.9g,%.9g,%.9g\n", sampled-start, built-sampled, ready-built);
+#else
+                throw std::invalid_argument("RIRS_DISTRIBUTED requires cuBLASMp");
+#endif
+            }
+            else
+            {
             cache->shared_fit=std::getenv("RIRS_SHARED_FIT");
             std::printf("FIT_OWNER,%d,%d,%d\n",rank,int(cache->shared_fit),int(!cache->shared_fit || !rank));
             Row v=fourier(cv,cell,rank,size,true);
@@ -159,7 +203,6 @@ void benchmark(CV& cv, const Cell& cell, const Orbitals& basis, int lp, double c
             double v_done=barrier(comm);
             Row ev;
             int p=g.aux.back();
-            cache->metric_width=p;
             if(!cache->shared_fit || !rank)
             {
                 cache->kernel=inverse_metric(gpu,std::move(v),p,"V",rank,&ev);
@@ -170,14 +213,18 @@ void benchmark(CV& cv, const Cell& cell, const Orbitals& basis, int lp, double c
             }
             double inv_done=barrier(comm);
             if(!rank) std::printf("GRID_BUILD,%.9g,%.9g,%.9g\n",gridded-start,v_done-gridded,inv_done-v_done);
-            cache->integrate=[&cv,&basis,g,n,rank,size,points=std::vector<Row>(nat),prev=grid_plan()](const Row& a,Row& b,bool back) mutable {
+            }
+            cache->integrate=[&cv,&basis,g,n,rank,size,cache,points=std::vector<Row>(nat),prev=grid_plan()](const Row& a,Row& b,bool back) mutable {
                 auto& next=grid_plan();
                 if(prev.nr!=next.nr || prev.na!=next.na || prev.map!=next.map || prev.cut!=next.cut)
                 {
                     points.assign(g.type.size(),Row{});
                     prev=next;
                 }
-                fine_rhs(basis,cv.raw_basis(true),g,a,n,rank,size,b,nullptr,&points,back);
+                if (cache->rows.empty())
+                    fine_rhs(basis,cv.raw_basis(true),g,a,n,rank,size,b,nullptr,&points,back);
+                else
+                    fine_rhs(basis, cv.raw_basis(true), g, a, cache->rows.size(), 0, 1, b, nullptr, &points, back);
             };
         }
         else cache->kernel=raw_kernel(cv,cell,basis,g,gpu,x,n,first,cols,rank,size,comm);

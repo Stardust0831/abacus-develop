@@ -1,6 +1,9 @@
 #pragma once
 #include "raw_kernel.h"
 #include "source_base/math_sphbes.h"
+#ifdef __CUBLASMP
+#include "fourier_blocks.h"
+#endif
 namespace rirs
 {
 inline double error(const Row& a,const Row& b)
@@ -30,7 +33,8 @@ Row fourier(CV& cv,const Cell& cell,int rank,int size,bool production,const Row*
                     orb.getPsi(orb.getNr()-1),orb.getRcut()+10.);
     }
     const size_t count=size_t(p)*p;
-    Row old(production?0:count),ref(old.size()),M(old.size()),V(adjoint?0:count);
+    const bool blocked = production && std::getenv("RIRS_DISTRIBUTED");
+    Row old(production?0:count),ref(old.size()),M(old.size()),V(adjoint || blocked ? 0 : count);
     Points centers;
     for(int a=0;a<cell.nat;++a)
     {
@@ -99,6 +103,15 @@ Row fourier(CV& cv,const Cell& cell,int rank,int size,bool production,const Row*
                         }
                         radial[s].push_back(4*M_PI*sum/3);
                     }
+        }
+        if (blocked)
+        {
+#ifdef __CUBLASMP
+            return distributed::fourier_blocks(basis, g, centers, dirs, index, radial, step, omega,
+                                                cell.omega, rank, size, adjoint);
+#else
+            throw std::invalid_argument("RIRS_DISTRIBUTED requires cuBLASMp");
+#endif
         }
         Row before,mbefore;
         if(!production) {before=V;mbefore=M;}

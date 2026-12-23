@@ -64,7 +64,7 @@ void update(Kernel& k, const D& ds, Ex& ex)
             for(size_t i=0;i<h.size();++i) h[i]=cross[i]-h[i];
         }
         if(!k.integrate) MPI_Allreduce(MPI_IN_PLACE,h.data(),h.size(),MPI_DOUBLE,MPI_SUM,k.comm);
-        if(!rank && std::getenv("RIRS_RAW"))
+        if(!rank && std::getenv("RIRS_RAW") && k.rows.empty())
         {
             Row a(h.size()),eig(m),work(8*m);
             for(int i=0;i<m;++i)

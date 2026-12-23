@@ -1,17 +1,68 @@
 #pragma once
 #include "benchmark.h"
+#ifdef __CUBLASMP
+#include "distributed_fit.h"
+#endif
 namespace rirs {
 // Return F=tr(Z^T G Z V^-1) and half its derivative before spin and sign.
 struct IonicBars
 {
     Row x,v,xd;
 };
+#ifdef __CUBLASMP
+inline double adaptive_blocks(Kernel& k, GPU& gpu, const Row& d, Row* gradient, IonicBars* bars)
+{
+    int rank;
+    int size;
+    BlacsConnector::pinfo(rank, size);
+    const int local = k.rows.size();
+    const int m = k.ao.back();
+    const int n = k.points.size();
+    const int p = k.metric_width;
+    GridTimes& timing = grid_times();
+    const double start = MPI_Wtime();
+    Row xd = gpu.multiply(local, m, m, k.x, d);
+    gpu.clear();
+    timing.gram = MPI_Wtime() - start;
+    Row y(size_t(local) * p);
+    k.integrate(xd, y, false);
+    Row u;
+    double energy;
+    {
+        distributed::Grid grid(rank, size);
+        Row* output = gradient ? &u : nullptr;
+        Row* dv = bars ? &bars->v : nullptr;
+        energy = distributed::fit(grid, n, m, p, k.kernel, k.x, xd, y, output, dv);
+    }
+    if (!gradient) return energy;
+    Row back(k.x.size());
+    k.integrate(xd, back, true);
+    const double reverse = MPI_Wtime();
+    if (bars)
+    {
+        Row dx(u.size());
+        for (size_t i = 0; i < u.size(); ++i) dx[i] = 4 * (u[i] + back[i]);
+        bars->x = gpu.multiply(local, m, m, dx, d);
+        bars->xd = std::move(xd);
+    }
+    for (size_t i = 0; i < u.size(); ++i) u[i] += 2 * back[i];
+    *gradient = gpu.multiply(m, m, local, k.x, u, false, true);
+    Parallel_Reduce::reduce_all(gradient->data(), m * m);
+    timing.back += MPI_Wtime() - reverse;
+    std::printf("BLOCK_FIT,%d,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g\n",
+                rank, timing.gram, timing.fit, timing.back, timing.becke, timing.ao, timing.y, timing.reverse);
+    return energy;
+}
+#endif
 inline double adaptive(Kernel& k,GPU& gpu,const Row& d,Row* gradient,IonicBars* bars=nullptr)
 {
     int rank;
     MPI_Comm_rank(k.comm,&rank);
     auto& timing=grid_times();
     timing=GridTimes{};
+#ifdef __CUBLASMP
+    if (!k.rows.empty()) return adaptive_blocks(k, gpu, d, gradient, bars);
+#endif
     double start=MPI_Wtime();
     const int m=k.ao.back(),n=k.x.size()/m,p=k.metric_width;
     const bool owner=!k.shared_fit || !rank;

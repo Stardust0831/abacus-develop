@@ -52,21 +52,32 @@ void differentiate(Kernel& k,CV& cv,const Cell& cell,const Basis& basis,double c
             gpu.clear();
             Row().swap(h);
             Row force(3*cell.nat);
+            const bool blocked = !k.rows.empty();
+            const int local = blocked ? int(k.rows.size()) : n;
+            const int first_atom = blocked ? 0 : rank;
+            const int stride = blocked ? 1 : size;
             {
-                Row tmp(size_t(n)*m);
-                fine_rhs(basis,cv.raw_basis(true),g,bars.xd,n,rank,size,tmp,nullptr,nullptr,true,&force);
+                Row tmp(size_t(local) * m);
+                fine_rhs(basis,cv.raw_basis(true),g,bars.xd,local,first_atom,stride,tmp,nullptr,nullptr,true,&force);
             }
             Row().swap(bars.xd);
-            for(int a=rank;a<cell.nat;a+=size)
+            std::vector<int> positions(n, -1);
+            for (int i = 0; i < local; ++i)
+            {
+                const int row = blocked ? k.rows[i] : i;
+                positions[row] = i;
+            }
+            for(int a=first_atom;a<cell.nat;a+=stride)
                 for(size_t j=0;j<g.images.size();++j)
                 {
                     int b=g.images[j].first;
                     Point grad;
                     for(int i=alpha*g.ao[a];i<alpha*g.ao[a+1];++i)
                     {
+                        if (positions[i] < 0) continue;
                         Point delta=k.points[i]-g.centers[j];
                         if(delta.norm()<cutoff)
-                            evaluate(basis[g.type[b]],delta,bars.x.data()+i+n*g.ao[b],n,&grad);
+                            evaluate(basis[g.type[b]],delta,bars.x.data()+positions[i]+size_t(local)*g.ao[b],local,&grad);
                     }
                     force[3*b]+=grad.x; force[3*b+1]+=grad.y; force[3*b+2]+=grad.z;
                     force[3*a]-=grad.x; force[3*a+1]-=grad.y; force[3*a+2]-=grad.z;
