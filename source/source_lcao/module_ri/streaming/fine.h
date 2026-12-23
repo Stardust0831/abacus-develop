@@ -30,7 +30,9 @@ inline void partition_force(int a,const Points& neighbors,const std::vector<int>
     const Point center=neighbors.front();
     #pragma omp parallel
     {
-        Row local(forces.size()),dist,grad;
+        Row local(forces.size());
+        Row dist;
+        Row grad;
         std::vector<int> selected;
         #pragma omp for schedule(dynamic,64)
         for(int l=0;l<s;++l)
@@ -50,7 +52,8 @@ inline void partition_force(int a,const Points& neighbors,const std::vector<int>
             const double scale=bars ? bars[l]*t[3] : t[3];
             for(size_t i=1;i<dist.size();++i) if(grad[i] && dist[i]>1e-14)
             {
-                const int j=selected[i],b=owners[j];
+                const int j=selected[i];
+                const int b=owners[j];
                 const Point v=(q-neighbors[j])*(scale*grad[i]/(part*dist[i]));
                 local[3*b]+=v.x; local[3*b+1]+=v.y; local[3*b+2]+=v.z;
                 local[3*a]-=v.x; local[3*a+1]-=v.y; local[3*a+2]-=v.z;
@@ -122,7 +125,6 @@ void integrate_grid(const Basis& basis,const Aux& aux,const Geometry& g,const Ro
     const auto& plan=grid_plan();
     auto& stats=grid_times();
     const int nr=plan.nr,na=plan.na;
-    const int limit=forces && row_shard ? 2048 : n>10000 || p>10000 ? direct_points : 16384;
     ModuleBase::Lebedev_laikov_grid leb(na);
     leb.generate_grid_points();
     TranslationGrid folded;
@@ -172,6 +174,13 @@ void integrate_grid(const Basis& basis,const Aux& aux,const Geometry& g,const Ro
         }
     }
     dt.load(tables);
+    int limit=n>10000 || p>10000 ? direct_points : 16384;
+    if(forces && row_shard && (!translate || !folded.aux.defects.empty()))
+    {
+        const size_t pack_size=local ? size_t(n)*m : 0;
+        limit=sampling_tile_points(pack_size,m+p+2*n+5,2048);
+        std::printf("IONIC_DIRECT,%d,%d,%d\n", rank, n, limit);
+    }
     if(check)
     {
         int s=check->size();
@@ -222,7 +231,8 @@ void integrate_grid(const Basis& basis,const Aux& aux,const Geometry& g,const Ro
         for(size_t j=0;j<g.images.size();++j)
             if(g.images[j]==Image{a,{0,0,0}}) center=g.centers[j];
         Points neighbors;
-        std::vector<int> owners,atoms;
+        std::vector<int> owners;
+        std::vector<int> atoms;
         partition_neighbors(g,a,center,neighbors,owners);
         Row images;
         if(!translate || folded.family[a]<0) for(size_t j=0;j<g.images.size();++j)
@@ -389,9 +399,9 @@ void integrate_grid(const Basis& basis,const Aux& aux,const Geometry& g,const Ro
             using Grad=void(*)(cublasHandle_t,int,int,int,double*,double*,TranslationGrid&,double*);
             Grad gradient=reinterpret_cast<Grad>(dlsym(lib,"periodic_forces"));
             if(!gradient) throw std::runtime_error(dlerror());
-            const double start=stats.stamp();
+            const double start=plan.profile ? stats.stamp() : 0.;
             gradient(h,n,m,p,dx.data,dt.data,folded,forces->data());
-            const double end=stats.stamp();
+            const double end=plan.profile ? stats.stamp() : 0.;
             for(const Sublattice& group:folded.sublattices)
                 for(const SiteSamples& site:group.sites) if(site.atom>=0)
                 {
@@ -408,7 +418,7 @@ void integrate_grid(const Basis& basis,const Aux& aux,const Geometry& g,const Ro
                     }
                     partition_force(site.atom,neighbors,owners,pts.size()/4,pts.data(),nullptr,*forces);
                 }
-            if(plan.profile) std::printf("IONIC_FOLD,%d,%.9g,%.9g\n",rank,end-start,MPI_Wtime()-end);
+            if(plan.profile) std::printf("IONIC_FOLD,%d,%.9g,%.9g\n",rank,end-start,stats.stamp()-end);
         }
         else
         {

@@ -308,18 +308,9 @@ struct PeriodicProjection
 
 inline int points_per_tile(int n,int p,int cells,int defects,int max_columns,int width,bool reverse)
 {
-    size_t free_bytes=0;
-    size_t total_bytes=0;
-    if(cudaMemGetInfo(&free_bytes,&total_bytes)!=cudaSuccess)
-        throw std::runtime_error("periodic sampling memory query");
     const size_t fixed=size_t(n)*defects+size_t(2)*width*p;
     const size_t per_point=size_t(reverse ? 3 : 2)*n*cells+max_columns+3*p+4*(cells+1);
-    const size_t margin=std::min(total_bytes/16,size_t(512)<<20);
-    const size_t budget=free_bytes>margin ? (free_bytes-margin)/sizeof(double) : 0;
-    if(budget<fixed+per_point) throw std::bad_alloc();
-    const int points=std::min<size_t>(1024,(budget-fixed)/per_point);
-    std::printf("POINT_MEMORY,%d,%zu,%zu,%zu,%zu\n", n, free_bytes, fixed, per_point, margin);
-    return points>=64 ? (points/64)*64 : points;
+    return sampling_tile_points(fixed,per_point,1024);
 }
 
 extern "C" void periodic_integrate(cublasHandle_t h,int n,int m,int p,double* xd,double* rhs,

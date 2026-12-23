@@ -109,7 +109,8 @@ def phases(stdout, ranks, steps):
     for rank, timings in re.findall(r"BLOCK_FIT,(\d+),([\d.,e+-]+)", stdout):
         fits[int(rank)].append([float(x) for x in timings.split(",")])
     plans = {}
-    for label in ("ROW_PLAN", "POINT_TILE", "POINT_MEMORY", "IONIC_TILE", "TRANSLATION_SHAPE", "PERIODIC_GRID",
+    for label in ("ROW_PLAN", "POINT_TILE", "POINT_MEMORY", "IONIC_TILE", "IONIC_DIRECT",
+                  "TRANSLATION_SHAPE", "PERIODIC_GRID",
                   "V_CHOLESKY", "BLOCK_GRID"):
         plans[label] = [list(map(int, match.split(",")))
                         for match in re.findall(rf"{label},([0-9,]+)", stdout)]
