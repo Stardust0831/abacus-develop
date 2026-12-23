@@ -108,11 +108,11 @@ namespace rirs
 // For a real-space column B and its derivative C, the site-resolved scalar
 // product is diag(U C_modes^T B_modes U^T), where U is the inverse real DFT.
 // Keep the full small matrix until reconstruction. A trace loses site forces.
-inline void site_products(cublasHandle_t h,int cells,int rows,double* left,double* right,
-                          int stride,double sign,double* sum)
+inline void site_products(cublasHandle_t h,int cells,int rows,double* left,int ld_left,
+                          double* right,int ld_right,double sign,double* sum)
 {
     const double one=1;
-    if(cublasDgemm(h,CUBLAS_OP_T,CUBLAS_OP_N,cells,cells,rows,&sign,left,rows,right,stride,&one,sum,cells))
+    if(cublasDgemm(h,CUBLAS_OP_T,CUBLAS_OP_N,cells,cells,rows,&sign,left,ld_left,right,ld_right,&one,sum,cells))
         throw std::runtime_error("site force product");
 }
 
@@ -132,27 +132,33 @@ inline void gradient_modes(cublasHandle_t h,int n,int s,int b,int cells,int real
         contract_modes(h,n,2*s,2*b,pairs,scratch+mode_offset,packed,y.matrix+n*b*real,true);
     }
     // Motion of each integration center, opposite sign to motion of a basis.
-    site_products(h,cells,n*s,scratch,weighted,n*s,-1.,sum+k*entries);
-    // Keep separate sums for each basis family. Stream its channels through
-    // the same scratch as the projection, never allocating a full Y adjoint.
-    for(int f=0;f+1<int(basis.first.size());++f)
-        for(int j=basis.first[f];j<basis.first[f+1];j+=width)
+    site_products(h,cells,n*s,scratch,n*s,weighted,n*s,-1.,sum+k*entries);
+    // Contract contiguous columns in large tiles. Split the result at family
+    // boundaries only for the final site sums, preserving separate owners.
+    for(int j=0;j<b;j+=width)
+    {
+        const int w=std::min(width,b-j);
+        if(cublasDgemmStridedBatched(h,CUBLAS_OP_N,CUBLAS_OP_N,n,w,s,&one,weighted,n,n*s,
+                                     derivative+s*j,s,s*b,&zero,scratch,n,n*w,real))
+            throw std::runtime_error("real force modes");
+        if(pairs) for(int part=0;part<2;++part)
         {
-            const int w=std::min(width,basis.first[f+1]-j);
-            if(cublasDgemmStridedBatched(h,CUBLAS_OP_N,CUBLAS_OP_N,n,w,s,&one,weighted,n,n*s,
-                                         derivative+s*j,s,s*b,&zero,scratch,n,n*w,real))
-                throw std::runtime_error("real force modes");
-            if(pairs) for(int part=0;part<2;++part)
-            {
-                double* block=packed+2*s*(j+b*part);
-                double* out=scratch+n*w*(real+part);
-                if(cublasDgemmStridedBatched(h,CUBLAS_OP_N,CUBLAS_OP_N,n,w,2*s,&one,
-                                             weighted+mode_offset,n,2*n*s,block,2*s,4*s*b,
-                                             &zero,out,n,2*n*w,pairs))
-                    throw std::runtime_error("paired force modes");
-            }
-            site_products(h,cells,n*w,scratch,y.matrix+n*j,n*b,1.,sum+f*entries);
+            double* block=packed+2*s*(j+b*part);
+            double* out=scratch+n*w*(real+part);
+            if(cublasDgemmStridedBatched(h,CUBLAS_OP_N,CUBLAS_OP_N,n,w,2*s,&one,
+                                         weighted+mode_offset,n,2*n*s,block,2*s,4*s*b,
+                                         &zero,out,n,2*n*w,pairs))
+                throw std::runtime_error("paired force modes");
         }
+        for(int f=0;f+1<int(basis.first.size());++f)
+        {
+            const int begin=std::max(j,basis.first[f]);
+            const int end=std::min(j+w,basis.first[f+1]);
+            if(begin<end)
+                site_products(h,cells,n*(end-begin),scratch+n*(begin-j),n*w,
+                              y.matrix+n*begin,n*b,1.,sum+f*entries);
+        }
+    }
 }
 
 inline void ionic_projection(cublasHandle_t h,int n,int s,int k,int limit,const TranslationGrid& grid,
@@ -248,8 +254,11 @@ extern "C" void periodic_forces(cublasHandle_t h,int n,int m,int p,double* xd,do
     const int defects=grid.aux.defects.size()+grid.ao.defects.size();
     const size_t images=grid.aux.image_atoms.size()+grid.ao.image_atoms.size();
     const int max_columns=std::max({channels,int(grid.aux.defects.size())*cells,int(grid.ao.defects.size())*cells});
-    const int shared=points_per_tile(n,channels,cells,defects,max_columns+3*channels,width,true);
-    const int limit=std::min(192,shared);
+    const size_t fixed=size_t(n)*defects+size_t(2)*width*channels+
+                       3*cells*images+3*grid.sublattices.size()*cells*cells;
+    const size_t per_point=size_t(3)*n*cells+max_columns+6*channels+5*cells+4;
+    const int cap=std::min(128,65535/cells);
+    const int limit=sampling_tile_points(fixed,per_point,cap);
     const size_t samples=std::max(size_t(n)*limit*cells,size_t(width)*channels);
     PeriodicProjection op;
     DeviceTile ao;
@@ -259,7 +268,7 @@ extern "C" void periodic_forces(cublasHandle_t h,int n,int m,int p,double* xd,do
     DeviceTile moments;
     DeviceTile weights;
     ao.reserve(samples);
-    aux.reserve(samples);
+    aux.reserve(size_t(n)*limit*cells);
     gradient.reserve(size_t(3)*limit*channels);
     moments.clear(3*grid.sublattices.size()*cells*cells);
     op.forward.upload(grid.transform);
