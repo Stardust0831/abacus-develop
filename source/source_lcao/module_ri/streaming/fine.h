@@ -6,9 +6,9 @@ namespace rirs {
 template<class CV,class Cell> Row fourier(CV&,const Cell&,int=0,int=1,bool=false,const Row* =nullptr);
 
 template<class Basis,class Aux>
-void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,int n,
-              int rank,int size,Row& rhs,const Points* check=nullptr,
-              std::vector<Row>* cache=nullptr,bool reverse=false,Row* forces=nullptr)
+void integrate_grid(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,int n,
+                    int rank,int size,Row& rhs,const Points* check,
+                    std::vector<Row>* cache,bool reverse,Row* forces,bool row_shard)
 {
     const auto io_before=writes();
     const double tic=MPI_Wtime();
@@ -57,13 +57,17 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
     Buffer dt,di,dq,dx,dr,phi,psi,o;
     Buffer map,packed;
     const bool local=n && !check && std::getenv("RIRS_COMPACT");
-    const bool occupied=n==160 && std::getenv("RIRS_FIXED");
+    const bool fixed_density=!row_shard && std::getenv("RIRS_FIXED");
+    const bool occupied=n==160 && fixed_density;
     long long selected_columns=0,total_columns=0;
     long long selected_aux=0,total_aux=0,selected_images=0,total_images=0;
-    dt.load(tables); if(n) dx.load(x); dr.load(rhs);
+    dt.load(tables);
+    if(n) dx.load(x);
+    if(!forces) dr.load(rhs);
     const auto& plan=grid_plan();
     auto& stats=grid_times();
-    const int nr=plan.nr,na=plan.na,limit=n>10000?4096:16384;
+    const int nr=plan.nr,na=plan.na;
+    const int limit=n>10000 || p>10000 ? 4096 : 16384;
     ModuleBase::Lebedev_laikov_grid leb(na);
     leb.generate_grid_points();
     if(check)
@@ -106,9 +110,12 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
         dlclose(lib);
         return;
     }
-    for(int a=rank;a<nat;a+=size)
+    // A row shard owns its interpolation rows for the entire quadrature.
+    const int first_atom=row_shard ? 0 : rank;
+    const int stride=row_shard ? 1 : size;
+    for(int a=first_atom;a<nat;a+=stride)
     {
-        if((!n || std::getenv("RIRS_FIXED")) && a%8) continue;
+        if((!n || fixed_density) && a%8) continue;
         Point center;
         for(size_t j=0;j<g.images.size();++j)
             if(g.images[j]==Image{a,{0,0,0}}) center=g.centers[j];
@@ -202,6 +209,7 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
             phi.reserve(s*m); psi.reserve(s*p); o.reserve(s*(reverse?2*n:occupied?13040:n));
             const auto& image_atoms=local?batch_atoms:atoms;
             int image_count=image_atoms.size();
+            if(forces) dr.reserve(s+3*image_atoms.size());
             double mark=0;
             if(plan.profile)
             {
@@ -282,7 +290,7 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
             }
         }
     }
-    if(cudaMemcpy(rhs.data(),dr.data,rhs.size()*8,cudaMemcpyDeviceToHost)!=cudaSuccess)
+    if(!forces && cudaMemcpy(rhs.data(),dr.data,rhs.size()*8,cudaMemcpyDeviceToHost)!=cudaSuccess)
         throw std::runtime_error("fine grid failed");
     cublasDestroy(h);
     dlclose(lib);
@@ -292,5 +300,39 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
                           selected_aux,total_aux,selected_images,total_images);
     std::printf("RIRS_IO,%s,%d,%.9g,%lld\n",forces?"ionic_grid":reverse?"reverse_grid":"grid",rank,
                 MPI_Wtime()-tic,(long long)(writes()-io_before));
+}
+
+template<class Basis,class Aux>
+void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,int n,
+              int rank,int size,Row& rhs,const Points* check=nullptr,
+              std::vector<Row>* cache=nullptr,bool reverse=false,Row* forces=nullptr)
+{
+    integrate_grid(basis,aux,g,x,n,rank,size,rhs,check,cache,reverse,forces,false);
+}
+
+// Columns of XD, the auxiliary adjoint and rhs share the same packed row order.
+// The caller owns global coverage and the single reduction of local ionic forces.
+template<class Basis,class Aux>
+void fine_rhs_rows(const Basis& basis,const Aux& aux,const Geometry& g,const Row& xd,
+                   int local_n,int global_n,const std::vector<int>& rows,int rank,
+                   Row& rhs,std::vector<Row>* cache,bool reverse,Row* forces)
+{
+    const int m=g.ao.back();
+    const int p=g.aux.back();
+    const size_t inputs=reverse ? m+p : m;
+    const size_t outputs=reverse ? m : p;
+    if(local_n<0 || global_n<local_n || rows.size()!=size_t(local_n) ||
+       xd.size()!=inputs*rows.size() || (!forces && rhs.size()!=outputs*rows.size()) ||
+       (forces && (!reverse || forces->size()!=3*g.type.size())))
+        throw std::invalid_argument("RI-RS row shard dimensions");
+    if(!local_n) return;
+    std::vector<bool> assigned(global_n);
+    for(int i:rows)
+    {
+        if(i<0 || i>=global_n || assigned[i])
+            throw std::invalid_argument("RI-RS row shard index");
+        assigned[i]=true;
+    }
+    integrate_grid(basis,aux,g,xd,local_n,rank,1,rhs,nullptr,cache,reverse,forces,true);
 }
 }
