@@ -2,7 +2,6 @@
 #include <cublas_v2.h>
 #include <cmath>
 #include <stdexcept>
-#include "ionic.cuh"
 #include "translation_data.h"
 #include <algorithm>
 #include <thrust/device_vector.h>
@@ -381,6 +380,8 @@ extern "C" void periodic_integrate(cublasHandle_t h,int n,int m,int p,double* xd
 }
 }
 
+#include "ionic.cuh"
+
 extern "C" void fine_batch(cublasHandle_t handle,int n,int m,int p,int s,int count,
     double* points,double* images,double* tables,double* phi,double* psi,double* x,double* o,double* rhs,
     double* mapping,int active,double* packed,bool occupied)
@@ -425,7 +426,7 @@ extern "C" void fine_batch(cublasHandle_t handle,int n,int m,int p,int s,int cou
             if(cublasDgemm(handle,CUBLAS_OP_T,CUBLAS_OP_N,s,active,n,&one,o,n,xd,n,&zero,phi,s) ||
                cublasDgemm(handle,CUBLAS_OP_T,CUBLAS_OP_N,s,p,n,&one,o+n*s,n,v,n,&zero,psi,s))
                 throw std::runtime_error("sample adjoint");
-            ionic_sample<<<dim3((s+127)/128,count),128>>>(points,s,images,tables,phi,psi,rhs+s,mapping);
+            ionic_sample<false><<<dim3((s+127)/128,count),128>>>(points,s,images,tables,phi,psi,rhs+s,mapping,1,s);
             return;
         }
         response<<<dim3((n+255)/256,s),256>>>(o,o+n*s,points,n);
