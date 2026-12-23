@@ -67,7 +67,7 @@ def summarize(root):
         raise ValueError("Expected one GPU per rank")
     intervals = {}
     for phase, left, right in (("ks", "diag_begin", "diag_end"), ("exchange", "exchange_begin", "exchange_end"),
-                               ("solver", "fit_begin", "fit_end")):
+                               ("solver", "fit_begin", "fit_end"), ("force", "force_begin", "force_end")):
         count = min(len(phases[right][r]) for r in range(ranks))
         intervals[phase] = [(min(phases[left][r][k]["start_ns"] for r in range(ranks)),
                              max(phases[right][r][k]["start_ns"] for r in range(ranks))) for k in range(count)]

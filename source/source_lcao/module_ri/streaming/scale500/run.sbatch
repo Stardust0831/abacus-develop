@@ -11,7 +11,8 @@ source env.sh
 dir=$PWD/runs/$SLURM_JOB_ID
 mkdir "$dir"
 mkdir "$dir/build" "$dir/cases"
-cp build/abacus_std_gpu "build/fine-$BUILD.so" "$dir/build/"
+out=${KS_BUILD_DIR:-build}
+cp "$out/abacus_std_gpu" "$out/fine-$BUILD.so" "$dir/build/"
 cp -r "cases/BaTiO3-$NAT-dist" "$dir/cases/"
 if [[ -d cases/BaTiO3-$NAT ]]; then cp -r "cases/BaTiO3-$NAT" "$dir/cases/"; fi
 if [[ -n ${KS_SOLVER:-} ]]; then
@@ -23,7 +24,7 @@ if [[ -n ${KS_SOLVER:-} ]]; then
     export RIRS_KS_TRACE=1
     ldd "$dir/build/abacus_std_gpu"
     nvidia-smi --query-gpu=index,uuid,pci.bus_id,memory.total --format=csv
-    printf 'KS_SOLVER=%s KS_WINDOW=%s\n' "$KS_SOLVER" "${KS_WINDOW:-0}"
+    printf 'KS_SOLVER=%s KS_WINDOW=%s KS_RELEASE=%s\n' "$KS_SOLVER" "${KS_WINDOW:-0}" "${RIRS_KS_RELEASE:-0}"
 fi
 cp src/source/source_lcao/module_ri/streaming/paired.py monitor.py "$dir/"
 cd "$dir"

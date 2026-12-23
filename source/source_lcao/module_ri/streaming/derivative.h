@@ -37,6 +37,8 @@ void differentiate(Kernel& k,CV& cv,const Cell& cell,const Basis& basis,double c
     {
         const auto before=writes();
         const double tic=barrier(k.comm);
+        hsolver::ks_trace("force_begin", "rirs");
+        release_ks_solver();
         int rank,size;
         MPI_Comm_rank(k.comm,&rank);
         MPI_Comm_size(k.comm,&size);
@@ -111,6 +113,7 @@ void differentiate(Kernel& k,CV& cv,const Cell& cell,const Basis& basis,double c
         ex.force_exx.create(cell.nat,3);
         std::copy(sum.begin(),sum.end(),ex.force_exx.c);
         k.differentiated=true;
+        hsolver::ks_trace("force_end", "rirs");
         std::printf("RIRS_IO,force,%d,%.9g,%lld\n",rank,barrier(k.comm)-tic,(long long)(writes()-before));
         return;
     }

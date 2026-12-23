@@ -2,15 +2,29 @@
 #include "benchmark.h"
 #include "adaptive.h"
 #include "source_hsolver/ks_diagnostics.h"
+#ifdef __CUSOLVERMP
+#include "source_hsolver/kernels/cusolvermp_context.h"
+#endif
 #include "source_base/module_external/lapack_connector.h"
 
 namespace rirs
 {
+inline void release_ks_solver()
+{
+#ifdef __CUSOLVERMP
+    if (std::getenv("RIRS_KS_RELEASE"))
+    {
+        hsolver::release_cusolvermp_contexts();
+    }
+#endif
+}
+
 template<class D, class Ex>
 void update(Kernel& k, const D& ds, Ex& ex)
 {
     const double start=barrier(k.comm);
     hsolver::ks_trace("exchange_begin", "rirs");
+    release_ks_solver();
     const auto io=writes();
     int rank;
     MPI_Comm_rank(k.comm,&rank);
