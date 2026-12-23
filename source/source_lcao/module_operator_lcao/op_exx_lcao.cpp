@@ -9,8 +9,11 @@
 #include "source_lcao/module_ri/ri_2d_comm.h"
 
 #include <memory>
+#ifdef __CUDA
 #include <cstdlib>
+#include <type_traits>
 #include "source_lcao/module_ri/streaming/bloch.h"
+#endif
 
 namespace hamilt
 {
@@ -156,7 +159,8 @@ OperatorEXX<OperatorLCAO<TK, TR>>::OperatorEXX(HS_Matrix_K<TK>* hsk_in,
     this->exd = exd_in;
     this->exc = exc_in;
 #ifdef __CUDA
-    if (std::getenv("ABACUS_POLARON") && rirs::direct_exchange(kv_in,exx_info.info_ri.real_number))
+    if (!std::is_same<TK,double>::value && std::getenv("ABACUS_POLARON")
+        && rirs::direct_exchange(kv_in,exx_info.info_ri.real_number))
         this->add_hexx_type = Add_Hexx_Type::k;
 #endif
     const_cast<int&>(this->istep) = istep_in;
@@ -358,18 +362,12 @@ OperatorEXX<OperatorLCAO<TK, TR>>::OperatorEXX(HS_Matrix_K<TK>* hsk_in,
             if (exx_info_ptr->info_ri.real_number)
             {
                 ModuleIO::read_Hexxs_csr(restart_HR_dir, ucell, PARAM.inp.nspin, PARAM.globalv.nlocal, *Hexxd, eexx_read);
-                if (this->exd != nullptr)
-                {
-                    this->exd->set_hexx_loaded(eexx_read);
-                }
+                if (this->exd != nullptr) this->exd->set_hexx_loaded(eexx_read);
             }
             else
             {
                 ModuleIO::read_Hexxs_csr(restart_HR_dir, ucell, PARAM.inp.nspin, PARAM.globalv.nlocal, *Hexxc, eexx_read);
-                if (this->exc != nullptr)
-                {
-                    this->exc->set_hexx_loaded(eexx_read);
-                }
+                if (this->exc != nullptr) this->exc->set_hexx_loaded(eexx_read);
             }
         }
     }

@@ -39,7 +39,7 @@ struct Samples
     }
 };
 
-template<class Basis,class Aux>
+template<bool bloch_samples,class Basis,class Aux>
 void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,int n,
               int rank,int size,Row& rhs,std::vector<Row>* cache,bool reverse,Row* forces,Samples* samples_gpu)
 {
@@ -117,13 +117,13 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
     const GridPlan& plan=grid_plan();
     const int nr=plan.nr;
     const int na=plan.na;
-    const int limit=(n>10000 || p>16000)?4096:16384;
+    const int limit=(n>10000 || (bloch_samples && p>16000))?4096:16384;
     ModuleBase::Lebedev_laikov_grid leb(na);
     leb.generate_grid_points();
-    const int centers=cache?int(cache->size()):nat;
+    const int centers=bloch_samples?int(cache->size()):nat;
     size_t block=0;
-    const int first=samples_gpu?0:rank;
-    const int step=samples_gpu?1:size;
+    const int first=bloch_samples?0:rank;
+    const int step=bloch_samples?1:size;
     for(int a=first;a<centers;a+=step)
     {
         Point center;
@@ -155,7 +155,7 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
             #pragma omp parallel for schedule(dynamic)
             for(int j=0;j<nr;++j)
             {
-                if (samples_gpu && j%size!=rank) continue;
+                if (bloch_samples && j%size!=rank) continue;
                 double u=M_PI*(j+.5)/nr;
                 double r=5*(1-std::cos(u));
                 double dr=5*M_PI*std::sin(u)/nr;
@@ -221,7 +221,7 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
                 total_columns+=size_t(s)*m;
             }
             const size_t elements=size_t(s)*(m+p);
-            Samples::Batch* saved=samples_gpu?samples_gpu->lookup(block,elements):nullptr;
+            Samples::Batch* saved=bloch_samples?samples_gpu->lookup(block,elements):nullptr;
             ++block;
             const bool sampled=saved && saved->phi.data;
             Buffer& orbitals=saved && !forces?saved->phi:phi;

@@ -15,6 +15,7 @@
 #include "source_lcao/module_rt/td_folding.h"
 
 #include <algorithm>
+#include <type_traits>
 
 namespace hamilt {
 
@@ -206,8 +207,8 @@ void OperatorLCAO<TK, TR>::init(const int ik_in) {
         case calculation_type::lcao_exx:
         {
             if (!this->hr_done) this->contributeHR();
-            // Complex and twisted EXX blocks must bypass real-space folding.
-            this->contributeHk(ik_in);
+            // A real Gamma-only Hamiltonian is always assembled via H(R).
+            if (!std::is_same<TK,double>::value) this->contributeHk(ik_in);
             break;
         }
         case calculation_type::lr_dmtrans_hxc:

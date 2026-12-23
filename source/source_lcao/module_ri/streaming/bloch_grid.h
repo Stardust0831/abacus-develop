@@ -112,7 +112,7 @@ struct ImageGrid
                 if (magnitude==0) continue;
                 Row rhs(forces?0:size_t(n)*cols);
                 const bool reverse=bar!=nullptr;
-                fine_rhs(basis,aux,orbitals,x,n,local_rank,local_size,rhs,&points,reverse,gradient,&samples);
+                fine_rhs<true>(basis,aux,orbitals,x,n,local_rank,local_size,rhs,&points,reverse,gradient,&samples);
                 if (forces) continue;
                 for (size_t j=0; j<shifts.size(); ++j)
                 {

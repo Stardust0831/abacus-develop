@@ -134,7 +134,7 @@ void prepare(CV& cv, const Cell& cell, const Orbitals& basis, int lp, double cut
     }
     std::vector<Row> points(nat);
     k.integrate=[&cv,&basis,g,n,rank,size,points](const Row& a,Row& b,bool back) mutable {
-        fine_rhs(basis,cv.raw_basis(true),g,a,n,rank,size,b,&points,back,nullptr,nullptr);
+        fine_rhs<false>(basis,cv.raw_basis(true),g,a,n,rank,size,b,&points,back,nullptr,nullptr);
     };
     const double elapsed=barrier(comm)-start;
     std::printf("RIRS_IO,prepare,%d,%.9g,%lld\n",rank,elapsed,writes()-before);
