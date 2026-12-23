@@ -33,7 +33,10 @@ a single point away from Gamma, are supported. Arbitrary weighted lists and
 space-group star restoration are outside this implementation. Check the
 actual coordinates and weights in `KPT.info`. The line `RIRS_BLOCH` records
 the number of unit cells, the mesh origin modulo the mesh step, the AO,
-interpolation and auxiliary dimensions, and the number of image classes.
+interpolation and auxiliary dimensions, image classes and the number of
+real components integrated per translation. One component requires both
+a real input density and an untwisted gauge. Shifted meshes and complex
+densities retain both components, with no cutoff on their amplitudes.
 Unset `ABACUS_POLARON` to run native exchange.
 
 ## Conventions
@@ -61,7 +64,11 @@ $$
 A real representation of the complex linear maps doubles the trace.
 The reverse pass accounts for this factor, both solves, the diagonal
 regularizer, the metric, the moving AO and auxiliary samples and the
-Becke partition. At fixed lattice vectors the image phases are constant.
+Becke partition. For Bloch grids the pair switch composes the cubic twice
+in both the forward and force evaluations. This broadens the angular
+transition and retains a C3 cutoff at a distance difference of 2.5 bohr.
+The original Gamma partition uses three compositions. At fixed lattice
+vectors the image phases are constant.
 Remove the gauge from the Hermitian exchange derivative before assembly.
 Twisted or complex blocks go directly through `add_Hexx` with the positive
 Bloch phase and one hybrid fraction. Real periodic blocks use the native
@@ -73,7 +80,13 @@ Each rank owns a subset of the q solves. The complex density, coarse
 Gram and right-hand-side arrays still scale linearly in the number of
 cells on each rank. The phase table is quadratic in that number. Fine
 orbital batches can be reused within a geometry, subject to a device
-memory budget. Large meshes can be much slower than native exchange.
+memory budget. The radial decomposition favors splitting large grids
+over duplicating samples. The writable sample copy needed by the force
+kernel is batched separately from the cache budget. Real periodic grids
+can gather and sum translated blocks directly on the GPU. When forces
+are requested each spin retains its last pair of reduced grid integrals
+on the host, while the metric and ionic derivatives are evaluated after
+the SCF. Large meshes can be much slower than native exchange.
 Converge the AO and auxiliary bases as well as both quadrature dimensions.
 The global variational fit and native local RI can differ even on a dense
 grid.
@@ -83,3 +96,11 @@ Linux process `write_bytes`. Use the maximum rank time for each exchange
 and average across calls. Grid records are nested and can have group-local
 rank numbers. The counters do not measure total application output or
 physical writes to a network filesystem.
+
+Set `RIRS_PROFILE=1` to emit `RIRS_MEMORY` on the Bloch path when the
+tracked grid allocation reaches a new high within a grid call. After
+the phase and group-local rank, columns give byte counts for cached
+samples, temporary sample buffers, other grid buffers and device-wide
+memory use from `cudaMemGetInfo`. The last value includes unrelated
+device allocations. Measure process wall time and sampled device peaks
+independently.
