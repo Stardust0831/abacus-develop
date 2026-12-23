@@ -10,9 +10,38 @@
 #include "grid_plan.h"
 namespace rirs {
 
+struct Samples
+{
+    struct Batch
+    {
+        Buffer phi;
+        Buffer psi;
+    };
+
+    std::vector<std::shared_ptr<Batch>> blocks;
+    size_t cached=0;
+
+    Batch* lookup(size_t index,size_t elements)
+    {
+        if (index<blocks.size()) return blocks[index].get();
+        size_t available=0;
+        size_t total=0;
+        if (cudaMemGetInfo(&available,&total)!=cudaSuccess)
+            throw std::runtime_error("cannot query RI-RS sampling memory");
+        const size_t bytes=elements*sizeof(double);
+        blocks.emplace_back();
+        if (cached+bytes<=total/2 && available>bytes+total/3)
+        {
+            blocks.back()=std::make_shared<Batch>();
+            cached+=bytes;
+        }
+        return blocks.back().get();
+    }
+};
+
 template<class Basis,class Aux>
 void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,int n,
-              int rank,int size,Row& rhs,std::vector<Row>* cache,bool reverse,Row* forces)
+              int rank,int size,Row& rhs,std::vector<Row>* cache,bool reverse,Row* forces,Samples* samples_gpu)
 {
     const long long io_before=writes();
     const double tic=grid_seconds();
@@ -88,11 +117,14 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
     const GridPlan& plan=grid_plan();
     const int nr=plan.nr;
     const int na=plan.na;
-    const int limit=n>10000?4096:16384;
+    const int limit=(n>10000 || p>16000)?4096:16384;
     ModuleBase::Lebedev_laikov_grid leb(na);
     leb.generate_grid_points();
     const int centers=cache?int(cache->size()):nat;
-    for(int a=rank;a<centers;a+=size)
+    size_t block=0;
+    const int first=samples_gpu?0:rank;
+    const int step=samples_gpu?1:size;
+    for(int a=first;a<centers;a+=step)
     {
         Point center;
         for(size_t j=0;j<g.images.size();++j)
@@ -123,6 +155,7 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
             #pragma omp parallel for schedule(dynamic)
             for(int j=0;j<nr;++j)
             {
+                if (samples_gpu && j%size!=rank) continue;
                 double u=M_PI*(j+.5)/nr;
                 double r=5*(1-std::cos(u));
                 double dr=5*M_PI*std::sin(u)/nr;
@@ -187,12 +220,32 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
                 selected_columns+=size_t(s)*active;
                 total_columns+=size_t(s)*m;
             }
-            phi.reserve(s*m); psi.reserve(s*p); o.reserve(s*(reverse?2*n:n));
+            const size_t elements=size_t(s)*(m+p);
+            Samples::Batch* saved=samples_gpu?samples_gpu->lookup(block,elements):nullptr;
+            ++block;
+            const bool sampled=saved && saved->phi.data;
+            Buffer& orbitals=saved && !forces?saved->phi:phi;
+            Buffer& auxiliary=saved && !forces?saved->psi:psi;
+            orbitals.reserve(size_t(s)*m);
+            auxiliary.reserve(size_t(s)*p);
+            // ionic_sample consumes its inputs when writing the sample adjoints.
+            if (forces && sampled)
+            {
+                const size_t ao_bytes=size_t(s)*m*sizeof(double);
+                const size_t aux_bytes=size_t(s)*p*sizeof(double);
+                if (cudaMemcpy(phi.data,saved->phi.data,ao_bytes,cudaMemcpyDeviceToDevice)!=cudaSuccess ||
+                    cudaMemcpy(psi.data,saved->psi.data,aux_bytes,cudaMemcpyDeviceToDevice)!=cudaSuccess)
+                    throw std::runtime_error("cannot copy cached orbital samples");
+            }
+            const size_t scratch=size_t(s)*(reverse?2*n:n);
+            o.reserve(scratch);
             const std::vector<int>& image_atoms=local?batch_atoms:atoms;
             int image_count=image_atoms.size();
             if(forces) dr.reserve(s+3*image_atoms.size());
             const int mode=forces?-100000-n:reverse?-n:n;
-            batch(h,mode,m,p,s,image_count,dq.data,di.data,dt.data,phi.data,psi.data,dx.data,o.data,dr.data,map.data,active,packed.data,false);
+            const int count=sampled?-image_count:image_count;
+            batch(h,mode,m,p,s,count,dq.data,di.data,dt.data,orbitals.data,auxiliary.data,dx.data,o.data,
+                  dr.data,map.data,active,packed.data,false);
             if(forces)
             {
                 Row bars(s+3*image_atoms.size());

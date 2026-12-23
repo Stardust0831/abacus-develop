@@ -29,7 +29,7 @@ void differentiate(Kernel& k, CV& cv, const Cell& cell, const Basis& basis, doub
 
         Row forces(sum.size());
         Row rhs;
-        fine_rhs(basis,cv.raw_basis(true),g,bars.xd,n,k.rank,k.ranks,rhs,nullptr,true,&forces);
+        fine_rhs(basis,cv.raw_basis(true),g,bars.xd,n,k.rank,k.ranks,rhs,nullptr,true,&forces,nullptr);
         Row().swap(bars.xd);
         for (int a = k.rank; a < cell.nat; a += k.ranks)
         {

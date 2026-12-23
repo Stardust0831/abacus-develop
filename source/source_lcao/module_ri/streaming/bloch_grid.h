@@ -13,6 +13,7 @@ struct ImageGrid
     std::vector<CellIndex> shifts;
     Matrix twist;
     std::vector<Row> points;
+    Samples samples;
 
     template<class Aux>
     ImageGrid(const Geometry& g,const Mesh& mesh,const Aux& aux) : orbitals(g)
@@ -76,7 +77,10 @@ struct ImageGrid
         const int pw=orbitals.aux.back();
         const int width=bar?m:p;
         const int cols=bar?mw:pw;
-        const int groups=std::min(size,mesh.count);
+        const GridPlan& plan=grid_plan();
+        const double bytes=double(plan.nr)*plan.na*nat*(mw+pw)*sizeof(double);
+        int groups=std::min(size,mesh.count);
+        while (groups>1 && (bytes*groups>size*9.e9 || size%groups!=0)) --groups;
         const int group=rank%groups;
         const int local_rank=rank/groups;
         const int local_size=1+(size-1-group)/groups;
@@ -108,7 +112,7 @@ struct ImageGrid
                 if (magnitude==0) continue;
                 Row rhs(forces?0:size_t(n)*cols);
                 const bool reverse=bar!=nullptr;
-                fine_rhs(basis,aux,orbitals,x,n,local_rank,local_size,rhs,&points,reverse,gradient);
+                fine_rhs(basis,aux,orbitals,x,n,local_rank,local_size,rhs,&points,reverse,gradient,&samples);
                 if (forces) continue;
                 for (size_t j=0; j<shifts.size(); ++j)
                 {

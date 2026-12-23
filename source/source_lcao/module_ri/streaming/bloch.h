@@ -57,7 +57,14 @@ struct Mesh
 
     static Complex phase(const Point& k, const CellIndex& r)
     {
-        const double angle=2*M_PI*(k.x*r[0]+k.y*r[1]+k.z*r[2]);
+        const double turns=k.x*r[0]+k.y*r[1]+k.z*r[2];
+        const double quadrants=4*turns;
+        if (quadrants==std::round(quadrants))
+        {
+            const Complex roots[]={{1,0},{0,1},{-1,0},{0,-1}};
+            return roots[(int(quadrants)%4+4)%4];
+        }
+        const double angle=2*M_PI*turns;
         return std::polar(1.,angle);
     }
 

@@ -72,15 +72,16 @@ struct BlochExchange
             la=std::max(la,l);
         }
         Geometry reference=g;
-        // Use the same ideal perovskite reference as the Gamma code when
-        // requested. Offsets move rigidly with their own atom.
+        // Select on ideal fractional sites once per geometry so nearby
+        // distortions share offsets and only translate the atomic grids.
         if (std::getenv("RIRS_IDEAL"))
         {
             const decltype(lattice.latvec.Inverse()) inverse=lattice.latvec.Inverse();
             for (Point& pt:reference.centers)
             {
-                const Point fractional=(pt/lattice.lat0)*inverse;
-                for (int j=0;j<3;++j) pt[j]=3.775*std::round(2*fractional[j]);
+                Point fractional=(pt/lattice.lat0)*inverse;
+                for (int j=0;j<3;++j) fractional[j]=0.25*std::round(4*fractional[j]);
+                pt=lattice.lat0*(fractional*lattice.latvec);
             }
         }
         Matrix x(size_t(n)*m*mesh.count);
