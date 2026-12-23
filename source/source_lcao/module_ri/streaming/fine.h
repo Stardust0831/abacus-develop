@@ -74,6 +74,19 @@ void integrate_grid(const Basis& basis,const Aux& aux,const Geometry& g,const Ro
     Points centers;
     const bool translate=row_shard && !forces && local && size_t(n)*p<=120000000
         && translation_sites(g,folded,centers);
+    if (row_shard)
+    {
+        Dl_info loaded{};
+        if (!dladdr(reinterpret_cast<void*>(batch), &loaded))
+            throw std::runtime_error("RI-RS quadrature library not resolved");
+        const char* mode = "translation";
+        if (forces) mode = "ionic-direct";
+        else if (!local) mode = "control-direct";
+        else if (size_t(n) * p > 120000000) mode = "capacity-direct";
+        else if (!translate) mode = "geometry-direct";
+        std::printf("RIRS_QUADRATURE,%d,%d,%zu,%s,%s\n", rank, int(reverse), size_t(n) * p,
+                    mode, loaded.dli_fname);
+    }
     if(translate)
     {
         std::printf("PERIODIC_GRID,%d,%d,%zu,%zu,%d\n",rank,folded.cells,folded.sublattices.size(),folded.defects.size(),int(reverse));
