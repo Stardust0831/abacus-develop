@@ -25,7 +25,7 @@ inline double barrier(MPI_Comm comm)
 
 struct Kernel
 {
-    std::function<void(const Row&,Row&,bool)> integrate;
+    std::function<void(const Row&,Row&,bool,Row*)> integrate;
     const UnitCell* cell=nullptr;
     Row x,local,kernel;
     Points offsets,points;
@@ -214,7 +214,7 @@ void benchmark(CV& cv, const Cell& cell, const Orbitals& basis, int lp, double c
             double inv_done=barrier(comm);
             if(!rank) std::printf("GRID_BUILD,%.9g,%.9g,%.9g\n",gridded-start,v_done-gridded,inv_done-v_done);
             }
-            cache->integrate=[&cv,&basis,g,n,rank,size,cache,points=std::vector<Row>(nat),prev=grid_plan()](const Row& a,Row& b,bool back) mutable {
+            cache->integrate=[&cv,&basis,g,n,rank,size,cache,points=std::vector<Row>(nat),prev=grid_plan()](const Row& a,Row& b,bool back,Row* force) mutable {
                 auto& next=grid_plan();
                 if(prev.nr!=next.nr || prev.na!=next.na || prev.map!=next.map || prev.cut!=next.cut)
                 {
@@ -222,7 +222,7 @@ void benchmark(CV& cv, const Cell& cell, const Orbitals& basis, int lp, double c
                     prev=next;
                 }
                 if (cache->rows.empty())
-                    fine_rhs(basis,cv.raw_basis(true),g,a,n,rank,size,b,nullptr,&points,back);
+                    fine_rhs(basis,cv.raw_basis(true),g,a,n,rank,size,b,nullptr,&points,back,force);
                 else
                 {
                     const double begin = MPI_Wtime();
@@ -232,17 +232,18 @@ void benchmark(CV& cv, const Cell& cell, const Orbitals& basis, int lp, double c
                     if (cudaMemGetInfo(&available, &total) != cudaSuccess)
                         throw std::runtime_error("RI-RS sampling memory");
                     const int batches = sample_batch_count(cache->rows.size(), g.ao.back(), g.aux.back(), available);
-                    std::printf("ROW_PLAN,%d,%d,%zu,%d,%zu\n", rank, int(back), cache->rows.size(), batches, available);
+                    const int phase = force ? 2 : int(back);
+                    std::printf("ROW_PLAN,%d,%d,%zu,%d,%zu\n", rank, phase, cache->rows.size(), batches, available);
                     double seconds = 0.;
                     sample_in_batches(a, cache->rows, b, batches,
                         [&](const Row& input, const std::vector<int>& rows, Row& output) {
                             const double tick = MPI_Wtime();
                             fine_rhs_rows(basis, cv.raw_basis(true), g, input, rows.size(), n, rows,
-                                          rank, output, &points, back, nullptr);
+                                          rank, output, &points, back, force);
                             seconds += MPI_Wtime() - tick;
                         });
                     const double elapsed = MPI_Wtime() - begin;
-                    std::printf("ROW_BATCH,%d,%d,%d,%zu,%.9g,%.9g,%lld\n", rank, int(back), batches,
+                    std::printf("ROW_BATCH,%d,%d,%d,%zu,%.9g,%.9g,%lld\n", rank, phase, batches,
                                 cache->rows.size(), seconds, elapsed - seconds, writes() - written);
                 }
             };

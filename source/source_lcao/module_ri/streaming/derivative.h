@@ -60,8 +60,7 @@ void differentiate(Kernel& k,CV& cv,const Cell& cell,const Basis& basis,double c
                 Row tmp;
                 if (blocked)
                 {
-                    fine_rhs_rows(basis, cv.raw_basis(true), g, bars.xd, local, n, k.rows, rank,
-                                  tmp, nullptr, true, &force);
+                    k.integrate(bars.xd, tmp, true, &force);
                 }
                 else
                 {

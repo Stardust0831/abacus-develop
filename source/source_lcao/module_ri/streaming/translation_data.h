@@ -7,6 +7,7 @@ namespace rirs
 {
 struct SiteSamples
 {
+    int atom=-1;
     std::vector<double> center;
     std::vector<double> weights;
 };
@@ -21,6 +22,8 @@ struct Sublattice
 struct TranslationBasis
 {
     int channels=0;
+    std::vector<int> first;
+    std::vector<int> image_atoms;
     std::vector<double> index;
     std::vector<double> defects;
     std::vector<double> defect_images;

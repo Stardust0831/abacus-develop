@@ -113,6 +113,7 @@ inline bool translation_sites(const Geometry& g,TranslationGrid& grid)
         grid.cell[a]=x/2+nx*(y/2+ny*(z/2));
         SiteSamples& samples=grid.sublattices[grid.family[a]].sites[grid.cell[a]];
         if(!samples.center.empty()) return false;
+        samples.atom=a;
         samples.center={c.x,c.y,c.z};
     }
     if(families.size()*count!=size_t(nat) || count*grid.aux.channels!=g.aux.back() ||
@@ -151,6 +152,7 @@ inline void translation_images(const Geometry& g,TranslationGrid& grid,
     int first=0;
     for(size_t f=0;f<grid.sublattices.size();++f)
     {
+        basis.first.push_back(first);
         prototype[f]=std::find(grid.family.begin(),grid.family.end(),f)-grid.family.begin();
         for(int a=0;a<nat;++a) if(grid.family[a]==int(f))
         {
@@ -159,6 +161,7 @@ inline void translation_images(const Geometry& g,TranslationGrid& grid,
         }
         first+=ranges[prototype[f]+1]-ranges[prototype[f]];
     }
+    basis.first.push_back(first);
     int defect=0;
     std::vector<int> lengths(nat);
     for(int a=0;a<nat;++a) if(grid.family[a]<0)
@@ -180,6 +183,7 @@ inline void translation_images(const Geometry& g,TranslationGrid& grid,
         const double radius=radii[a]+10+1e-10;
         if(p.x<-radius || p.x>grid.lx+radius || p.y<-radius || p.y>grid.ly+radius ||
            p.z<-radius || p.z>grid.lz+radius) continue;
+        basis.image_atoms.push_back(a);
         basis.defect_images.insert(basis.defect_images.end(),
             {p.x,p.y,p.z,double(column[a]),double(lengths[a]),order[a],radii[a]});
     }

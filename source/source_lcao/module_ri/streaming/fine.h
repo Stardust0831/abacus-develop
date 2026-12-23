@@ -7,6 +7,60 @@
 namespace rirs {
 template<class CV,class Cell> Row fourier(CV&,const Cell&,int=0,int=1,bool=false,const Row* =nullptr);
 
+inline void partition_neighbors(const Geometry& g,int a,Point center,Points& neighbors,std::vector<int>& owners)
+{
+    neighbors.push_back(center);
+    owners.push_back(a);
+    for(size_t j=0;j<g.images.size();++j)
+    {
+        const double d=(g.centers[j]-center).norm();
+        if(d>1e-8 && d<25)
+        {
+            neighbors.push_back(g.centers[j]);
+            owners.push_back(g.images[j].first);
+        }
+    }
+}
+
+// The last coordinate contains the original weight, or the weight times
+// its adjoint when the periodic projection has already applied it.
+inline void partition_force(int a,const Points& neighbors,const std::vector<int>& owners,
+                            int s,const double* points,const double* bars,Row& forces)
+{
+    const Point center=neighbors.front();
+    #pragma omp parallel
+    {
+        Row local(forces.size()),dist,grad;
+        std::vector<int> selected;
+        #pragma omp for schedule(dynamic,64)
+        for(int l=0;l<s;++l)
+        {
+            const double* t=points+4*l;
+            const Point q(t[0],t[1],t[2]);
+            dist.clear();
+            selected.clear();
+            const double bound=(q-center).norm()+5;
+            for(size_t i=0;i<neighbors.size();++i)
+            {
+                const double r=(q-neighbors[i]).norm();
+                if(r<bound) {dist.push_back(r);selected.push_back(i);}
+            }
+            const double part=compact_partition(dist,&grad);
+            if(!part) continue;
+            const double scale=bars ? bars[l]*t[3] : t[3];
+            for(size_t i=1;i<dist.size();++i) if(grad[i] && dist[i]>1e-14)
+            {
+                const int j=selected[i],b=owners[j];
+                const Point v=(q-neighbors[j])*(scale*grad[i]/(part*dist[i]));
+                local[3*b]+=v.x; local[3*b+1]+=v.y; local[3*b+2]+=v.z;
+                local[3*a]-=v.x; local[3*a+1]-=v.y; local[3*a+2]-=v.z;
+            }
+        }
+        #pragma omp critical
+        for(size_t i=0;i<forces.size();++i) forces[i]+=local[i];
+    }
+}
+
 template<class Basis,class Aux>
 void integrate_grid(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,int n,
                     int rank,int size,Row& rhs,const Points* check,
@@ -68,18 +122,18 @@ void integrate_grid(const Basis& basis,const Aux& aux,const Geometry& g,const Ro
     const auto& plan=grid_plan();
     auto& stats=grid_times();
     const int nr=plan.nr,na=plan.na;
-    const int limit=n>10000 || p>10000 ? direct_points : 16384;
+    const int limit=forces && row_shard ? 2048 : n>10000 || p>10000 ? direct_points : 16384;
     ModuleBase::Lebedev_laikov_grid leb(na);
     leb.generate_grid_points();
     TranslationGrid folded;
-    const bool translate=row_shard && !forces && local && translation_sites(g,folded);
+    const bool translate=row_shard && local && translation_sites(g,folded);
     if (row_shard)
     {
         Dl_info loaded{};
         if (!dladdr(reinterpret_cast<void*>(batch), &loaded))
             throw std::runtime_error("RI-RS quadrature library not resolved");
         const char* mode = "translation";
-        if (forces) mode = "ionic-direct";
+        if (forces) mode = translate ? "ionic-translation" : "ionic-direct";
         else if (!local) mode = "control-direct";
         else if (!translate) mode = "geometry-direct";
         std::printf("RIRS_QUADRATURE,%d,%d,%zu,%s,%s\n", rank, int(reverse), size_t(n) * p,
@@ -167,17 +221,16 @@ void integrate_grid(const Basis& basis,const Aux& aux,const Geometry& g,const Ro
         Point center;
         for(size_t j=0;j<g.images.size();++j)
             if(g.images[j]==Image{a,{0,0,0}}) center=g.centers[j];
-        Points neighbors{center};
-        std::vector<int> owners{a},atoms;
+        Points neighbors;
+        std::vector<int> owners,atoms;
+        partition_neighbors(g,a,center,neighbors,owners);
         Row images;
-        for(size_t j=0;j<g.images.size();++j)
+        if(!translate || folded.family[a]<0) for(size_t j=0;j<g.images.size();++j)
         {
             Point c=g.centers[j];
             double d=(c-center).norm();
-            if(d>1e-8 && d<25) {neighbors.push_back(c);owners.push_back(g.images[j].first);}
             int b=g.images[j].first,t=g.type[b];
             double radius=std::max(10.,aux[t][0][0].getRcut());
-            if(translate && folded.family[a]>=0) continue;
             if(d<10+radius) atoms.push_back(b);
             if(d<10+radius)
                 images.insert(images.end(),{c.x,c.y,c.z,double(offsets[b]),double(counts[b]),
@@ -285,35 +338,7 @@ void integrate_grid(const Basis& basis,const Aux& aux,const Geometry& g,const Ro
                     (*forces)[3*image_atoms[i]+j]+=bars[s+3*i+j];
                     (*forces)[3*a+j]-=bars[s+3*i+j];
                 }
-                #pragma omp parallel
-                {
-                    Row local(3*nat),dist,grad;
-                    std::vector<int> selected;
-                    #pragma omp for schedule(dynamic,64)
-                    for(int l=0;l<s;++l)
-                    {
-                        auto t=pts.data()+4*(start+l);
-                        Point q(t[0],t[1],t[2]);
-                        dist.clear(); selected.clear();
-                        double bound=(q-center).norm()+5;
-                        for(size_t i=0;i<neighbors.size();++i)
-                        {
-                            double r=(q-neighbors[i]).norm();
-                            if(r<bound) {dist.push_back(r);selected.push_back(i);}
-                        }
-                        double part=compact_partition(dist,&grad);
-                        if(!part) continue;
-                        for(size_t i=1;i<dist.size();++i) if(grad[i] && dist[i]>1e-14)
-                        {
-                            int j=selected[i],b=owners[j];
-                            auto v=(q-neighbors[j])*(bars[l]*t[3]*grad[i]/(part*dist[i]));
-                            local[3*b]+=v.x; local[3*b+1]+=v.y; local[3*b+2]+=v.z;
-                            local[3*a]-=v.x; local[3*a+1]-=v.y; local[3*a+2]-=v.z;
-                        }
-                    }
-                    #pragma omp critical
-                    for(int i=0;i<3*nat;++i) (*forces)[i]+=local[i];
-                }
+                partition_force(a,neighbors,owners,s,pts.data()+4*start,bars.data(),*forces);
                 continue;
             }
             if(start==0 || start==limit*10)
@@ -359,10 +384,39 @@ void integrate_grid(const Basis& basis,const Aux& aux,const Geometry& g,const Ro
                         group.kept.push_back(i);
                         break;
                     }
-        using Fold=void(*)(cublasHandle_t,int,int,int,double*,double*,double*,const TranslationGrid&,bool);
-        Fold integrate=reinterpret_cast<Fold>(dlsym(lib,"periodic_integrate"));
-        if(!integrate) throw std::runtime_error(dlerror());
-        integrate(h,n,m,p,dx.data,dr.data,dt.data,folded,reverse);
+        if(forces)
+        {
+            using Grad=void(*)(cublasHandle_t,int,int,int,double*,double*,TranslationGrid&,double*);
+            Grad gradient=reinterpret_cast<Grad>(dlsym(lib,"periodic_forces"));
+            if(!gradient) throw std::runtime_error(dlerror());
+            const double start=stats.stamp();
+            gradient(h,n,m,p,dx.data,dt.data,folded,forces->data());
+            const double end=stats.stamp();
+            for(const Sublattice& group:folded.sublattices)
+                for(const SiteSamples& site:group.sites) if(site.atom>=0)
+                {
+                    const Point center(site.center[0],site.center[1],site.center[2]);
+                    Points neighbors;
+                    std::vector<int> owners;
+                    partition_neighbors(g,site.atom,center,neighbors,owners);
+                    Row pts;
+                    pts.reserve(4*group.kept.size());
+                    for(int i:group.kept) if(site.weights[i])
+                    {
+                        const double* q=folded.offsets.data()+3*i;
+                        pts.insert(pts.end(),{center.x+q[0],center.y+q[1],center.z+q[2],site.weights[i]});
+                    }
+                    partition_force(site.atom,neighbors,owners,pts.size()/4,pts.data(),nullptr,*forces);
+                }
+            if(plan.profile) std::printf("IONIC_FOLD,%d,%.9g,%.9g\n",rank,end-start,MPI_Wtime()-end);
+        }
+        else
+        {
+            using Fold=void(*)(cublasHandle_t,int,int,int,double*,double*,double*,const TranslationGrid&,bool);
+            Fold integrate=reinterpret_cast<Fold>(dlsym(lib,"periodic_integrate"));
+            if(!integrate) throw std::runtime_error(dlerror());
+            integrate(h,n,m,p,dx.data,dr.data,dt.data,folded,reverse);
+        }
     }
     if(!forces && cudaMemcpy(rhs.data(),dr.data,rhs.size()*8,cudaMemcpyDeviceToHost)!=cudaSuccess)
         throw std::runtime_error("fine grid failed");

@@ -26,7 +26,7 @@ inline double adaptive_blocks(Kernel& k, GPU& gpu, const Row& d, Row* gradient, 
     gpu.clear();
     timing.gram = MPI_Wtime() - start;
     Row y(size_t(local) * p);
-    k.integrate(xd, y, false);
+    k.integrate(xd, y, false, nullptr);
     Row u;
     double energy;
     {
@@ -37,7 +37,7 @@ inline double adaptive_blocks(Kernel& k, GPU& gpu, const Row& d, Row* gradient, 
     }
     if (!gradient && !bars) return energy;
     Row back(k.x.size());
-    k.integrate(xd, back, true);
+    k.integrate(xd, back, true, nullptr);
     const double reverse = MPI_Wtime();
     if (bars)
     {
@@ -79,7 +79,7 @@ inline double adaptive(Kernel& k,GPU& gpu,const Row& d,Row* gradient,IonicBars* 
     if(k.shared_fit) gpu.clear();
     timing.gram=MPI_Wtime()-start;
     Row rhs(size_t(n)*p);
-    k.integrate(xd,rhs,false);
+    k.integrate(xd,rhs,false,nullptr);
     if(k.shared_fit)
         MPI_Reduce(rank?rhs.data():MPI_IN_PLACE,rhs.data(),rhs.size(),MPI_DOUBLE,MPI_SUM,0,k.comm);
     else MPI_Allreduce(MPI_IN_PLACE,rhs.data(),rhs.size(),MPI_DOUBLE,MPI_SUM,k.comm);
@@ -142,7 +142,7 @@ inline double adaptive(Kernel& k,GPU& gpu,const Row& d,Row* gradient,IonicBars* 
     }
     if(!gradient) return energy;
     Row back(size_t(n)*m);
-    k.integrate(xd,back,true);
+    k.integrate(xd,back,true,nullptr);
     MPI_Allreduce(MPI_IN_PLACE,back.data(),back.size(),MPI_DOUBLE,MPI_SUM,k.comm);
     double begin_back=MPI_Wtime();
     if(bars)

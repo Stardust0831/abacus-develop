@@ -2,7 +2,6 @@
 #include <cublas_v2.h>
 #include <cmath>
 #include <stdexcept>
-#include "ionic.cuh"
 #include "fourier_blocks.cuh"
 #include "translation_data.h"
 #include <algorithm>
@@ -319,6 +318,7 @@ inline int points_per_tile(int n,int p,int cells,int defects,int max_columns,int
     const size_t budget=free_bytes>margin ? (free_bytes-margin)/sizeof(double) : 0;
     if(budget<fixed+per_point) throw std::bad_alloc();
     const int points=std::min<size_t>(1024,(budget-fixed)/per_point);
+    std::printf("POINT_MEMORY,%d,%zu,%zu,%zu,%zu\n", n, free_bytes, fixed, per_point, margin);
     return points>=64 ? (points/64)*64 : points;
 }
 
@@ -383,6 +383,8 @@ extern "C" void periodic_integrate(cublasHandle_t h,int n,int m,int p,double* xd
 }
 }
 
+#include "ionic.cuh"
+
 extern "C" void fine_batch(cublasHandle_t handle,int n,int m,int p,int s,int count,
     double* points,double* images,double* tables,double* phi,double* psi,double* x,double* o,double* rhs,
     double* mapping,int active,double* packed,bool occupied)
@@ -427,7 +429,7 @@ extern "C" void fine_batch(cublasHandle_t handle,int n,int m,int p,int s,int cou
             if(cublasDgemm(handle,CUBLAS_OP_T,CUBLAS_OP_N,s,active,n,&one,o,n,xd,n,&zero,phi,s) ||
                cublasDgemm(handle,CUBLAS_OP_T,CUBLAS_OP_N,s,p,n,&one,o+n*s,n,v,n,&zero,psi,s))
                 throw std::runtime_error("sample adjoint");
-            ionic_sample<<<dim3((s+127)/128,count),128>>>(points,s,images,tables,phi,psi,rhs+s,mapping);
+            ionic_sample<false><<<dim3((s+127)/128,count),128>>>(points,s,images,tables,phi,psi,rhs+s,mapping,1,s);
             return;
         }
         response<<<dim3((n+255)/256,s),256>>>(o,o+n*s,points,n);

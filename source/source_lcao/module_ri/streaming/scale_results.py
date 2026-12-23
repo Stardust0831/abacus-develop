@@ -78,9 +78,9 @@ def phases(stdout, ranks, steps):
     ngrid = steps + extra + 1
     batch_cost = defaultdict(lambda: defaultdict(list))
     calls = defaultdict(lambda: defaultdict(int))
-    for match in re.finditer(r"ROW_BATCH,(\d+),([01]),(\d+),(\d+),([\d.e+-]+),([\d.e+-]+),(-?\d+)", stdout):
+    for match in re.finditer(r"ROW_BATCH,(\d+),([012]),(\d+),(\d+),([\d.e+-]+),([\d.e+-]+),(-?\d+)", stdout):
         rank, reverse, batches, local, seconds, overhead, delta = match.groups()
-        phase = "reverse_grid" if int(reverse) else "grid"
+        phase = ("grid", "reverse_grid", "ionic_grid")[int(reverse)]
         r = int(rank)
         calls[phase][r] += int(batches)
         batch_cost[phase][r].append((int(batches), int(local), float(seconds), float(overhead)))
@@ -109,7 +109,7 @@ def phases(stdout, ranks, steps):
     for rank, timings in re.findall(r"BLOCK_FIT,(\d+),([\d.,e+-]+)", stdout):
         fits[int(rank)].append([float(x) for x in timings.split(",")])
     plans = {}
-    for label in ("ROW_PLAN", "POINT_TILE", "TRANSLATION_SHAPE", "PERIODIC_GRID",
+    for label in ("ROW_PLAN", "POINT_TILE", "POINT_MEMORY", "IONIC_TILE", "TRANSLATION_SHAPE", "PERIODIC_GRID",
                   "V_CHOLESKY", "BLOCK_GRID"):
         plans[label] = [list(map(int, match.split(",")))
                         for match in re.findall(rf"{label},([0-9,]+)", stdout)]
@@ -118,7 +118,8 @@ def phases(stdout, ranks, steps):
     plans["RI_POTRS"] = [[float(v) for v in match.split(",")]
                          for match in re.findall(r"RI_POTRS,([\d.,e+-]+)", stdout)]
     paths = [len(samples[r]) for r in range(ranks)]
-    if paths != [calls["grid"][r] + calls["reverse_grid"][r] + 1 for r in range(ranks)]:
+    if paths != [calls["grid"][r] + calls["reverse_grid"][r] + max(1, calls["ionic_grid"][r])
+                 for r in range(ranks)]:
         missing["quadrature"] = paths
     calls_fit = [len(fits[r]) for r in range(ranks)]
     if calls_fit != [ngrid] * ranks:
