@@ -3,7 +3,10 @@
 
 #include "grid.h"
 #include "source_lcao/module_ri/ri_util_bvk.h"
+#include <algorithm>
+#include <cmath>
 #include <complex>
+#include <stdexcept>
 
 namespace rirs
 {
@@ -11,19 +14,18 @@ using Complex = std::complex<double>;
 using Matrix = std::vector<Complex>;
 using CellIndex = std::array<int,3>;
 
-inline CellIndex exchange_period(const K_Vectors& kv)
+inline CellIndex explicit_period(const Points& points,int nk,int total)
 {
-    if (kv.get_is_mp()) return RI_Util::get_Born_vonKarmen_period(kv);
     // Direct/Cartesian lists have no nmp. Accept complete rectangular
     // meshes and validate the coordinates and star weights below.
     CellIndex period={1,1,1};
-    if (kv.get_nkstot_nospin()==1) return period;
+    if (total==1) return period;
     for (int axis=0; axis<3; ++axis)
     {
         Row fractions;
-        for (int i=0; i<kv.get_nks(); ++i)
+        for (int i=0; i<nk; ++i)
         {
-            const double f=kv.kvec_d[i][axis];
+            const double f=points[i][axis];
             const double frac=f-std::floor(f+1.e-10);
             fractions.push_back(frac);
         }
@@ -32,8 +34,16 @@ inline CellIndex exchange_period(const K_Vectors& kv)
             if (fractions[i]-fractions[i-1]>1.e-9) ++period[axis];
     }
     const long long count=1LL*period[0]*period[1]*period[2];
-    if (count!=kv.get_nkstot_nospin()) throw std::invalid_argument("RI-RS requires a complete rectangular k mesh");
+    if (count!=total) throw std::invalid_argument("RI-RS requires a complete rectangular k mesh");
     return period;
+}
+
+inline CellIndex exchange_period(const K_Vectors& kv)
+{
+    if (kv.get_is_mp()) return RI_Util::get_Born_vonKarmen_period(kv);
+    const int nk=kv.get_nks();
+    const int total=kv.get_nkstot_nospin();
+    return explicit_period(kv.kvec_d,nk,total);
 }
 
 inline Point ideal_site(Point fractional,const CellIndex& sites)
@@ -42,11 +52,9 @@ inline Point ideal_site(Point fractional,const CellIndex& sites)
     return fractional;
 }
 
-inline bool direct_exchange(const K_Vectors& kv,bool real)
+inline bool direct_exchange(const CellIndex& dims,const Point& first,bool real)
 {
     if (!real) return true;
-    const Point& first=kv.kvec_d.front();
-    const CellIndex dims=exchange_period(kv);
     for (int i=0; i<3; ++i)
     {
         const int period=dims[i];
@@ -54,6 +62,13 @@ inline bool direct_exchange(const K_Vectors& kv,bool real)
         if (std::abs(turns-std::round(turns))>1.e-10) return true;
     }
     return false;
+}
+
+inline bool direct_exchange(const K_Vectors& kv,bool real)
+{
+    const CellIndex dims=exchange_period(kv);
+    const Point& first=kv.kvec_d.front();
+    return direct_exchange(dims,first,real);
 }
 
 // A block indexed by R has its row in cell 0 and its column in cell R.

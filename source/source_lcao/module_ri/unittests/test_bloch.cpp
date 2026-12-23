@@ -39,6 +39,25 @@ TEST(BlochGrid, DistinguishesTwistedAndUnpairedMeshes)
     EXPECT_NEAR(twist.imag(),-1.,1.e-14);
 }
 
+TEST(BlochGrid, InfersExplicitPeriodsAndChecksEveryBoundary)
+{
+    const rirs::Points quarter={{0.25,-0.25,0}};
+    const rirs::CellIndex one={1,1,1};
+    const rirs::CellIndex single=rirs::explicit_period(quarter,1,1);
+    EXPECT_EQ(single,one);
+    EXPECT_TRUE(rirs::direct_exchange(single,quarter[0],true));
+    const rirs::Points mp={{0.25,0,0},{-0.25,0,0}};
+    const rirs::CellIndex two={2,1,1};
+    const rirs::CellIndex pair=rirs::explicit_period(mp,2,2);
+    EXPECT_EQ(pair,two);
+    EXPECT_TRUE(rirs::direct_exchange(pair,mp[0],true));
+    const rirs::Point gamma;
+    EXPECT_FALSE(rirs::direct_exchange(pair,gamma,true));
+    EXPECT_TRUE(rirs::direct_exchange(pair,gamma,false));
+    const rirs::Points incomplete={{0,0,0},{0.5,0.5,0}};
+    EXPECT_THROW(rirs::explicit_period(incomplete,2,2),std::invalid_argument);
+}
+
 TEST(BlochGrid, ValidatesEachSpinAndRestoresTimeReversedStars)
 {
     const rirs::CellIndex dims={3,1,1};
