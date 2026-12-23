@@ -57,8 +57,17 @@ void differentiate(Kernel& k,CV& cv,const Cell& cell,const Basis& basis,double c
             const int first_atom = blocked ? 0 : rank;
             const int stride = blocked ? 1 : size;
             {
-                Row tmp(size_t(local) * m);
-                fine_rhs(basis,cv.raw_basis(true),g,bars.xd,local,first_atom,stride,tmp,nullptr,nullptr,true,&force);
+                Row tmp;
+                if (blocked)
+                {
+                    fine_rhs_rows(basis, cv.raw_basis(true), g, bars.xd, local, n, k.rows, rank,
+                                  tmp, nullptr, true, &force);
+                }
+                else
+                {
+                    tmp.resize(size_t(n) * m);
+                    fine_rhs(basis,cv.raw_basis(true),g,bars.xd,n,rank,size,tmp,nullptr,nullptr,true,&force);
+                }
             }
             Row().swap(bars.xd);
             std::vector<int> positions(n, -1);

@@ -224,7 +224,8 @@ void benchmark(CV& cv, const Cell& cell, const Orbitals& basis, int lp, double c
                 if (cache->rows.empty())
                     fine_rhs(basis,cv.raw_basis(true),g,a,n,rank,size,b,nullptr,&points,back);
                 else
-                    fine_rhs(basis, cv.raw_basis(true), g, a, cache->rows.size(), 0, 1, b, nullptr, &points, back);
+                    fine_rhs_rows(basis, cv.raw_basis(true), g, a, cache->rows.size(), n, cache->rows,
+                                  rank, b, &points, back, nullptr);
             };
         }
         else cache->kernel=raw_kernel(cv,cell,basis,g,gpu,x,n,first,cols,rank,size,comm);
