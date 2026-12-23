@@ -1,6 +1,215 @@
 # BTO40 raw three-center audit
 
+## GPU accounting for the adaptive experiments
+
+The raw allocation ledger is
+`/home/xjc/abacus-rirs-cp2k-runs/adaptive_ledger.psv`.
+ElapsedRaw times allocated GPUs includes retries and incomplete runs.
+Through 3860438 the cost was 387198 GPU seconds (107.555 GPU hours).
+The final single-loop job 3861068 used 6174*16 = 98784 GPU seconds.
+The total for this ledger is 387198 + 98784 = 485982 GPU seconds
+(134.995 GPU hours). The ledger includes failed and cancelled jobs.
+
+| work | GPU seconds |
+|---|---:|
+| fixed density and electronic derivatives | 6223 |
+| three pairs of full SCFs | 54000 |
+| force builds, three force checks and adaptive translation | 38817 |
+| default and extended native translation attempts | 10880 |
+| spin builds and initial failed launch | 998 |
+| spin separate loops, 4*9014 + 16*14326 | 265272 |
+| isolated restart check | 11008 |
+
+## Constrained collinear spin on distorted BTO40
+
+Both spin calculations use nspin 2 and nupdown 2 on the original
+distorted cell, alpha 6, Gaussian width 0.015 Ry, Broyden charge
+mixing 0.4 and magnetic mixing 1.6. This tests a prescribed magnetic
+excitation. It does not establish the unconstrained ground state.
+
+Job 3855506 used full outer replacement on four GPUs and timed out
+after 9014 seconds. At outer step 20 the energy change was 0.00461344 eV,
+inner residual 5.72e-9, total/absolute moments 2 and 2.20683 muB.
+The spin-up gap grew from 0.0174 to 0.6015 eV from steps 10 to 13,
+while the spin-down gap fell from 2.7894 to 0.0448 eV. The inner
+residual stayed below 1e-8. Gap changes suggest frontier level
+rearrangement. The original run did not print band occupations.
+Its two-channel charge restart contains 465301 G vectors, with
+no matching wavefunctions, density matrix or Fock checkpoint.
+It can initialize charge but cannot resume the hybrid outer iteration.
+
+The control 3857817 started again from atomic charge and changed
+exx_mixing_beta to 0.8. In a separate loop, Exx_Info passes this
+coefficient to Mix_DMk_2D::set_mixing_plain. prepare_exx_density
+splits the mixed matrices into spin channels before the adaptive fit.
+The first exchange update uses the unmixed initial density.
+The 16-GPU run agrees with four GPUs at this step to 4.5e-9 eV in
+total energy and the printed EXX is identical at -950.4872990501 eV.
+Job 3857795 had stopped before grid exchange at the previous rank
+guard. Only the adaptive branch now allows variable rank count.
+The 4464 offsets were transferred before the spin SCF.
+Both GPU count and mixing changed. At outer step nine, the 16-GPU
+control has delta 0.00188961 eV versus 0.00158172 on four GPUs.
+The first update logs both sampled offsets (0 and 163840) for all
+40 atoms. The unique atom point counts sum to 16751803, implying
+1040 batches of up to 16384 points each per pass. Atom ownership
+is cyclic, giving three atoms each on ranks 0 through 7 and two
+on ranks 8 through 15. Only the sampled offsets are logged.
+The spin-down gap dropped from 2.74336 eV at step 14 to 0.05025 eV
+at step 15 and reopened to 0.56851 eV by step 29. Occupation of
+spin-down band 160 fell from 0.51831 at step 14 to 0.23768 at
+step 19 and 0.03516 at step 29. The spin populations remain 161
+and 159. Free energy kept decreasing during this rearrangement,
+from -28660.679638 eV at step 14 to -28660.988002 eV at step 29.
+See adaptive_spin.csv and adaptive_spin_bands.csv in the runs directory.
+
+The separate LCAO exchange loop tests convergence of the inner SCF
+on its first iteration after updating exchange. Here scf_thr is 1e-8
+and scf_ene_thr is -1, disabling the alternative energy criterion.
+The loop can also exit at exx_hybrid_step 100 regardless of residual.
+Only the former constitutes density convergence. Slurm timeout is
+independent of both. The CSV reports the first and last inner
+residual and number of inner steps for every completed outer step.
+
+3857817 reached the 100-update cap. Its last first-step residual
+was 4.71202e-6, still 471 times the target. It took eight inner
+steps to reach 5.12346e-9. The final outer change was 7.73454e-6 eV.
+The last free energy -28661.0260072739 eV and mixed EXX
+-954.0095238619 eV are unconverged. Any forces from this step
+are excluded from acceptance. The fixed moment is 2 muB per
+cell and the absolute moment is 2.21193 muB.
+
+Step 51 still needed eleven inner iterations. Its first residual
+4.63707e-5 was down from 6.27213e-5 at step 46. A constant geometric
+ratio of 0.9414 would require another 140 steps, exceeding both
+the remaining 49 steps and the wall time at that checkpoint. This
+is an extrapolation only.
+
+Restart options were checked against the run directory and source.
+3857817 also has only the charge restart. Source inspection finds
+that the adaptive update fills the same replicated Hexxs consumed by
+exx_iter_finish. With out_mat_exx 1 17 and out_app_flag 0 the CSR
+writer filters by 2D owner, drops entries of magnitude up to 1e-10
+and writes each spin separately on the first inner step. The R-space
+OperatorEXX reader for init_exx=file requires both spin files and
+uses the mixed E_exx header from the first.
+
+### Measured restart check
+
+Job 3859878 used the same geometry, nupdown 2 and scf_thr 1e-8.
+The three stages in paired.py with RIRS_TEST_CASE=spin-restart
+were each capped at one exchange update. adaptive_restart.py
+compares the writer's last frozen-exchange solve with each reader's
+first inner solve, before any further update. The charge-only and
+charge-plus-EXX directories both point read_file_dir to the writer.
+
+| stage | first residual | inner steps | total eV | mixed EXX eV |
+|---|---:|---:|---:|---:|
+| write | 0.0168398 | 19 | -28660.4115820591 | -950.4872990501 |
+| both | 4.90714e-6 | 4 | -28660.4115820591 | -950.4872990501 |
+| charge only | 0.0220044 | 21 | -28659.2048448175 | 0 |
+
+Both CSR reads and the binary charge read are confirmed in the
+reader log. Across 194 bands per channel the maximum eigenvalue
+and occupation discrepancies after reloading all three files are
+5.874e-7 eV and 2.427e-8. Populations remain 161 and 159.
+The charge-only reader starts semilocal, 1.206737 eV above the
+source. The test checks observables, without an elementwise
+comparison of the entire Hamiltonian. Neither outer step nor
+mixer history is restored. The single-update cap precludes a
+converged hybrid result. See adaptive_restart.csv. The isolated
+test used 16*688 = 11008 GPU seconds.
+
+### Single-loop spin control
+
+After 3857817 completed at the iteration limit, job 3861068 loaded
+the three matching files from 3859878-write. No data from 3857817
+entered this restart. Both CSR paths and the binary charge path
+were confirmed in running_scf.log. With exx_separate_loop=0 the
+first four iterations under frozen exchange reproduced the source
+free energy of -28660.4115820591 eV at residual 1.84491e-9.
+The following SCF uses the native charge mixer and updates adaptive
+exchange at every electronic step. See adaptive_spin_direct.csv
+for the two phases. In adaptive_spin_bands.csv the signed index is
+negative during this initialization and positive during single-loop
+updates. The run keeps the same electron count, magnetic constraint,
+geometry, smearing and 1e-8 density threshold.
+
+The direct residual fell from 1.80919e-3 at update 1 to 3.16309e-4
+at update 8. It rose from 1.10734e-4 at update 13 to 1.47713e-4 at
+update 16 before dropping to 4.90790e-5 at update 19. The two
+populations then summed to 161 and 159, with spin-down occupation
+0.55174 on band 160 and absolute magnetization 2.09673 muB.
+
+The owner stopped spin verification. Slurm recorded 3861068 as
+CANCELLED after 6174 seconds. At actual update 47 the residual
+was 5.62713e-6, above 1e-8. The 47 updates had maximum absolute
+spin-channel Euler discrepancy 8.442e-12 Ry. Occupations summed
+to 161 and 159 with absolute moment 2.09891 muB. The electronic
+identity was verified, but this spin test did not reach hybrid
+self-consistency. No spin energy or force is accepted.
+
+## Adaptive ionic derivatives at alpha 6
+
+The reverse pass differentiates the atom-attached samples, AO and
+potential values at moving quadrature nodes, normalized Becke weights
+and reciprocal metric phases. ABACUS supplies the remaining terms
+including Pulay forces. Adaptive stress is disabled.
+
+On distorted BTO40, job 3854616 gives Ti1x +0.0048649128 eV/Angstrom.
+Independent converged SCFs 3854617 and 3854618 at +/-0.001 Angstrom
+give +0.00439850919 by central difference. The absolute discrepancy
+0.000466404 passes 0.001. This checks one component at one step.
+Against default LibRI 3840100, all 120 components give maximum
+0.0029076039 and RMS 0.00070474244 eV/Angstrom, within 0.02 and 0.01.
+See adaptive_fd.csv and adaptive_forces.csv in the runs directory.
+The three four-GPU runs used 4*(2622+2184+2176) = 27928 GPU seconds.
+
+### Rigid translation of distorted BTO40
+
+All 40 atoms move by +0.023 Angstrom in x. The script checks both
+geometries, the 100 Ry cutoff, 100^3 charge grid, SCF threshold 1e-8,
+Gamma real HSE settings and convergence. Default native LibRI uses
+extent 1.5 and the adaptive fit uses 4.2. E_exx is the final mixed
+exchange contribution printed in eV. All differences are shifted
+minus original. For the last row the two force changes are subtracted
+component by component before taking their maximum and RMS.
+
+| method and jobs | total meV | EXX meV | force max eV/Angstrom | RMS eV/Angstrom |
+|---|---:|---:|---:|---:|
+| adaptive 3854616, 3855505 | -4.844854 | -0.847679 | 0.0131528682 | 0.0058905158 |
+| LibRI 3840100, 3856422 | -4.817591 | -0.829374 | 0.0131238440 | 0.0058749657 |
+| adaptive minus LibRI | -0.027263 | -0.018305 | 0.0001130388 | 0.0000244243 |
+
+The two methods share most of the drift. This subtraction cannot
+isolate the source of the shared error or remove changes in the
+self-consistent density. A native 4.2 control exhausted 120 GiB
+in 3856437. The 240 GiB retry 3856636 on the original geometry
+diverged from 0.160 to 93.716 eV outer differences and was stopped.
+No matched 4.2 native force pair is available. Job 3840154 used an
+earlier fit with forces disabled and is excluded.
+
+Reproduce from the runs directory with the streaming script
+`adaptive_forces.py 3854616 3854617 3854618 3855505 - 3856422-translatep`.
+The energies and 120 component differences are in
+adaptive_translation_energy.csv and adaptive_translation_residual.csv.
+
 ## Adaptive fit
+
+All six four-card SCFs converged, with 9 ideal and 10 distorted
+updates. Errors relative to default LibRI pass 0.1 mHa/atom and
+5 meV/cell. The values below come from adaptive_scf.csv and
+adaptive_steps.csv in /home/xjc/abacus-rirs-cp2k-runs.
+
+| job | alpha | ideal eV | distorted eV | errors mHa/atom | difference error meV | mean update s |
+|---|---:|---:|---:|---|---:|---|
+|3853790|6|-28663.473494307|-28662.71386171737|-0.097008 / -0.096616|0.426120|199.93 / 199.76|
+|3853874|8|-28663.47409028383|-28662.71444816604|-0.097555 / -0.097155|0.435648|219.98 / 220.35|
+|3853877|10|-28663.47415789145|-28662.71451692773|-0.097617 / -0.097218|0.434494|245.40 / 245.04|
+
+Alpha 6 has up to 21 negative modes below -1e-8 with minimum
+-0.00046658 in the distorted geometry. Both larger grids have none.
+The paired runs cost 4*(4070+4456+4974) = 54000 GPU seconds.
 
 The first-density native replay 3853406 gives raw Ry -279.648413485799
 at extent 1.5 and -279.654106631580 at 4.2. Using reconstructed C
