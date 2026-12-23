@@ -30,13 +30,29 @@ template<class Input>
 Mesh exchange_mesh(const K_Vectors& kv,const Input& input,bool real)
 {
     if (input.cal_stress) throw std::invalid_argument("Bloch RI-RS stress is not supported");
-    CellIndex period=RI_Util::get_Born_vonKarmen_period(kv);
-    if (!kv.get_is_mp() && kv.get_nkstot_nospin()==1) period={1,1,1};
+    const CellIndex period=exchange_period(kv);
     const Point& first=kv.kvec_d.front();
     const Mesh mesh(period,first);
+    const int nk=kv.get_nks();
+    mesh.check_stars(kv.kvec_d,kv.wk,kv.isk,nk,input.nspin);
     if (real && !mesh.real_boundary())
         throw std::invalid_argument("unpaired Bloch RI-RS mesh requires exx_real_number 0");
     return mesh;
+}
+
+template<class Settings>
+double screening(const Settings& settings)
+{
+    using Type=Conv_Coulomb_Pot_K::Coulomb_Type;
+    const typename Settings::mapped_type::second_type& terms=settings.begin()->second.second;
+    if (terms.size()!=1 || !terms.count(Type::Erfc) || terms.at(Type::Erfc).size()!=1)
+        throw std::invalid_argument("Bloch RI-RS needs one screened Coulomb kernel");
+    const std::map<std::string,std::string>& param=terms.at(Type::Erfc).front();
+    const std::string& method=param.at("singularity_correction");
+    const double omega=std::stod(param.at("omega"));
+    if (!(omega>0) || method=="spencer" || method=="revised_spencer")
+        throw std::invalid_argument("Bloch RI-RS needs positive omega and an untruncated erfc kernel");
+    return omega;
 }
 
 struct BlochExchange
@@ -55,11 +71,12 @@ struct BlochExchange
 
     template<class CV,class Basis>
     BlochExchange(CV& cv,const UnitCell& lattice,const Basis& basis,int lp,double radius,
-                  MPI_Comm comm,const Mesh& mesh_in)
+                  MPI_Comm comm,const Mesh& mesh_in,double omega)
         : mesh(mesh_in), g(lattice,cv,60.), fine(g,mesh,cv.raw_basis(true)), fit(comm), cutoff(radius), cell(&lattice)
     {
         const long long before=writes();
         const double tic=barrier(comm);
+        fit.radial.omega=omega;
         const char* density=std::getenv("RIRS_ALPHA");
         if (!density || std::stoi(density)<1) throw std::invalid_argument("set a positive RIRS_ALPHA");
         alpha=std::stoi(density);
@@ -78,10 +95,20 @@ struct BlochExchange
         if (std::getenv("RIRS_IDEAL"))
         {
             const decltype(lattice.latvec.Inverse()) inverse=lattice.latvec.Inverse();
+            CellIndex sites={4,4,4};
+            if (lattice.nat==5 || lattice.nat==40 || lattice.nat==135)
+            {
+                const Point axes[]={lattice.a1,lattice.a2,lattice.a3};
+                for (int j=0; j<3; ++j)
+                {
+                    const int copies=std::lround(axes[j].norm()*lattice.lat0/7.55);
+                    sites[j]=2*std::max(1,copies);
+                }
+            }
             for (Point& pt:reference.centers)
             {
                 Point fractional=(pt/lattice.lat0)*inverse;
-                for (int j=0;j<3;++j) fractional[j]=0.25*std::round(4*fractional[j]);
+                fractional=ideal_site(fractional,sites);
                 pt=lattice.lat0*(fractional*lattice.latvec);
             }
         }
@@ -295,7 +322,11 @@ occupied_density(const BlochExchange& ex,const UnitCell& cell,const K_Vectors& k
     const Parallel_Blkcyclic& distribution=pv.para_2d();
     if (ex.mesh.count==1)
         return RI_2D_Comm::split_m2D_ktoR_gamma<Tdata>(cell,matrices,distribution,nspin);
-    return RI_2D_Comm::split_m2D_ktoR<Tdata>(cell,kv,matrices,distribution,nspin,false);
+    if (kv.get_is_mp()) return RI_2D_Comm::split_m2D_ktoR<Tdata>(cell,kv,matrices,distribution,nspin,false);
+    K_Vectors full;
+    full=kv;
+    for (int j=0; j<3; ++j) full.nmp[j]=ex.mesh.period[j];
+    return RI_2D_Comm::split_m2D_ktoR<Tdata>(cell,full,matrices,distribution,nspin,false);
 }
 }
 #endif

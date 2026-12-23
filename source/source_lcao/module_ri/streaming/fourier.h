@@ -9,6 +9,7 @@ namespace rirs
 {
 struct RadialTable
 {
+    double omega=.11;
     std::vector<Row> samples;
 };
 
@@ -23,7 +24,7 @@ Row fourier_block(CV& cv,const Cell& cell,int rank,int size,const Row* adjoint,b
     const int nf=3*cell.nat;
     Row gradient(nf+(strain?9:0));
     const decltype(cell.latvec.Inverse()) dual=cell.latvec.Inverse().Transpose();
-    const double omega=.11;
+    const double omega=table.omega;
     const double range=1/(4*omega*omega);
     ModuleBase::Ylm::set_coefficients();
     typedef typename std::decay<decltype(cv.raw_basis(false))>::type AuxBasis;

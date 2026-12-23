@@ -39,6 +39,42 @@ TEST(BlochGrid, DistinguishesTwistedAndUnpairedMeshes)
     EXPECT_NEAR(twist.imag(),-1.,1.e-14);
 }
 
+TEST(BlochGrid, ValidatesEachSpinAndRestoresTimeReversedStars)
+{
+    const rirs::CellIndex dims={3,1,1};
+    const rirs::Point origin;
+    const rirs::Mesh mesh(dims,origin);
+    const rirs::Points k={{0,0,0},{1./3,0,0},{0,0,0},{-1./3,0,0}};
+    const rirs::Row weights={1./3,2./3,1./3,2./3};
+    const std::vector<int> spin={0,0,1,1};
+    EXPECT_NO_THROW(mesh.check_stars(k,weights,spin,4,2));
+    const std::vector<int> wrong={0,1,1,1};
+    EXPECT_THROW(mesh.check_stars(k,weights,wrong,4,2),std::invalid_argument);
+    const rirs::Point shifted(0.1,0,0);
+    const rirs::Mesh twist(dims,shifted);
+    EXPECT_THROW(twist.check_stars(k,weights,spin,4,2),std::invalid_argument);
+}
+
+TEST(BlochGrid, PreservesSupercellSitesAndTranslations)
+{
+    const rirs::CellIndex axes={4,6,2};
+    for (int i=0; i<4; ++i)
+        for (int j=0; j<6; ++j)
+            for (int k=0; k<2; ++k)
+            {
+                const rirs::Point p(i/4.+0.01,j/6.-0.01,k/2.+0.02);
+                const rirs::Point ideal=rirs::ideal_site(p,axes);
+                EXPECT_DOUBLE_EQ(ideal.x,i/4.);
+                EXPECT_DOUBLE_EQ(ideal.y,j/6.);
+                EXPECT_DOUBLE_EQ(ideal.z,k/2.);
+                const rirs::Point image(1+p.x,p.y-2,p.z+1);
+                const rirs::Point ref=rirs::ideal_site(image,axes);
+                EXPECT_NEAR(ref.x-ideal.x,1,1.e-14);
+                EXPECT_NEAR(ref.y-ideal.y,-2,1.e-14);
+                EXPECT_NEAR(ref.z-ideal.z,1,1.e-14);
+            }
+}
+
 TEST(BlochGrid, ComplexLinearMapPreservesBothQuadratures)
 {
     const rirs::Matrix a={{1,2},{3,4},{-2,1},{4,-5},{1,6},{2,3}};

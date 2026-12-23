@@ -11,13 +11,45 @@ using Complex = std::complex<double>;
 using Matrix = std::vector<Complex>;
 using CellIndex = std::array<int,3>;
 
+inline CellIndex exchange_period(const K_Vectors& kv)
+{
+    if (kv.get_is_mp()) return RI_Util::get_Born_vonKarmen_period(kv);
+    // Direct/Cartesian lists have no nmp. Accept complete rectangular
+    // meshes and validate the coordinates and star weights below.
+    CellIndex period={1,1,1};
+    if (kv.get_nkstot_nospin()==1) return period;
+    for (int axis=0; axis<3; ++axis)
+    {
+        Row fractions;
+        for (int i=0; i<kv.get_nks(); ++i)
+        {
+            const double f=kv.kvec_d[i][axis];
+            const double frac=f-std::floor(f+1.e-10);
+            fractions.push_back(frac);
+        }
+        std::sort(fractions.begin(),fractions.end());
+        for (size_t i=1; i<fractions.size(); ++i)
+            if (fractions[i]-fractions[i-1]>1.e-9) ++period[axis];
+    }
+    const long long count=1LL*period[0]*period[1]*period[2];
+    if (count!=kv.get_nkstot_nospin()) throw std::invalid_argument("RI-RS requires a complete rectangular k mesh");
+    return period;
+}
+
+inline Point ideal_site(Point fractional,const CellIndex& sites)
+{
+    for (int j=0; j<3; ++j) fractional[j]=std::round(sites[j]*fractional[j])/sites[j];
+    return fractional;
+}
+
 inline bool direct_exchange(const K_Vectors& kv,bool real)
 {
     if (!real) return true;
     const Point& first=kv.kvec_d.front();
+    const CellIndex dims=exchange_period(kv);
     for (int i=0; i<3; ++i)
     {
-        const int period=std::max(1,kv.nmp[i]);
+        const int period=dims[i];
         const double turns=period*first[i];
         if (std::abs(turns-std::round(turns))>1.e-10) return true;
     }
@@ -88,6 +120,44 @@ struct Mesh
     }
 
     int opposite(int r) const { return difference(cells[0],cells[r]); }
+
+    int momentum(const Point& k) const
+    {
+        CellIndex id;
+        for (int j=0; j<3; ++j)
+        {
+            const double v=(k[j]-origin[j])*period[j];
+            id[j]=std::lround(v);
+            if (std::abs(v-id[j])>1.e-8) throw std::invalid_argument("k point outside the RI-RS mesh");
+        }
+        return index(id);
+    }
+
+    // Native split_m2D_ktoR expands a double-weight star as (P + P*)/2.
+    // Verify coverage separately for every spin before any conversion to real.
+    void check_stars(const Points& k,const Row& weights,const std::vector<int>& spins,int nk,int nspin) const
+    {
+        std::vector<int> seen(nspin*count);
+        const double factor=nspin==1?0.5:1.;
+        for (int i=0; i<nk; ++i)
+        {
+            const int s=nspin==1?0:spins.at(i);
+            const double multiplicity=weights.at(i)*factor*count;
+            const int star=std::lround(multiplicity);
+            if (s<0 || s>=nspin || star<1 || star>2 || std::abs(multiplicity-star)>1.e-7)
+                throw std::invalid_argument("RI-RS requires uniform mesh weights or time-reversal pairs");
+            const int q=momentum(k.at(i));
+            ++seen[s*count+q];
+            if (star==2)
+            {
+                const Point minus=-1.*k[i];
+                const int neg=momentum(minus);
+                ++seen[s*count+neg];
+            }
+        }
+        for (int entries:seen)
+            if (entries!=1) throw std::invalid_argument("incomplete or repeated RI-RS spin mesh");
+    }
 
     bool real_boundary() const
     {

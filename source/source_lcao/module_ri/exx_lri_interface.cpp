@@ -106,16 +106,16 @@ void Exx_LRI_Interface<T, Tdata>::cal_exx_ions(const UnitCell& ucell, const Inpu
     if (rirs::enabled(input,this->exx_ptr->exx_objs.size()))
     {
         Exx_LRI<Tdata>& ex=*this->exx_ptr;
-        const K_Vectors& kv=*ex.p_kv;
         polaron=std::make_shared<rirs::Kernel>(input.cal_stress,ucell);
         const double cutoff=*std::max_element(ex.orb_cutoff_.begin(),ex.orb_cutoff_.end());
-        if (rirs::use_gamma(kv,std::is_same<Tdata,double>::value,ucell.nat))
+        if (rirs::use_gamma(*ex.p_kv,std::is_same<Tdata,double>::value,ucell.nat))
             rirs::prepare(ex.exx_objs.begin()->second.cv,ucell,ex.lcaos,ex.abfs_Lmax_,cutoff,ex.mpi_comm,*polaron);
         else
         {
-            const rirs::Mesh mesh=rirs::exchange_mesh(kv,input,std::is_same<Tdata,double>::value);
+            const double omega=rirs::screening(ex.coulomb_settings);
+            const rirs::Mesh mesh=rirs::exchange_mesh(*ex.p_kv,input,std::is_same<Tdata,double>::value);
             polaron->bloch=std::make_shared<rirs::BlochExchange>(ex.exx_objs.begin()->second.cv,ucell,ex.lcaos,
-                                                               ex.abfs_Lmax_,cutoff,ex.mpi_comm,mesh);
+                                                               ex.abfs_Lmax_,cutoff,ex.mpi_comm,mesh,omega);
         }
     }
     else
