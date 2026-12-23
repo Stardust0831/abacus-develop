@@ -50,14 +50,50 @@ inline void product(Matrix& c, const Matrix& a, const Matrix& b,
     }
     Workspace w;
     cublasMpHandle_t h = c.grid.handles.cublasmp_handle;
-    check(cublasMpGemm_bufferSize(h, ta, tb, m, n, k, &alpha, a.ptr(), 1, 1, a.blas,
-                                  b.ptr(), 1, 1, b.blas, &beta, c.ptr(), 1, 1, c.blas,
-                                  CUBLAS_COMPUTE_64F, &w.wd, &w.wh), "GEMM size");
-    w.allocate();
-    check(cublasMpGemm(h, ta, tb, m, n, k, &alpha, a.ptr(), 1, 1, a.blas,
-                       b.ptr(), 1, 1, b.blas, &beta, c.ptr(), 1, 1, c.blas,
-                       CUBLAS_COMPUTE_64F, w.device.data, w.wd, w.host.data(), w.wh), "GEMM");
-    c.grid.sync();
+    // The transpose workspace grows with the output dimension of the
+    // transposed operand. Split that dimension, retaining the complete dot.
+    const bool by_row = ta != CUBLAS_OP_N;
+    const int outer = by_row ? m : n;
+    auto query = [&](int first, int width) {
+        const int i = by_row ? first + 1 : 1;
+        const int j = by_row ? 1 : first + 1;
+        check(cublasMpGemm_bufferSize(h, ta, tb, by_row ? width : m, by_row ? n : width, k,
+                                      &alpha, a.ptr(), 1, i, a.blas, b.ptr(), j, 1, b.blas,
+                                      &beta, c.ptr(), i, j, c.blas, CUBLAS_COMPUTE_64F,
+                                      &w.wd, &w.wh), "GEMM size");
+    };
+    int width = outer;
+    query(0, width);
+    const size_t full = w.wd;
+    if (by_row || tb != CUBLAS_OP_N)
+    {
+        size_t available;
+        size_t total;
+        check(cudaMemGetInfo(&available, &total), "GEMM memory");
+        const size_t reserve = size_t(512) << 20;
+        if (std::getenv("RIRS_STRIPE_SOLVE")) width = std::min(width, stripe);
+        while (width > stripe && (available < w.wd + reserve || w.wd > (size_t(4) << 30)))
+        {
+            width = std::max(stripe, width / (2 * stripe) * stripe);
+            query(0, width);
+        }
+        Parallel_Reduce::reduce_min(width);
+    }
+    for (int first = 0; first < outer; first += width)
+    {
+        const int extent = std::min(width, outer - first);
+        const int i = by_row ? first + 1 : 1;
+        const int j = by_row ? 1 : first + 1;
+        if (width != outer) query(first, extent);
+        if (first == 0 && width != outer && !c.grid.rank)
+            std::printf("RI_GEMM,%d,%d,%d,%d,%d,%zu,%zu\n",m,n,k,int(by_row),width,full,w.wd);
+        w.allocate();
+        check(cublasMpGemm(h, ta, tb, by_row ? extent : m, by_row ? n : extent, k,
+                           &alpha, a.ptr(), 1, i, a.blas, b.ptr(), j, 1, b.blas,
+                           &beta, c.ptr(), i, j, c.blas, CUBLAS_COMPUTE_64F,
+                           w.device.data, w.wd, w.host.data(), w.wh), "GEMM");
+        c.grid.sync();
+    }
 }
 
 inline void factor(Matrix& a, const char* operation)

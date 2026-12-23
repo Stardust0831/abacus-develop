@@ -25,7 +25,15 @@ struct Buffer
         cudaFree(data);
         data=nullptr;
         capacity=0;
-        if (cudaMalloc(&data,n*sizeof(double))!=cudaSuccess) throw std::bad_alloc();
+        const cudaError_t result = cudaMalloc(&data, n * sizeof(double));
+        if (result != cudaSuccess)
+        {
+            size_t available = 0, total = 0;
+            cudaMemGetInfo(&available, &total);
+            std::fprintf(stderr, "RI-RS GPU allocation bytes=%zu available=%zu error=%s\n",
+                         n * sizeof(double), available, cudaGetErrorString(result));
+            throw std::bad_alloc();
+        }
         capacity=n;
     }
     void load(const Row& x)
