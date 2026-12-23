@@ -2,6 +2,7 @@
 #define RIRS_DISTRIBUTED_FIT_H
 
 #include "distributed_linalg.h"
+#include "source_hsolver/ks_diagnostics.h"
 #include "grid_plan.h"
 #include <memory>
 
@@ -117,6 +118,7 @@ inline double fit(Grid& grid, int n, int m, int p, const Row& kernel, Row& x,
     GridTimes& timing = grid_times();
     const double start = MPI_Wtime();
     Matrix z(grid, n, p);
+    hsolver::ks_trace("fit_begin", "rirs");
     {
         Matrix rhs(grid, n, p);
         rhs.redistribute(y.data(), true);
@@ -153,6 +155,7 @@ inline double fit(Grid& grid, int n, int m, int p, const Row& kernel, Row& x,
         b.reset(new Matrix(grid, n, p));
         {
             Matrix g2(grid, n, n);
+            hsolver::ks_trace("fit_four_blocks", "rirs");
             square_gram(g2, gram, nullptr);
             product(*b, g2, z, CUBLAS_OP_N, CUBLAS_OP_N, 1., 0.);
         }
@@ -193,6 +196,7 @@ inline double fit(Grid& grid, int n, int m, int p, const Row& kernel, Row& x,
         adjoint.redistribute(xd.data() + x.size(), false);
     }
     if (dv) metric_response(kernel, *zth, *dv);
+    hsolver::ks_trace("fit_end", "rirs");
     timing.back = MPI_Wtime() - reverse_start;
     return energy;
 }

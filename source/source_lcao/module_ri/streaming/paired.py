@@ -5,6 +5,20 @@ import secrets
 import shutil
 import socket
 import subprocess
+import threading
+
+
+def copy_diagnostic(stream, log, window, reached):
+    # Include three complete KS iterations after the last requested exchange.
+    exchanges = 0
+    for line in stream:
+        log.write(line)
+        log.flush()
+        if line.startswith("POLARON spins="):
+            exchanges += 1
+        if exchanges == window and line.split()[:1] == ["GV3"]:
+            reached.set()
+
 
 root = Path.cwd()
 system = "BaTiO3-"+os.environ.get("RIRS_NAT","40")
@@ -91,9 +105,14 @@ with socket.socket(socket.AF_UNIX) as listener:
             env["RIRS_IDEAL"] = "1"
         cmd = ["mpirun", "-np", env["SLURM_NTASKS"], "--map-by", env["MAP_OPT"],
                str(root / "build" / "abacus_std_gpu")]
+        window = 0 if ideal else int(env.get("KS_WINDOW", "0"))
         with (folder / "stdout").open("w") as log, subprocess.Popen(
-            cmd, cwd=folder, env=env, stdout=log
+            cmd, cwd=folder, env=env, stdout=subprocess.PIPE if window else log, text=True
         ) as proc:
+            if window:
+                reached = threading.Event()
+                reader = threading.Thread(target=copy_diagnostic, args=(proc.stdout, log, window, reached))
+                reader.start()
             while True:
                 try:
                     conn, _ = listener.accept()
@@ -113,6 +132,17 @@ with socket.socket(socket.AF_UNIX) as listener:
                 else:
                     conn.sendall(grid)
             print(case, "offsets", len(grid) // 24, flush=True)
+            if window:
+                while proc.poll() is None and not reached.wait(5):
+                    pass
+                if reached.is_set():
+                    proc.terminate()
+                code = proc.wait()
+                reader.join()
+                if not reached.is_set():
+                    raise RuntimeError(f"{case} exited before KS comparison finished")
+                print("KS_WINDOW_COMPLETE", case, window, code, flush=True)
+                continue
             if proc.wait():
                 raise RuntimeError(f"{case} failed")
         if "RIRS_RAW" in env:

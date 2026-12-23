@@ -1,6 +1,7 @@
 #pragma once
 #include "benchmark.h"
 #include "adaptive.h"
+#include "source_hsolver/ks_diagnostics.h"
 #include "source_base/module_external/lapack_connector.h"
 
 namespace rirs
@@ -9,6 +10,7 @@ template<class D, class Ex>
 void update(Kernel& k, const D& ds, Ex& ex)
 {
     const double start=barrier(k.comm);
+    hsolver::ks_trace("exchange_begin", "rirs");
     const auto io=writes();
     int rank;
     MPI_Comm_rank(k.comm,&rank);
@@ -91,6 +93,7 @@ void update(Kernel& k, const D& ds, Ex& ex)
         k.densities.push_back(std::move(d));
     }
     double elapsed=barrier(k.comm)-start;
+    hsolver::ks_trace("exchange_end", "rirs");
     long long bytes=writes()-io;
     if(k.integrate) std::printf("RIRS_IO,exchange,%d,%.9g,%lld\n",rank,elapsed,bytes);
     MPI_Allreduce(MPI_IN_PLACE,&bytes,1,MPI_LONG_LONG,MPI_SUM,k.comm);

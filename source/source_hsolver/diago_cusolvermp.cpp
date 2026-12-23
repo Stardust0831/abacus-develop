@@ -1,6 +1,7 @@
 #ifdef __CUSOLVERMP
 
 #include "diago_cusolvermp.h"
+#include "ks_diagnostics.h"
 
 #include "source_base/matrix_block.h"
 #include "source_base/module_external/blas_connector.h"
@@ -72,6 +73,7 @@ Diag_CusolverMP_gvd<T>& get_solver(const ModuleBase::MatrixBlock<T>& h)
                   || !std::equal(context.descriptor.begin(), context.descriptor.end(), h.desc);
     // All ranks must create or release the distributed grid together.
     Parallel_Reduce::reduce_max(rebuild);
+    const double begin = ks_trace("context_begin", "cusolvermp", 0., rebuild);
     if (rebuild)
     {
         context.release();
@@ -82,6 +84,7 @@ Diag_CusolverMP_gvd<T>& get_solver(const ModuleBase::MatrixBlock<T>& h)
         context.device = device;
         context.grid = grid;
     }
+    ks_trace("context_ready", "cusolvermp", begin, rebuild);
     return *context.solver;
 }
 } // namespace
@@ -124,6 +127,7 @@ CusolvermpContextScope::~CusolvermpContextScope()
 
 void release_cusolvermp_contexts()
 {
+    const double begin = ks_trace("release_begin", "cusolvermp");
     if (cached_context<double>() != nullptr)
     {
         cached_context<double>()->release();
@@ -132,6 +136,7 @@ void release_cusolvermp_contexts()
     {
         cached_context<complex>()->release();
     }
+    ks_trace("release_end", "cusolvermp", begin);
 }
 
 template <typename T>
@@ -143,6 +148,7 @@ static void solve_eigenproblem(Diag_CusolverMP_gvd<T>& solver,
 {
     ModuleBase::timer::start("DiagoCusolverMP", "Diag_CusolverMP_gvd");
     solver.generalized_eigenvector(h, s, eigenvalues, eigenvectors);
+    ks_trace("eigensystem", "cusolvermp");
     ModuleBase::timer::end("DiagoCusolverMP", "Diag_CusolverMP_gvd");
 }
 

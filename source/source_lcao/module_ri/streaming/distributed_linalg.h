@@ -2,6 +2,7 @@
 #define RIRS_DISTRIBUTED_LINALG_H
 
 #include "distributed_matrix.h"
+#include "source_hsolver/ks_diagnostics.h"
 
 namespace rirs
 {
@@ -155,6 +156,7 @@ inline void whiten(Matrix& v, Row& local)
         }
         query(t, count);
         w.allocate();
+        hsolver::ks_trace("trsm", "rirs", 0., width);
         check(cublasMpTrsm(h, CUBLAS_SIDE_LEFT, CUBLAS_FILL_MODE_LOWER, CUBLAS_OP_T,
                            CUBLAS_DIAG_NON_UNIT, v.m, count, &alpha, v.ptr(), 1, 1, v.blas,
                            t.ptr(), 1, 1, t.blas, CUBLAS_COMPUTE_64F, w.device.data, w.wd,
@@ -207,6 +209,7 @@ inline void solve(const Matrix& a, Matrix& b, const Row& scale)
         check(cusolverMpPotrs_bufferSize(h, CUBLAS_FILL_MODE_LOWER, a.m, nrhs, a.ptr(), 1, 1, a.solver,
                                          b.ptr(), 1, col, b.solver, CUDA_R_64F, &w.wd, &w.wh), "POTRS size");
         w.allocate();
+        if (!j) hsolver::ks_trace("potrs", "rirs", 0., width);
         check(cusolverMpPotrs(h, CUBLAS_FILL_MODE_LOWER, a.m, nrhs, a.ptr(), 1, 1, a.solver,
                               b.ptr(), 1, col, b.solver, CUDA_R_64F, w.device.data, w.wd,
                               w.host.data(), w.wh, w.status()), "POTRS");

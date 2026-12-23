@@ -1,4 +1,5 @@
 #include "diag_lcao.h"
+#include "ks_diagnostics.h"
 
 #include "diago_lapack.h"
 #include "source_base/parallel_blkcyc.h"
@@ -54,6 +55,7 @@ void diag_lcao(ModuleBase::MatrixBlock<T>& h,
     const auto& method = options.method;
     const int order = options.order;
     const int bands = options.bands;
+    const double begin = ks_trace("diag_begin", method.c_str(), 0., order);
 #ifdef __MPI
     if (method == "scalapack_gvx")
     {
@@ -108,6 +110,7 @@ void diag_lcao(ModuleBase::MatrixBlock<T>& h,
         const std::string message = "Unsupported LCAO eigensolver: " + method;
         ModuleBase::WARNING_QUIT("diag_lcao", message);
     }
+    ks_trace("diag_end", method.c_str(), begin, bands);
 }
 
 template void diag_lcao<double>(ModuleBase::MatrixBlock<double>&,

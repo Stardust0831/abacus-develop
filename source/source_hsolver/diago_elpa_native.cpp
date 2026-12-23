@@ -1,4 +1,5 @@
 #include "diago_elpa_native.h"
+#include "ks_diagnostics.h"
 
 #include "source_base/global_function.h"
 #include "source_base/module_external/blas_connector.h"
@@ -119,7 +120,8 @@ void DiagoElpaNative<T>::diag_pool(ModuleBase::MatrixBlock<T>& h_mat,
     elpa_set(handle, "process_row", (int)myprow, &success);
     elpa_set(handle, "process_col", (int)mypcol, &success);
     elpa_set(handle, "blacs_context", (int)cblacs_ctxt, &success);
-    elpa_setup(handle);
+    const int setup = elpa_setup(handle);
+    int gpu_setup = -1;
     elpa_set(handle, "solver", ELPA_SOLVER_1STAGE, &success);
     // Older ELPA Cannon kernels divide by the local eigenvector column count.
     // Choose the ScaLAPACK path on every rank if any process column is empty.
@@ -140,10 +142,20 @@ void DiagoElpaNative<T>::diag_pool(ModuleBase::MatrixBlock<T>& h_mat,
     {
         elpa_set(handle, "nvidia-gpu", 1, &success);
         elpa_set(handle, "real_kernel", ELPA_2STAGE_REAL_NVIDIA_GPU, &success);
-        elpa_setup_gpu(handle);
+        gpu_setup = elpa_setup_gpu(handle);
     }
 #endif
 
+    if (ks_tracing())
+    {
+        int enabled = 0;
+        int error = 0;
+        int rank = -1;
+        MPI_Comm_rank(comm, &rank);
+        elpa_get_integer(handle, "nvidia-gpu", &enabled, &error);
+        std::printf("KS_ELPA,%d,%d,%d,%d,%d,%d\n", rank, int(this->use_gpu), setup, gpu_setup, enabled, error);
+        ks_trace("elpa_ready", "elpa", 0., enabled);
+    }
     elpa_generalized_eigenvectors(handle,
                                   h_elpa,
                                   s_elpa,
@@ -151,6 +163,7 @@ void DiagoElpaNative<T>::diag_pool(ModuleBase::MatrixBlock<T>& h_mat,
                                   eigenvectors.data(),
                                   decomposed_state,
                                   &success);
+    ks_trace("eigensystem", "elpa", 0., success);
     elpa_deallocate(handle, &success);
     elpa_uninit(&success);
 

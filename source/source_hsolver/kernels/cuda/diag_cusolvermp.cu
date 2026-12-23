@@ -1,5 +1,6 @@
 #ifdef __CUSOLVERMP
 #include "diag_cusolvermp.cuh"
+#include "source_hsolver/ks_diagnostics.h"
 #include "source_base/module_device/device_check.h"
 #include "source_base/global_function.h"
 
@@ -236,6 +237,7 @@ int Diag_CusolverMP_gvd<inputT>::generalized_eigenvector(inputT* A, inputT* B, o
     /* sync wait for data to arrive to device */
     CHECK_CUDA(cudaStreamSynchronize(this->localStream));
 
+    hsolver::ks_trace("workspace", "cusolvermp");
     CHECK_CUSOLVER(cusolverMpSygvd(cusolverMpHandle,
                     CUSOLVER_EIG_TYPE_1,
                     CUSOLVER_EIG_MODE_VECTOR,

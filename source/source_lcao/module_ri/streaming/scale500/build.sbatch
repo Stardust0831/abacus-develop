@@ -10,10 +10,15 @@ set -e
 source env.sh
 export CMAKE_PREFIX_PATH=$PWD/prefix:$MP:$NCCL:$CMAKE_PREFIX_PATH
 cmake -S src -B build -DCMAKE_CUDA_ARCHITECTURES=70 -DUSE_CUDA=ON \
-    -DENABLE_LIBRI=ON -DENABLE_LIBRI_GPU=ON -DENABLE_ELPA=OFF -DENABLE_JSON=OFF \
+    -DENABLE_LIBRI=ON -DENABLE_LIBRI_GPU=ON -DENABLE_ELPA="${ENABLE_KS_ELPA:-OFF}" -DENABLE_JSON=OFF \
     -DENABLE_LIBXC=ON -DENABLE_LIBXC_CUDA=OFF \
     -DLIBRI_DIR="$PWD/LibRI-gpu" -DLIBCOMM_DIR="$PWD/LibComm" \
     -DENABLE_CUSOLVERMP=ON -DENABLE_CUBLASMP=ON
 cmake --build build -j${BUILD_JOBS:-25} --target abacus_std_gpu rirs_quadrature
 cp build/librirs_quadrature.so "build/fine-$SLURM_JOB_ID.so"
 build/abacus_std_gpu --version
+if [[ ${ENABLE_KS_ELPA:-OFF} == ON ]]; then
+    module list
+    pkg-config --modversion --cflags --libs elpa_openmp
+    ldd build/abacus_std_gpu
+fi
