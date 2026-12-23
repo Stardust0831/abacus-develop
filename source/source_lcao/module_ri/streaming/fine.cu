@@ -94,7 +94,7 @@ extern "C" void fine_batch(cublasHandle_t handle,int n,int m,int p,int s,int cou
         sample_grid<<<dim3((s+127)/128,count),128>>>(points,s,images,tables,phi,psi,mapping);
     }
     else count=-count; // The caller has already sampled this batch.
-    if(n==-1) return;
+    if(n==-1 && !x) return; // A reverse shard can contain just one row.
     bool ionic=n<-100000;
     if(ionic) n+=100000;
     bool reverse=n<0;
