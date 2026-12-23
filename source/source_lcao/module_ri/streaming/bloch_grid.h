@@ -82,7 +82,10 @@ struct ImageGrid
         const GridPlan& plan=grid_plan();
         const double bytes=double(plan.nr)*plan.na*nat*(mw+pw)*sizeof(double);
         int groups=std::min(size,mesh.count);
-        while (groups>1 && (bytes*groups>size*9.e9 || size%groups!=0)) --groups;
+        // Distribute radial shells before duplicating large orbital tables.
+        // Account for all grid points, including those dropped by the partition.
+        const double per_rank=2.*1024*1024*1024;
+        while (groups>1 && (bytes*groups>size*per_rank || size%groups!=0)) --groups;
         const int group=rank%groups;
         const int local_rank=rank/groups;
         const int local_size=1+(size-1-group)/groups;

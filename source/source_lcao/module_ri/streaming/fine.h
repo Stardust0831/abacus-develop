@@ -10,8 +10,42 @@
 #include "grid_plan.h"
 namespace rirs {
 
+// Share allocations across translations of one grid, not across geometries.
+struct GridWorkspace
+{
+    using Batch=void(*)(cublasHandle_t,int,int,int,int,int,double*,double*,double*,double*,double*,double*,double*,
+                        double*,double*,int,double*,bool);
+    std::unique_ptr<void,decltype(&dlclose)> lib{nullptr,&dlclose};
+    cublasHandle_t handle=nullptr;
+    Batch batch=nullptr;
+    Buffer dt;
+    Buffer di;
+    Buffer dq;
+    Buffer dx;
+    Buffer dr;
+    Buffer phi;
+    Buffer psi;
+    Buffer o;
+    Buffer map;
+    Buffer packed;
+
+    void prepare()
+    {
+        if (handle) return;
+        const char* path=std::getenv("RIRS_LIB");
+        if (!path || !*path) throw std::invalid_argument("Missing fine_batch CUDA library path in RIRS_LIB");
+        lib.reset(dlopen(path,RTLD_NOW));
+        if (!lib) throw std::runtime_error(dlerror());
+        batch=reinterpret_cast<Batch>(dlsym(lib.get(),"fine_batch"));
+        if (!batch) throw std::runtime_error("Missing fine_batch in RIRS_LIB");
+        if (cublasCreate(&handle)!=CUBLAS_STATUS_SUCCESS) throw std::runtime_error("cuBLAS init");
+    }
+    ~GridWorkspace() { if (handle) cublasDestroy(handle); }
+};
+
 struct Samples
 {
+    GridWorkspace workspace;
     struct Batch
     {
         Buffer phi;
@@ -46,17 +80,9 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
     constexpr int iterations=bloch_samples?2:3;
     const long long io_before=writes();
     const double tic=grid_seconds();
-    using Fn=void(*)(cublasHandle_t,int,int,int,int,int,double*,double*,double*,double*,double*,double*,double*,double*,
-                     double*,int,double*,bool);
-    const char* path=std::getenv("RIRS_LIB");
-    if(!path || !*path) throw std::invalid_argument("Missing fine_batch CUDA library path in RIRS_LIB");
-    std::unique_ptr<void,decltype(&dlclose)> lib(dlopen(path,RTLD_NOW),&dlclose);
-    if(!lib) throw std::runtime_error(dlerror());
-    Fn batch=reinterpret_cast<Fn>(dlsym(lib.get(),"fine_batch"));
-    if(!batch) throw std::runtime_error("Missing fine_batch in RIRS_LIB");
-    cublasHandle_t h;
-    if(cublasCreate(&h)!=CUBLAS_STATUS_SUCCESS) throw std::runtime_error("cuBLAS init");
-    std::unique_ptr<typename std::remove_pointer<cublasHandle_t>::type,decltype(&cublasDestroy)> handle(h,&cublasDestroy);
+    GridWorkspace once;
+    GridWorkspace& work=bloch_samples?samples_gpu->workspace:once;
+    work.prepare();
     const std::vector<int>& columns=g.ao;
     const std::vector<int>& right=g.aux;
     const int m=columns.back();
@@ -95,16 +121,16 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
         counts.push_back(desc.size()/5);
         tables.insert(tables.end(),desc.begin(),desc.end());
     }
-    Buffer dt;
-    Buffer di;
-    Buffer dq;
-    Buffer dx;
-    Buffer dr;
-    Buffer phi;
-    Buffer psi;
-    Buffer o;
-    Buffer map;
-    Buffer packed;
+    Buffer& dt=work.dt;
+    Buffer& di=work.di;
+    Buffer& dq=work.dq;
+    Buffer& dx=work.dx;
+    Buffer& dr=work.dr;
+    Buffer& phi=work.phi;
+    Buffer& psi=work.psi;
+    Buffer& o=work.o;
+    Buffer& map=work.map;
+    Buffer& packed=work.packed;
     const bool local=std::getenv("RIRS_COMPACT");
     const bool profile=bloch_samples && std::getenv("RIRS_PROFILE");
     size_t peak=0;
@@ -127,7 +153,9 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
     const GridPlan& plan=grid_plan();
     const int nr=plan.nr;
     const int na=plan.na;
-    const int limit=(n>10000 || (bloch_samples && p>16000))?4096:16384;
+    const int ordinary_limit=n>10000?4096:16384;
+    // The force kernel needs one writable copy of both sample arrays.
+    const int limit=bloch_samples?std::min(ordinary_limit,std::max(1,33554432/(m+p))):ordinary_limit;
     ModuleBase::Lebedev_laikov_grid leb(na);
     leb.generate_grid_points();
     const int centers=bloch_samples?int(cache->size()):nat;
@@ -272,8 +300,8 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
                     std::printf("RIRS_MEMORY,%s,%d,%zu,%zu,%zu,%zu\n",phase,rank,samples_gpu->cached,fields,other,used);
                 }
             }
-            batch(h,mode,m,p,s,count,dq.data,di.data,dt.data,orbitals.data,auxiliary.data,dx.data,o.data,
-                  dr.data,map.data,active,packed.data,false);
+            work.batch(work.handle,mode,m,p,s,count,dq.data,di.data,dt.data,orbitals.data,auxiliary.data,dx.data,
+                       o.data,dr.data,map.data,active,packed.data,false);
             if(forces)
             {
                 Row bars(s+3*image_atoms.size());
