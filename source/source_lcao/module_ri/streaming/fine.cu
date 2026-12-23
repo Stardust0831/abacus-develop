@@ -43,7 +43,6 @@ __global__ void sample_grid(const double* points,int s,const double* images,
     const double* tab=tables+int(image[3]);
     for(int i=0;i<int(image[4]);++i,tab+=5)
     {
-        if(!psi && tab[4]<0) break;
         if(r>=tab[0]) continue;
         double h=tab[1];
         int j=int(r/h),l=int(tab[2]);
@@ -166,57 +165,6 @@ inline void contract_modes(cublasHandle_t h,int n,int s,int p,int count,double* 
         throw std::runtime_error("periodic quadrature contraction");
 }
 
-struct SiteProjection
-{
-    DeviceTile phi;
-    DeviceTile packed;
-    DeviceTile images;
-    DeviceTile map;
-
-    void evaluate(cublasHandle_t h,int n,int m,int s,const Sublattice& group,double* points,
-                  double* tables,double* xd,double* rhs,double* values,double* derivative,double radius)
-    {
-        const double one=1;
-        const double zero=0;
-        const size_t slab=size_t(n)*s;
-        for(const SiteSamples& site:group.sites)
-        {
-            if(!site.center.empty())
-            {
-                std::vector<double> mapping(m,-1.);
-                for(int j=0;j<m;++j) if(site.lower[j]<=radius)
-                {
-                    mapping[j]=mapping.size()-m;
-                    mapping.push_back(j);
-                }
-                const int active=mapping.size()-m;
-                const int count=site.images.size()/7;
-                images.upload(site.images);
-                map.upload(mapping);
-                packed.reserve(size_t(n)*active);
-                phi.clear(size_t(s)*active);
-                sample_grid<<<dim3((s+127)/128,count),128>>>(points,s,images.ptr,tables,phi.ptr,nullptr,map.ptr);
-                const dim3 columns((n+255)/256,active);
-                active_columns<false><<<columns,256>>>(packed.ptr,xd,map.ptr+m,n);
-                if(cublasDgemm(h,CUBLAS_OP_N,CUBLAS_OP_T,n,s,active,&one,packed.ptr,n,phi.ptr,s,&zero,values,n))
-                    throw std::runtime_error("periodic AO projection");
-                const dim3 tile((n+255)/256,s);
-                if(derivative)
-                {
-                    response<<<tile,256>>>(values,derivative,points,n);
-                    if(cublasDgemm(h,CUBLAS_OP_N,CUBLAS_OP_N,n,active,s,&one,values,n,phi.ptr,s,&zero,packed.ptr,n))
-                        throw std::runtime_error("periodic AO adjoint");
-                    active_columns<true><<<columns,256>>>(packed.ptr,rhs,map.ptr+m,n);
-                }
-                else square<<<tile,256>>>(values,points,n);
-            }
-            else if(!derivative) cudaMemset(values,0,slab*sizeof(double));
-            values+=slab;
-            points+=4*s;
-            if(derivative) derivative+=slab;
-        }
-    }
-};
 
 inline void sample_potential(const std::vector<double>& images,int width,int s,double* points,
                              double* tables,DeviceTile& image_tile,DeviceTile& psi)
@@ -282,15 +230,91 @@ inline void transform_columns(cublasHandle_t h,int n,int p,int cells,int width,d
     }
 }
 
-inline int points_per_tile(int n,int m,int p,int cells,int d,int width)
+// A packed matrix is transformed in place. Off-lattice columns live in
+// their original order outside the transform, including their initial values.
+struct PackedBasis
+{
+    double* matrix=nullptr;
+    int p=0;
+    int d=0;
+    DeviceTile columns;
+    DeviceTile missing;
+    DeviceTile defects;
+
+    void begin(cublasHandle_t h,int n,int cells,int width,const TranslationBasis& basis,
+               double* values,double* forward,double* source,double* target)
+    {
+        matrix=values;
+        p=basis.index.size();
+        d=basis.defects.size();
+        columns.upload(basis.index);
+        missing.upload(basis.defects);
+        defects.reserve(size_t(n)*d);
+        if(d) stripe<false><<<dim3((n+127)/128,d),128>>>(matrix,defects.ptr,missing.ptr,n,n);
+        transform_columns(h,n,p,cells,width,matrix,columns.ptr,forward,source,target,false);
+    }
+
+    void finish(cublasHandle_t h,int n,int cells,int width,double* inverse,double* source,double* target)
+    {
+        transform_columns(h,n,p,cells,width,matrix,columns.ptr,inverse,source,target,true);
+        if(d) stripe<true><<<dim3((n+127)/128,d),128>>>(matrix,defects.ptr,missing.ptr,n,n);
+    }
+};
+
+struct PeriodicProjection
+{
+    DeviceTile forward;
+    DeviceTile inverse;
+    DeviceTile modes;
+    DeviceTile points;
+    DeviceTile translated;
+    DeviceTile images;
+    DeviceTile psi;
+    DeviceTile packed;
+    DeviceTile transformed;
+
+    // A transpose projects site coefficients onto the quadrature. Its
+    // adjoint adds a weighted quadrature back to those same coefficients.
+    void contract(cublasHandle_t h,int n,int s,int cells,int real,const TranslationBasis& basis,
+                  int family,double* tables,PackedBasis& y,double* projection,bool transpose)
+    {
+        const int b=basis.channels;
+        const int pairs=(cells-real)/2;
+        if(!transpose) transform(h,n*s,cells,projection,forward.ptr,modes.ptr,false);
+        sample_potential(basis.images[family],y.p,s,points.ptr,tables,images,psi);
+        transform(h,b*s,cells,psi.ptr,forward.ptr,transformed.ptr,false);
+        contract_modes(h,n,s,b,real,modes.ptr,transformed.ptr,y.matrix,transpose);
+        if(pairs)
+        {
+            const int offset=b*s*real;
+            pack_modes<<<dim3((s*b+255)/256,pairs),256>>>(transformed.ptr+offset,packed.ptr,s,b);
+            contract_modes(h,n,2*s,2*b,pairs,modes.ptr+n*s*real,packed.ptr,y.matrix+n*b*real,transpose);
+        }
+        if(transpose) transform(h,n*s,cells,modes.ptr,inverse.ptr,projection,true);
+        if(!y.d) return;
+        const int all=s*cells;
+        const double one=1;
+        sample_potential(basis.defect_images,y.d,all,translated.ptr,tables,images,psi);
+        if(transpose)
+        {
+            if(cublasDgemm(h,CUBLAS_OP_N,CUBLAS_OP_T,n,all,y.d,&one,y.defects.ptr,n,
+                           psi.ptr,all,&one,projection,n))
+                throw std::runtime_error("off-site basis projection");
+        }
+        else if(cublasDgemm(h,CUBLAS_OP_N,CUBLAS_OP_N,n,y.d,all,&one,projection,n,
+                            psi.ptr,all,&one,y.defects.ptr,n))
+            throw std::runtime_error("off-site basis contraction");
+    }
+};
+
+inline int points_per_tile(int n,int p,int cells,int defects,int max_columns,int width,bool reverse)
 {
     size_t free_bytes=0;
     size_t total_bytes=0;
     if(cudaMemGetInfo(&free_bytes,&total_bytes)!=cudaSuccess)
         throw std::runtime_error("periodic sampling memory query");
-    const size_t fixed=size_t(n)*(m+d)+size_t(2)*width*p;
-    const size_t per_point=size_t(2)*n*cells+std::max(p,d*cells)+3*p+m+4*(cells+1);
-    // Include allocation slack, cuBLAS workspace and image descriptors.
+    const size_t fixed=size_t(n)*defects+size_t(2)*width*p;
+    const size_t per_point=size_t(reverse ? 3 : 2)*n*cells+max_columns+3*p+4*(cells+1);
     const size_t margin=std::min(total_bytes/16,size_t(512)<<20);
     const size_t budget=free_bytes>margin ? (free_bytes-margin)/sizeof(double) : 0;
     if(budget<fixed+per_point) throw std::bad_alloc();
@@ -302,88 +326,58 @@ extern "C" void periodic_integrate(cublasHandle_t h,int n,int m,int p,double* xd
                                    double* tables,const TranslationGrid& grid,bool reverse)
 {
     const int cells=grid.cells;
-    const int b=grid.channels;
     const int real=grid.self_conjugate;
-    const int pairs=(cells-real)/2;
-    const int d=grid.defects.size();
     const int width=std::min(n,256);
-    const int limit=points_per_tile(n,m,p,cells,d,width);
-    std::printf("POINT_TILE,%d,%d,%d,%d,%d,%d\n", n, cells, d, width, limit, int(reverse));
-    const double one=1;
-    DeviceTile forward;
-    DeviceTile inverse;
-    DeviceTile columns;
-    DeviceTile missing;
-    double* y=reverse ? xd+size_t(n)*m : rhs;
-    DeviceTile defects;
+    const int aux_count=grid.aux.defects.size();
+    const int ao_count=grid.ao.defects.size();
+    const int defects=aux_count+(reverse ? 2 : 1)*ao_count;
+    const int channels=std::max(m,p);
+    const int max_columns=std::max({channels,aux_count*cells,ao_count*cells});
+    const int limit=points_per_tile(n,channels,cells,defects,max_columns,width,reverse);
+    std::printf("POINT_TILE,%d,%d,%d,%d,%d,%d,%d\n", n, cells, aux_count, width, limit, int(reverse), ao_count);
+    const size_t samples=std::max(size_t(n)*limit*cells,size_t(width)*channels);
+    PeriodicProjection op;
     DeviceTile projection;
-    DeviceTile modes;
-    DeviceTile points;
-    DeviceTile translated;
-    DeviceTile images;
-    DeviceTile psi;
-    DeviceTile packed;
-    DeviceTile transformed;
-    SiteProjection ao;
-    forward.upload(grid.transform);
-    inverse.upload(grid.inverse);
-    columns.upload(grid.index);
-    missing.upload(grid.defects);
-    defects.reserve(size_t(n)*d);
-    const size_t samples=std::max(size_t(n)*limit*cells,size_t(width)*p);
+    DeviceTile adjoint;
     projection.reserve(samples);
-    modes.reserve(samples);
-    psi.reserve(size_t(limit)*std::max(p,d*cells));
-    ao.phi.reserve(size_t(limit)*m);
-    ao.packed.reserve(size_t(n)*m);
-    const dim3 offsite((n+127)/128,d);
-    if(d) stripe<false><<<offsite,128>>>(y,defects.ptr,missing.ptr,n,n);
-    transform_columns(h,n,p,cells,width,y,columns.ptr,forward.ptr,projection.ptr,modes.ptr,false);
-    for(const Sublattice& group:grid.sublattices)
+    if(reverse) adjoint.reserve(size_t(n)*limit*cells);
+    op.forward.upload(grid.transform);
+    op.inverse.upload(grid.inverse);
+    op.modes.reserve(samples);
+    op.psi.reserve(size_t(limit)*max_columns);
+    op.transformed.reserve(size_t(limit)*channels);
+    op.packed.reserve(size_t(2)*limit*channels);
+    PackedBasis density;
+    PackedBasis potential;
+    PackedBasis back;
+    double* auxiliary=reverse ? xd+size_t(n)*m : rhs;
+    density.begin(h,n,cells,width,grid.ao,xd,op.forward.ptr,projection.ptr,op.modes.ptr);
+    potential.begin(h,n,cells,width,grid.aux,auxiliary,op.forward.ptr,projection.ptr,op.modes.ptr);
+    if(reverse) back.begin(h,n,cells,width,grid.ao,rhs,op.forward.ptr,projection.ptr,op.modes.ptr);
+    for(int k=0;k<int(grid.sublattices.size());++k)
+    {
+        const Sublattice& group=grid.sublattices[k];
         for(int first=0;first<int(group.kept.size());first+=limit)
         {
             const int s=std::min(limit,int(group.kept.size())-first);
-            const double* last=grid.offsets.data()+3*group.kept[first+s-1];
-            const double radius=std::sqrt(last[0]*last[0]+last[1]*last[1]+last[2]*last[2]);
-            site_points(grid,group,first,s,points,translated);
-            if(!reverse)
+            site_points(grid,group,first,s,op.points,op.translated);
+            op.contract(h,n,s,cells,real,grid.ao,k,tables,density,projection.ptr,true);
+            if(reverse) op.contract(h,n,s,cells,real,grid.aux,k,tables,potential,adjoint.ptr,true);
+            // Keep the CUDA grid y dimension in range for many translations.
+            for(int j=0;j<s*cells;j+=65535)
             {
-                ao.evaluate(h,n,m,s,group,translated.ptr,tables,xd,rhs,projection.ptr,nullptr,radius);
-                transform(h,n*s,cells,projection.ptr,forward.ptr,modes.ptr,false);
+                const int count=std::min(65535,s*cells-j);
+                const dim3 tile((n+255)/256,count);
+                const size_t offset=size_t(j)*n;
+                if(reverse) response<<<tile,256>>>(projection.ptr+offset,adjoint.ptr+offset,op.translated.ptr+4*j,n);
+                else square<<<tile,256>>>(projection.ptr+offset,op.translated.ptr+4*j,n);
             }
-            sample_potential(group.images,p,s,points.ptr,tables,images,psi);
-            transformed.reserve(size_t(p)*s);
-            transform(h,b*s,cells,psi.ptr,forward.ptr,transformed.ptr,false);
-            contract_modes(h,n,s,b,real,modes.ptr,transformed.ptr,y,reverse);
-            if(pairs)
-            {
-                packed.reserve(size_t(4)*s*b*pairs);
-                const int offset=b*s*real;
-                pack_modes<<<dim3((s*b+255)/256,pairs),256>>>(transformed.ptr+offset,packed.ptr,s,b);
-                contract_modes(h,n,2*s,2*b,pairs,modes.ptr+n*s*real,packed.ptr,y+n*b*real,reverse);
-            }
-            if(reverse) transform(h,n*s,cells,modes.ptr,inverse.ptr,projection.ptr,true);
-            if(d)
-            {
-                const int all=s*cells;
-                sample_potential(grid.defect_images,d,all,translated.ptr,tables,images,psi);
-                if(reverse)
-                {
-                    if(cublasDgemm(h,CUBLAS_OP_N,CUBLAS_OP_T,n,all,d,&one,defects.ptr,n,
-                                   psi.ptr,all,&one,projection.ptr,n))
-                        throw std::runtime_error("off-site auxiliary adjoint");
-                }
-                else if(cublasDgemm(h,CUBLAS_OP_N,CUBLAS_OP_N,n,d,all,&one,projection.ptr,n,
-                                    psi.ptr,all,&one,defects.ptr,n))
-                    throw std::runtime_error("off-site auxiliary contraction");
-            }
-            if(reverse) ao.evaluate(h,n,m,s,group,translated.ptr,tables,xd,rhs,modes.ptr,projection.ptr,radius);
+            if(reverse) op.contract(h,n,s,cells,real,grid.ao,k,tables,back,projection.ptr,false);
+            else op.contract(h,n,s,cells,real,grid.aux,k,tables,potential,projection.ptr,false);
         }
-    if(!reverse)
-    {
-        transform_columns(h,n,p,cells,width,y,columns.ptr,inverse.ptr,projection.ptr,modes.ptr,true);
-        if(d) stripe<true><<<offsite,128>>>(rhs,defects.ptr,missing.ptr,n,n);
     }
+    PackedBasis& out=reverse ? back : potential;
+    out.finish(h,n,cells,width,op.inverse.ptr,projection.ptr,op.modes.ptr);
     if(cudaGetLastError()!=cudaSuccess || cudaDeviceSynchronize()!=cudaSuccess)
         throw std::runtime_error("periodic grid sampling");
 }

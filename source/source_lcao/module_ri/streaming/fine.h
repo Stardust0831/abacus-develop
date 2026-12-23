@@ -88,7 +88,7 @@ void integrate_grid(const Basis& basis,const Aux& aux,const Geometry& g,const Ro
     if(translate)
     {
         std::printf("TRANSLATION_SHAPE,%d,%d,%d,%d,%d\n", rank, folded.nx, folded.ny, folded.nz, n);
-        std::printf("PERIODIC_GRID,%d,%d,%zu,%zu,%d\n",rank,folded.cells,folded.sublattices.size(),folded.defects.size(),int(reverse));
+        std::printf("PERIODIC_GRID,%d,%d,%zu,%zu,%d\n",rank,folded.cells,folded.sublattices.size(),folded.aux.defects.size(),int(reverse));
         std::fflush(stdout);
         Row radii(nat);
         Row order(nat);
@@ -98,7 +98,13 @@ void integrate_grid(const Basis& basis,const Aux& aux,const Geometry& g,const Ro
             radii[a]=std::max(10.,aux[t][0][0].getRcut());
             order[a]=std::max(basis[t].size(),aux[t].size())-1;
         }
-        translation_images(g,folded,offsets,counts,radii,order,tables);
+        translation_images(g,folded,offsets,counts,radii,order,tables,true);
+        for(int a=0;a<nat;++a)
+        {
+            radii[a]=10;
+            order[a]=basis[g.type[a]].size()-1;
+        }
+        translation_images(g,folded,offsets,counts,radii,order,tables,false);
         for(int j=0;j<nr;++j)
         {
             const double v=(j+.5)/nr;
@@ -171,6 +177,7 @@ void integrate_grid(const Basis& basis,const Aux& aux,const Geometry& g,const Ro
             if(d>1e-8 && d<25) {neighbors.push_back(c);owners.push_back(g.images[j].first);}
             int b=g.images[j].first,t=g.type[b];
             double radius=std::max(10.,aux[t][0][0].getRcut());
+            if(translate && folded.family[a]>=0) continue;
             if(d<10+radius) atoms.push_back(b);
             if(d<10+radius)
                 images.insert(images.end(),{c.x,c.y,c.z,double(offsets[b]),double(counts[b]),
@@ -206,7 +213,7 @@ void integrate_grid(const Basis& basis,const Aux& aux,const Geometry& g,const Ro
         if(!reverse) stats.points+=pts.size()/4;
         if(translate && folded.family[a]>=0)
         {
-            translation_site(folded,a,pts,g,images,atoms);
+            translation_site(folded,a,pts);
             continue;
         }
         for(int start=0;start<int(pts.size()/4);start+=limit)
