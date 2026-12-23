@@ -7,12 +7,19 @@
 #include "source_base/ylm.h"
 namespace rirs
 {
-template<class CV,class Cell>
-Row fourier(CV& cv,const Cell& cell,int rank,int size,const Row* adjoint,bool strain)
+struct RadialTable
+{
+    std::vector<Row> samples;
+};
+
+template<bool shifted, class CV,class Cell>
+Row fourier_block(CV& cv,const Cell& cell,int rank,int size,const Row* adjoint,bool strain,
+                  const Point& transfer, RadialTable& table)
 {
     GPU gpu;
     Geometry g(cell,cv,60);
-    const int p=g.aux.back();
+    const int width=g.aux.back();
+    const int p=shifted?2*width:width;
     const int nf=3*cell.nat;
     Row gradient(nf+(strain?9:0));
     const decltype(cell.latvec.Inverse()) dual=cell.latvec.Inverse().Transpose();
@@ -31,23 +38,31 @@ Row fourier(CV& cv,const Cell& cell,int rank,int size,const Row* adjoint,bool st
     }
     // Freeze the integer sphere during strain. The undeformed BTO40
     // and BTO135 cells use radii 68 and 102, respectively.
-    const int limit=int(std::lround(34*std::cbrt(cell.nat/5.)));
+    const double radius=34*2*M_PI/7.55;
+    const double extent=std::max({cell.a1.norm(),cell.a2.norm(),cell.a3.norm()});
+    const int limit=shifted?int(std::ceil(radius*extent*cell.lat0/(2*M_PI)+0.5)):
+                            int(std::lround(34*std::cbrt(cell.nat/5.)));
     constexpr double spacing=.003;
     double qmax=0;
     Points dirs;
-    for(int i=0;i<=limit;++i)
+    const int begin=shifted?-limit:0;
+    for(int i=begin;i<=limit;++i)
         for(int j=-limit;j<=limit;++j)
             for(int k=-limit;k<=limit;++k)
             {
                 int s=i*i+j*j+k*k;
-                if(s>limit*limit || (!i && (j<0 || (!j && k<0)))) continue;
-                const Point q=(Point(i,j,k)*dual)*(2*M_PI/cell.lat0);
+                if(!shifted && (s>limit*limit || (!i && (j<0 || (!j && k<0))))) continue;
+                const Point q=((Point(i,j,k)+transfer)*dual)*(2*M_PI/cell.lat0);
+                if(shifted && q.norm()>radius) continue;
                 dirs.push_back(q);
                 qmax=std::max(qmax,q.norm());
             }
-    std::vector<Row> radial(int(qmax/spacing)+3);
+    std::vector<Row>& radial=table.samples;
+    const int previous=radial.size();
+    const int bins=int(qmax/spacing)+3;
+    if(bins>previous) radial.resize(bins);
     #pragma omp parallel for schedule(dynamic)
-    for(int s=0;s<int(radial.size());++s)
+    for(int s=previous;s<bins;++s)
     {
         for(const typename AuxBasis::value_type& type:basis)
             for(int l=0;l<int(type.size());++l)
@@ -87,7 +102,8 @@ Row fourier(CV& cv,const Cell& cell,int rank,int size,const Row* adjoint,bool st
             double y[121];
             double gy[363];
             ModuleBase::Ylm::grad_rl_sph_harm(lmax,unit.x,unit.y,unit.z,y,gy);
-            const double scale=std::sqrt((norm?2.:1.)/cell.omega);
+            const double multiplicity=(!shifted && norm)?2.:1.;
+            const double scale=std::sqrt(multiplicity/cell.omega);
             const int bin=int(norm/spacing);
             const double v=norm/spacing-bin;
             const Row& lo=radial[bin];
@@ -125,6 +141,13 @@ Row fourier(CV& cv,const Cell& cell,int rank,int size,const Row* adjoint,bool st
                                 const double z=u*y[lm];
                                 chi[pos]=z*c;
                                 chi[pos+p]=z*sn;
+                                // Rows of [Re chi, Im chi; -Im chi, Re chi] generate
+                                // the real representation of conj(chi_i) chi_j.
+                                if(shifted)
+                                {
+                                    chi[pos+width]=-chi[pos+p];
+                                    chi[pos+p+width]=chi[pos];
+                                }
                                 if(strain && norm)
                                 {
                                     const Point dy(gy[3*lm],gy[3*lm+1],gy[3*lm+2]);
@@ -165,6 +188,11 @@ Row fourier(CV& cv,const Cell& cell,int rank,int size,const Row* adjoint,bool st
                     {
                         int j=i+2*p*k;
                         phase+=back[j]*chi[j+p]-back[j+p]*chi[j];
+                        if(shifted)
+                        {
+                            j+=width;
+                            phase+=back[j]*chi[j+p]-back[j+p]*chi[j];
+                        }
                     }
                     change+=2*phase*dirs[start+k];
                 }
@@ -203,6 +231,14 @@ Row fourier(CV& cv,const Cell& cell,int rank,int size,const Row* adjoint,bool st
     if(adjoint) return gradient;
     if(!first) gpu.download(V);
     return V;
+}
+
+template<class CV,class Cell>
+Row fourier(CV& cv,const Cell& cell,int rank,int size,const Row* adjoint,bool strain)
+{
+    RadialTable table;
+    const Point gamma;
+    return fourier_block<false>(cv,cell,rank,size,adjoint,strain,gamma,table);
 }
 }
 #endif

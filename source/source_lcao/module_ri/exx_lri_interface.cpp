@@ -1,6 +1,7 @@
 #include "exx_lri_interface.h"
 #ifdef __CUDA
 #include "streaming/derivative.h"
+#include "streaming/bloch_exchange.h"
 #include "streaming/polaron.h"
 #endif
 #include "hybrid_image_domain.h"
@@ -102,23 +103,20 @@ void Exx_LRI_Interface<T, Tdata>::cal_exx_ions(const UnitCell& ucell, const Inpu
     if(!this->flag_finish.init)
         { throw std::runtime_error("Exx init unfinished when "+std::string(__FILE__)+" line "+std::to_string(__LINE__)); }
 #ifdef __CUDA
-    if (const char* mode = std::getenv("ABACUS_POLARON"))
+    if (rirs::enabled(input,this->exx_ptr->exx_objs.size()))
     {
-        const char* raw = std::getenv("RIRS_RAW");
-        if (std::string(mode) != "bilateral" || !raw || std::string(raw) != "II" || !std::getenv("RIRS_ADAPT"))
-            throw std::invalid_argument("RI-RS requires ABACUS_POLARON=bilateral, RIRS_RAW=II and RIRS_ADAPT");
-        if (!std::is_same<Tdata,double>::value || input.nspin>2 || input.symmetry!="-1" ||
-            this->exx_ptr->p_kv->get_nkstot_nospin()!=1 || this->exx_ptr->p_kv->kvec_d[0].norm()>1e-12 ||
-            this->exx_ptr->exx_objs.size()!=1)
-            throw std::invalid_argument("expected real Gamma EXX without symmetry");
-        polaron = std::make_shared<rirs::Kernel>(input.cal_stress);
-        polaron->cell = &ucell;
-        rirs::real_only(std::is_same<Tdata,double>{}, [&](auto tag) {
-            Exx_LRI<decltype(tag)>& ex = static_cast<Exx_LRI<decltype(tag)>&>(*this->exx_ptr);
-            const double cutoff = *std::max_element(ex.orb_cutoff_.begin(), ex.orb_cutoff_.end());
-            rirs::prepare(ex.exx_objs.begin()->second.cv, ucell, ex.lcaos, ex.abfs_Lmax_,
-                          cutoff, ex.mpi_comm, *polaron);
-        });
+        Exx_LRI<Tdata>& ex=*this->exx_ptr;
+        const K_Vectors& kv=*ex.p_kv;
+        polaron=std::make_shared<rirs::Kernel>(input.cal_stress,ucell);
+        const double cutoff=*std::max_element(ex.orb_cutoff_.begin(),ex.orb_cutoff_.end());
+        if (rirs::use_gamma(kv,std::is_same<Tdata,double>::value,ucell.nat))
+            rirs::prepare(ex.exx_objs.begin()->second.cv,ucell,ex.lcaos,ex.abfs_Lmax_,cutoff,ex.mpi_comm,*polaron);
+        else
+        {
+            const rirs::Mesh mesh=rirs::exchange_mesh(kv,input,std::is_same<Tdata,double>::value);
+            polaron->bloch=std::make_shared<rirs::BlochExchange>(ex.exx_objs.begin()->second.cv,ucell,ex.lcaos,
+                                                               ex.abfs_Lmax_,cutoff,ex.mpi_comm,mesh);
+        }
     }
     else
 #endif
@@ -138,10 +136,11 @@ void Exx_LRI_Interface<T, Tdata>::cal_exx_elec(const std::vector<std::map<TA, st
 
 #ifdef __CUDA
     if (polaron)
-        rirs::real_only(std::is_same<Tdata,double>{}, [&](auto tag) {
-            Exx_LRI<decltype(tag)>& ex = static_cast<Exx_LRI<decltype(tag)>&>(*this->exx_ptr);
-            rirs::update(*polaron, Ds, ex);
-        });
+    {
+        Exx_LRI<Tdata>& ex=*this->exx_ptr;
+        if (polaron->bloch) polaron->bloch->update(ex.exx_objs.begin()->second.cv,ex.lcaos,Ds,ex);
+        else rirs::update_gamma(*polaron,Ds,ex);
+    }
     else
 #endif
     this->exx_ptr->cal_exx_elec(Ds, ucell, pv, p_symrot);
@@ -176,11 +175,12 @@ void Exx_LRI_Interface<T, Tdata>::cal_exx_force(const int& nat)
 
 #ifdef __CUDA
     if (polaron)
-        rirs::real_only(std::is_same<Tdata,double>{}, [&](auto tag) {
-            Exx_LRI<decltype(tag)>& ex = static_cast<Exx_LRI<decltype(tag)>&>(*this->exx_ptr);
-            const double cutoff = *std::max_element(ex.orb_cutoff_.begin(), ex.orb_cutoff_.end());
-            rirs::differentiate(*polaron, ex.exx_objs.begin()->second.cv, *polaron->cell, ex.lcaos, cutoff, ex);
-        });
+    {
+        Exx_LRI<Tdata>& ex=*this->exx_ptr;
+        const double cutoff=*std::max_element(ex.orb_cutoff_.begin(),ex.orb_cutoff_.end());
+        if (polaron->bloch) polaron->bloch->differentiate(ex.exx_objs.begin()->second.cv,ex.lcaos,ex);
+        else rirs::differentiate(*polaron,ex.exx_objs.begin()->second.cv,*polaron->cell,ex.lcaos,cutoff,ex);
+    }
     else
 #endif
     this->exx_ptr->cal_exx_force(nat);

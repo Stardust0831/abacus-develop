@@ -204,14 +204,18 @@ void OperatorLCAO<TK, TR>::init(const int ik_in) {
             break;
         }
         case calculation_type::lcao_exx:
+        {
+            if (!this->hr_done) this->contributeHR();
+            // Complex and twisted EXX blocks must bypass real-space folding.
+            this->contributeHk(ik_in);
+            break;
+        }
         case calculation_type::lr_dmtrans_hxc:
         case calculation_type::lr_dmtrans_exx:
         case calculation_type::lr_dmdiff_hxc:
         case calculation_type::lr_dmdiff_exx:
         case calculation_type::lr_dmtrans_gxc:
         {
-            // EXX is accumulated in H(R); the last operator-chain node folds
-            // the complete H(R) into H(k), including the TD gauge phase.
             if (!this->hr_done)
             {
                 this->contributeHR();

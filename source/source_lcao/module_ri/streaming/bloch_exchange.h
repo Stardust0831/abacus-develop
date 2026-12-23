@@ -1,0 +1,282 @@
+#ifndef ABACUS_RIRS_BLOCH_EXCHANGE_H
+#define ABACUS_RIRS_BLOCH_EXCHANGE_H
+#include "transfer_fit.h"
+#include <RI/global/Tensor.h>
+
+namespace rirs
+{
+template<class Input>
+bool enabled(const Input& input,size_t kernels)
+{
+    const char* mode=std::getenv("ABACUS_POLARON");
+    if (!mode) return false;
+    const char* raw=std::getenv("RIRS_RAW");
+    if (std::string(mode)!="bilateral" || !raw || std::string(raw)!="II" || !std::getenv("RIRS_ADAPT"))
+        throw std::invalid_argument("RI-RS requires ABACUS_POLARON=bilateral, RIRS_RAW=II and RIRS_ADAPT");
+    if (input.nspin>2 || input.symmetry=="1" || kernels!=1)
+        throw std::invalid_argument("RI-RS requires collinear EXX without space-group reduction");
+    return true;
+}
+
+inline bool use_gamma(const K_Vectors& kv,bool real,int nat)
+{
+    const CellIndex period=RI_Util::get_Born_vonKarmen_period(kv);
+    const CellIndex one={1,1,1};
+    return real && (nat==40 || nat==135) && period==one && kv.kvec_d.front().norm()<1.e-12;
+}
+
+template<class Input>
+Mesh exchange_mesh(const K_Vectors& kv,const Input& input,bool real)
+{
+    if (input.cal_stress) throw std::invalid_argument("Bloch RI-RS stress is not supported");
+    CellIndex period=RI_Util::get_Born_vonKarmen_period(kv);
+    if (!kv.get_is_mp() && kv.get_nkstot_nospin()==1) period={1,1,1};
+    const Point& first=kv.kvec_d.front();
+    const Mesh mesh(period,first);
+    if (real && !mesh.real_boundary())
+        throw std::invalid_argument("unpaired Bloch RI-RS mesh requires exx_real_number 0");
+    return mesh;
+}
+
+struct BlochExchange
+{
+    Mesh mesh;
+    Geometry g;
+    ImageGrid fine;
+    TransferFit fit;
+    Points points;
+    Matrix xk;
+    std::vector<Matrix> densities;
+    int alpha;
+    double cutoff;
+    const UnitCell* cell;
+    bool differentiated=false;
+
+    template<class CV,class Basis>
+    BlochExchange(CV& cv,const UnitCell& lattice,const Basis& basis,int lp,double radius,
+                  MPI_Comm comm,const Mesh& mesh_in)
+        : mesh(mesh_in), g(lattice,cv,60.), fine(g,mesh,cv.raw_basis(true)), fit(comm), cutoff(radius), cell(&lattice)
+    {
+        const long long before=writes();
+        const double tic=barrier(comm);
+        const char* density=std::getenv("RIRS_ALPHA");
+        if (!density || std::stoi(density)<1) throw std::invalid_argument("set a positive RIRS_ALPHA");
+        alpha=std::stoi(density);
+        const int m=g.ao.back();
+        const int n=m*alpha;
+        const int p=g.aux.back();
+        int la=0;
+        for (const typename Basis::value_type& t:basis)
+        {
+            const int l=int(t.size())-1;
+            la=std::max(la,l);
+        }
+        Geometry reference=g;
+        // Use the same ideal perovskite reference as the Gamma code when
+        // requested. Offsets move rigidly with their own atom.
+        if (std::getenv("RIRS_IDEAL"))
+        {
+            const decltype(lattice.latvec.Inverse()) inverse=lattice.latvec.Inverse();
+            for (Point& pt:reference.centers)
+            {
+                const Point fractional=(pt/lattice.lat0)*inverse;
+                for (int j=0;j<3;++j) pt[j]=3.775*std::round(2*fractional[j]);
+            }
+        }
+        Matrix x(size_t(n)*m*mesh.count);
+        points.resize(n);
+        for (int a=fit.rank; a<lattice.nat; a+=fit.size)
+        {
+            const Image origin={a,{0,0,0}};
+            const size_t center=std::find(g.images.begin(),g.images.end(),origin)-g.images.begin();
+            const Points samples=reference.grid(a,alpha,la,lp,cutoff,basis);
+            const int first=alpha*g.ao[a];
+            for (size_t i=0; i<samples.size(); ++i)
+                points[first+i]=g.centers[center]+(samples[i]-reference.centers[center]);
+        }
+        const int coordinates=3*n;
+        Parallel_Common::reduce_data(reinterpret_cast<double*>(points.data()),coordinates,comm);
+        sample(basis,x,nullptr);
+        Parallel_Common::reduce_data(x.data(),x.size(),comm);
+        GPU gpu;
+        xk=gpu.transform(mesh,x,false);
+        fit.prepare(cv,lattice,mesh,p);
+        const double elapsed=barrier(comm)-tic;
+        if (!fit.rank)
+            std::printf("RIRS_BLOCH,N=%d,k0=%.12g %.12g %.12g,m=%d,n=%d,p=%d,images=%zu\n",
+                        mesh.count,mesh.origin.x,mesh.origin.y,mesh.origin.z,m,n,p,fine.shifts.size());
+        report("prepare",elapsed,before);
+    }
+
+    void report(const char* name,double elapsed,long long before) const
+    {
+        const long long bytes=writes()-before;
+        std::printf("RIRS_IO,%s,%d,%.9g,%lld\n",name,fit.rank,elapsed,bytes);
+    }
+
+    template<class Basis>
+    void sample(const Basis& basis,Matrix& x,Row* forces) const
+    {
+        const int n=points.size();
+        const int m=g.ao.back();
+        const int nat=g.type.size();
+        for (int a=fit.rank; a<nat; a+=fit.size)
+            for (size_t j=0; j<g.images.size(); ++j)
+            {
+                const int b=g.images[j].first;
+                const CellIndex& t=g.images[j].second;
+                const int r=mesh.index(t);
+                const Complex phase=Mesh::phase(mesh.origin,t);
+                const int width=g.width(b);
+                Row values(width);
+                Point grad;
+                for (int i=alpha*g.ao[a]; i<alpha*g.ao[a+1]; ++i)
+                {
+                    const Point delta=points[i]-g.centers[j];
+                    if (delta.norm()>=cutoff) continue;
+                    Complex* row=x.data()+i+size_t(n)*(g.ao[b]+m*r);
+                    if (forces)
+                    {
+                        for (int l=0; l<width; ++l) values[l]=(row[l*n]*std::conj(phase)).real();
+                        evaluate(basis[g.type[b]],delta,values.data(),1,&grad);
+                    }
+                    else
+                    {
+                        std::fill(values.begin(),values.end(),0.);
+                        evaluate(basis[g.type[b]],delta,values.data(),1);
+                        for (int l=0; l<width; ++l) row[l*n]+=phase*values[l];
+                    }
+                }
+                if (forces) add_image_force(*forces,nat,a,b,g.centers[j],grad);
+            }
+    }
+
+    template<class CV,class Basis>
+    double exchange(GPU& gpu,CV& cv,const Basis& basis,const Matrix& density,Matrix& h,Row* forces)
+    {
+        const int n=points.size();
+        const int m=g.ao.back();
+        const int p=g.aux.back();
+        const int count=mesh.count;
+        const Basis& aux=cv.raw_basis(true);
+        const Matrix yk=gpu.product(n,m,m,count,xk,density,false,false,1.);
+        const Matrix ak=gpu.product(n,n,m,count,yk,xk,false,true,1.);
+        Matrix a=gpu.transform(mesh,ak,true);
+        const Matrix y=gpu.transform(mesh,yk,true);
+        Matrix rhs=fine.integrate(basis,aux,mesh,g,y,nullptr,nullptr,fit.rank,fit.size);
+        Parallel_Common::reduce_data(rhs.data(),rhs.size(),fit.comm);
+        const double value=fit.solve(gpu,mesh,cv,*cell,n,p,a,rhs,forces);
+        Matrix back=fine.integrate(basis,aux,mesh,g,y,&rhs,nullptr,fit.rank,fit.size);
+        Parallel_Common::reduce_data(back.data(),back.size(),fit.comm);
+        const Matrix wk=gpu.transform(mesh,a,false);
+        Matrix u=gpu.product(n,m,n,count,wk,xk,false,false,1.);
+        const Matrix bk=gpu.transform(mesh,back,false);
+        if (forces)
+        {
+            fine.integrate(basis,aux,mesh,g,y,&rhs,forces,fit.rank,fit.size);
+            for (size_t i=0; i<u.size(); ++i) u[i]+=bk[i];
+            const Matrix dxk=gpu.product(n,m,m,count,u,density,false,false,4.);
+            Matrix dx=gpu.transform(mesh,dxk,true);
+            sample(basis,dx,forces);
+        }
+        else
+        {
+            for (size_t i=0; i<u.size(); ++i) u[i]+=2.*bk[i];
+            const Matrix hk=gpu.product(m,m,n,count,xk,u,true,false,1.);
+            h=gpu.transform(mesh,hk,true);
+        }
+        return value;
+    }
+
+    static void assign(Complex& target,const Complex& value) { target=value; }
+    static void assign(double& target,const Complex& value)
+    {
+        if (std::abs(value.imag())>1.e-8) throw std::runtime_error("complex Hexx requires exx_real_number 0");
+        target=value.real();
+    }
+
+    template<class CV,class Basis,class D,class Ex>
+    void update(CV& cv,const Basis& basis,const D& ds,Ex& ex)
+    {
+        const double tic=barrier(fit.comm);
+        const long long before=writes();
+        const int m=g.ao.back();
+        const int nat=g.type.size();
+        const double spin=ds.size()==1?2.:1.;
+        GPU gpu;
+        densities.clear();
+        differentiated=false;
+        ex.Hexxs.clear();
+        ex.Hexxs.resize(ds.size());
+        ex.Eexx=0;
+        for (size_t s=0; s<ds.size(); ++s)
+        {
+            Matrix d(size_t(m)*m*mesh.count);
+            for (const typename D::value_type::value_type& left:ds[s])
+                for (const typename D::value_type::mapped_type::value_type& right:left.second)
+                {
+                    const int a=left.first;
+                    const int b=right.first.first;
+                    const CellIndex& t=right.first.second;
+                    const int r=mesh.index(t);
+                    const Complex phase=Mesh::phase(mesh.origin,t);
+                    for (int i=0; i<g.width(a); ++i)
+                        for (int j=0; j<g.width(b); ++j)
+                            d[g.ao[a]+i+m*(g.ao[b]+j+m*r)]+=phase*right.second(i,j);
+                }
+            Parallel_Common::reduce_data(d.data(),d.size(),fit.comm);
+            densities.push_back(gpu.transform(mesh,d,false));
+            Matrix h;
+            const double value=exchange(gpu,cv,basis,densities.back(),h,nullptr);
+            if (!std::isfinite(value)) throw std::runtime_error("nonfinite Bloch exchange energy");
+            ex.Eexx-=spin*value;
+            for (int r=0; r<mesh.count; ++r)
+            {
+                const int neg=mesh.opposite(r);
+                const Complex phase=std::conj(Mesh::phase(mesh.origin,mesh.cells[r]));
+                for (int a=0; a<nat; ++a)
+                    for (int b=0; b<nat; ++b)
+                    {
+                        const size_t na=g.width(a);
+                        const size_t nb=g.width(b);
+                        using Tensor=typename D::value_type::mapped_type::mapped_type;
+                        Tensor block({na,nb});
+                        for (size_t i=0; i<na; ++i)
+                            for (size_t j=0; j<nb; ++j)
+                            {
+                                const size_t u=g.ao[a]+i;
+                                const size_t v=g.ao[b]+j;
+                                const Complex element=-phase*(h[u+m*(v+m*r)]+std::conj(h[v+m*(u+m*neg)]));
+                                if (!std::isfinite(std::abs(element))) throw std::runtime_error("nonfinite Bloch Hexx");
+                                assign(block(i,j),element);
+                            }
+                        ex.Hexxs[s][a][{b,mesh.cells[r]}]=std::move(block);
+                    }
+            }
+        }
+        const double elapsed=barrier(fit.comm)-tic;
+        report("exchange",elapsed,before);
+    }
+
+    template<class CV,class Basis,class Ex>
+    void differentiate(CV& cv,const Basis& basis,Ex& ex)
+    {
+        if (differentiated) return;
+        const double tic=barrier(fit.comm);
+        const long long before=writes();
+        const int nat=g.type.size();
+        Row forces(3*nat);
+        GPU gpu;
+        Matrix unused;
+        for (const Matrix& density:densities) exchange(gpu,cv,basis,density,unused,&forces);
+        Parallel_Common::reduce_data(forces.data(),forces.size(),fit.comm);
+        const double factor=densities.size()==1?-2.:-1.;
+        ex.force_exx.create(nat,3);
+        for (size_t i=0; i<forces.size(); ++i) ex.force_exx.c[i]=factor*forces[i];
+        differentiated=true;
+        const double elapsed=barrier(fit.comm)-tic;
+        report("force",elapsed,before);
+    }
+};
+}
+#endif

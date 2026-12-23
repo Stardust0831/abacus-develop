@@ -9,6 +9,8 @@
 #include "source_lcao/module_ri/ri_2d_comm.h"
 
 #include <memory>
+#include <cstdlib>
+#include "source_lcao/module_ri/streaming/bloch.h"
 
 namespace hamilt
 {
@@ -153,6 +155,10 @@ OperatorEXX<OperatorLCAO<TK, TR>>::OperatorEXX(HS_Matrix_K<TK>* hsk_in,
 {
     this->exd = exd_in;
     this->exc = exc_in;
+#ifdef __CUDA
+    if (std::getenv("ABACUS_POLARON") && rirs::direct_exchange(kv_in,exx_info.info_ri.real_number))
+        this->add_hexx_type = Add_Hexx_Type::k;
+#endif
     const_cast<int&>(this->istep) = istep_in;
     this->restart = restart_in;
     ModuleBase::TITLE("OperatorEXX", "OperatorEXX");
@@ -413,12 +419,7 @@ void OperatorEXX<OperatorLCAO<TK, TR>>::contributeHR()
             return; // In the non-EXX loop, skip adding EXX contribution
         }
     }
-    // 3. For subsequent ionic steps (istep > 0), add EXX normally
-
-    if (this->add_hexx_type == Add_Hexx_Type::k)
-    {
-        return;
-    }
+    if (this->add_hexx_type == Add_Hexx_Type::k) return;
 
     if (XC_Functional::get_func_type() == 4 || XC_Functional::get_func_type() == 5)
     {
@@ -493,15 +494,8 @@ void OperatorEXX<OperatorLCAO<TK, TR>>::contributeHR()
 template <typename TK, typename TR>
 void OperatorEXX<OperatorLCAO<TK, TR>>::contributeHk(int ik)
 {
-    ModuleBase::TITLE("OperatorEXX", "constributeHk");
-
-    // The main LCAO path stores EXX in H(R) and lets the final base operator
-    // fold H(R) into H(k). Keep this override only for one-shot k-space EXX
-    // operators used by write_Vxc and RDMFT.
-    if (this->add_hexx_type == Add_Hexx_Type::R)
-    {
-        return;
-    }
+    if (this->add_hexx_type == Add_Hexx_Type::R) return;
+    ModuleBase::TITLE("OperatorEXX", "contributeHk");
 
     if (XC_Functional::get_func_type() == 4 || XC_Functional::get_func_type() == 5)
     {

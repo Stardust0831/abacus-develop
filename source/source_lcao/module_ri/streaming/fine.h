@@ -91,7 +91,8 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
     const int limit=n>10000?4096:16384;
     ModuleBase::Lebedev_laikov_grid leb(na);
     leb.generate_grid_points();
-    for(int a=rank;a<nat;a+=size)
+    const int centers=cache?int(cache->size()):nat;
+    for(int a=rank;a<centers;a+=size)
     {
         Point center;
         for(size_t j=0;j<g.images.size();++j)

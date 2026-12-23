@@ -17,9 +17,11 @@ inline double barrier(MPI_Comm comm)
     return grid_seconds();
 }
 
+struct BlochExchange;
 struct Kernel
 {
-    explicit Kernel(bool strain_in) : strain(strain_in) {}
+    std::shared_ptr<BlochExchange> bloch;
+    Kernel(bool strain_in,const UnitCell& lattice) : strain(strain_in), cell(&lattice) {}
 
     const bool strain;
     std::function<void(const Row&,Row&,bool)> integrate;

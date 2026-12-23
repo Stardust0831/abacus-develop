@@ -56,5 +56,15 @@ void update(Kernel& k, const D& ds, Ex& ex)
     const double elapsed=barrier(k.comm)-start;
     std::printf("RIRS_IO,exchange,%d,%.9g,%lld\n",k.rank,elapsed,writes()-before);
 }
+template<class D>
+void update_gamma(Kernel& k,const D& ds,Exx_LRI<double>& ex)
+{
+    update(k,ds,ex);
+}
+template<class D>
+void update_gamma(Kernel&,const D&,Exx_LRI<std::complex<double>>&)
+{
+    throw std::logic_error("complex density on the real Gamma path");
+}
 } // namespace rirs
 #endif
