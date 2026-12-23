@@ -21,9 +21,20 @@ Row fourier(CV& cv,const Cell& cell,int rank,int size,bool production,const Row*
     const int p=g.aux.back();
     Row gradient(3*cell.nat);
     const auto& lattice=cell.latvec;
-    if(lattice.e11!=lattice.e22 || lattice.e11!=lattice.e33)
-        throw std::invalid_argument("spherical reciprocal grid requires cubic BTO");
-    const double side=lattice.e11*cell.lat0;
+    // Express all three reciprocal axes in units of the common step.
+    // For 4 x 5 x 5 BTO, (5i,4j,4k) shares exactly the original cutoff.
+    int sx = 1;
+    int sy = 1;
+    int sz = 1;
+    if (lattice.e11 != lattice.e22 || lattice.e11 != lattice.e33)
+    {
+        if (lattice.e11 != 4 || lattice.e22 != 5 || lattice.e33 != 5)
+            throw std::invalid_argument("expected cubic or 4 x 5 x 5 BTO");
+        sx = 5;
+        sy = 4;
+        sz = 4;
+    }
+    const double side=lattice.e11*cell.lat0*sx;
     const double step=2*M_PI/side,omega=.11;
     const auto& basis=cv.raw_basis(false);
     for(int t=0;t<3;++t)
@@ -75,20 +86,23 @@ Row fourier(CV& cv,const Cell& cell,int rank,int size,bool production,const Row*
     for(int limit:limits)
     {
         std::vector<Row> radial(limit*limit+1);
+        std::vector<unsigned char> present(radial.size());
         std::vector<int> index;
         Points dirs;
-        for(int i=0;i<=limit;++i)
-            for(int j=-limit;j<=limit;++j)
-                for(int k=-limit;k<=limit;++k)
+        for(int i=0;i<=limit;i+=sx)
+            for(int j=-(limit/sy)*sy;j<=limit;j+=sy)
+                for(int k=-(limit/sz)*sz;k<=limit;k+=sz)
                 {
                     int s=i*i+j*j+k*k;
                     if(s<=prev || s>limit*limit || (!i && (j<0 || (!j && k<0)))) continue;
                     dirs.emplace_back(i,j,k);
                     index.push_back(s);
+                    present[s] = 1;
                 }
         #pragma omp parallel for schedule(dynamic)
         for(int s=prev+1;s<=limit*limit;++s)
         {
+            if (!present[s]) continue;
             for(const auto& type:basis)
                 for(int l=0;l<int(type.size());++l)
                     for(const auto& f:type[l])
