@@ -978,6 +978,7 @@ OBJS_LCAO=evolve_elec.o\
 
 OBJS_MODULE_RI=conv_coulomb_pot_k.o\
       smooth_cut_coulomb.o\
+      rirs.o\
       invmat_ri.o\
       lri_cv.o\
       lri_cv_tools.o\
