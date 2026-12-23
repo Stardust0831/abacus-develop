@@ -1,0 +1,124 @@
+"""Compare unsymmetrized forces and summarize distributed production logs."""
+import argparse
+from collections import defaultdict
+import csv
+import json
+import math
+from pathlib import Path
+import re
+from statistics import fmean
+
+from production_results import forces, updates
+
+
+def final_energy(log):
+    if "#SCF IS CONVERGED#" not in log:
+        raise ValueError("SCF has not reported convergence")
+    return float(re.findall(r"!FINAL_ETOT_IS\s+(\S+)", log)[-1])
+
+
+def compare(log, reference, count, path):
+    trial = forces(log, count)
+    baseline = forces(reference, count)
+    if trial.keys() != baseline.keys():
+        raise ValueError("Different force components")
+    delta = {k: trial[k] - baseline[k] for k in trial}
+    largest = max(delta, key=lambda k: abs(delta[k]))
+    with path.open("w", newline="") as f:
+        out = csv.writer(f)
+        out.writerow(("component", "reference_eV_A", "computed_eV_A", "delta_eV_A"))
+        for key, diff in delta.items():
+            out.writerow((key, baseline[key], trial[key], diff))
+    return {"abs_delta_E_eV": abs(final_energy(log) - final_energy(reference)),
+            "components": len(delta), "largest": largest,
+            "max_abs_delta_F_eV_A": abs(delta[largest]),
+            "rms_delta_F_eV_A": math.sqrt(fmean(d * d for d in delta.values()))}
+
+
+def resources(root, ranks):
+    device = defaultdict(int)
+    with (root / "gpu.csv").open() as stream:
+        for _, i, uuid, used, total in csv.reader(stream, skipinitialspace=True):
+            if int(total) != 16384:
+                raise ValueError("Unexpected V100 memory")
+            device[int(i), uuid] = max(device[int(i), uuid], int(used))
+    sweeps = defaultdict(dict)
+    written = defaultdict(list)
+    with (root / "rss.csv").open() as stream:
+        for stamp, folder, pid, rss, byte_count in csv.reader(stream):
+            if folder.endswith("-dist"):
+                sweeps[stamp][pid] = int(rss)
+                written[pid].append(int(byte_count))
+    complete = [sum(row.values()) for row in sweeps.values() if len(row) == ranks]
+    if not complete or len(device) != ranks:
+        raise ValueError("Missing device or synchronous process samples")
+    return {"concurrent_RSS_KiB": max(complete), "complete_scans": len(complete),
+            "device_peak_MiB": [device[k] for k in sorted(device)],
+            "whole_process_sampled_write_bytes": {k: max(v) - min(v) for k, v in written.items()}}
+
+
+def phases(stdout, ranks, steps):
+    times = defaultdict(lambda: defaultdict(list))
+    writes = defaultdict(lambda: defaultdict(list))
+    for match in re.finditer(r"RAWBUILD rank=(\d+) seconds=(\S+) bytes=(-?\d+)", stdout):
+        rank, seconds, delta = match.groups()
+        times["build"][int(rank)].append(float(seconds))
+        writes["build"][int(rank)].append(int(delta))
+    for match in re.finditer(r"RIRS_IO,(\w+),(\d+),([\d.e+-]+),(-?\d+)", stdout):
+        phase, rank, seconds, delta = match.groups()
+        times[phase][int(rank)].append(float(seconds))
+        writes[phase][int(rank)].append(int(delta))
+    extra = stdout.count("SUPPORT_CHECK,")
+    ngrid = steps + extra + 1
+    expected = {"build": 1, "grid": ngrid, "reverse_grid": ngrid, "exchange": steps,
+                "ionic_grid": 1, "force": 1}
+    missing = {}
+    maxima = {}
+    for phase, amount in expected.items():
+        rows = times[phase]
+        observed = [len(rows[i]) for i in range(ranks)]
+        if observed != [amount] * ranks:
+            missing[phase] = observed
+        else:
+            maxima[phase] = [max(rows[r][k] for r in range(ranks)) for k in range(amount)]
+    return {"max_rank_seconds": maxima, "write_bytes_per_call": writes,
+            "incomplete_counts": missing, "zero_writes": not missing and
+            all(value == 0 for group in writes.values() for row in group.values() for value in row)}
+
+
+def report(root, ranks, count, reference):
+    case, = root.glob("*-BaTiO3-*-dist")
+    stdout = (case / "stdout").read_text()
+    log = (case / "OUT.ABACUS/running_scf.log").read_text()
+    seconds = updates(stdout)
+    summary = {"energy_eV": final_energy(log), "steps": len(seconds),
+               "inner_iterations": len(re.findall(r"^\s*GV\d+\s", stdout, re.M)),
+               "update_seconds": seconds, "steady_mean_s": fmean(seconds[1:]) if len(seconds)>1 else None,
+               "grid_build_s": re.findall(r"GRID_BUILD,(\S+)", stdout),
+               "support_comparison": re.findall(r"SUPPORT_CHECK,(\S+)", stdout),
+               "outer_deltaE_eV": re.findall(r"deltaE \(eV\) from outer loop:\s+(\S+)", stdout),
+               **resources(root, ranks), **phases(stdout, ranks, len(seconds))}
+    if len(summary["outer_deltaE_eV"]) != len(seconds):
+        raise ValueError("Incomplete outer loop accounting")
+    if reference:
+        if count != 135:
+            raise ValueError("3864120 reference requires BTO135")
+        ref, = reference.glob("3864120-BaTiO3-135-dist")
+        if (case / "STRU").read_bytes() != (ref / "STRU").read_bytes():
+            raise ValueError("Different input geometries")
+        for file in ("INPUT", "KPT"):
+            if (case / file).read_text().split() != (ref / file).read_text().split():
+                raise ValueError(f"Different {file}")
+        baseline = (ref / "OUT.ABACUS/running_scf.log").read_text()
+        summary.update(compare(log, baseline, count, root / "forces.csv"))
+    return summary
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("run", type=Path)
+    parser.add_argument("nat", type=int)
+    parser.add_argument("ranks", type=int)
+    parser.add_argument("--reference", type=Path)
+    args = parser.parse_args()
+    print(json.dumps(report(args.run, args.ranks, args.nat, args.reference), indent=2, allow_nan=False))
