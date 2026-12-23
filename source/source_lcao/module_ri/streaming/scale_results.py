@@ -18,8 +18,7 @@ def final_energy(log):
     return Decimal(re.findall(r"!FINAL_ETOT_IS\s+(\S+)", log)[-1])
 
 
-def compare(log, reference, count, path):
-    trial = forces(log, count)
+def compare(log, trial, reference, count, path):
     baseline = forces(reference, count)
     if trial.keys() != baseline.keys():
         raise ValueError("Different force components")
@@ -146,10 +145,14 @@ def report(root, ranks, count, reference):
     seconds, outer, residual = convergence(root, True, stdout)
     cycles = [int(x) for x in re.findall(r"^\s*GV(\d+)\s", stdout, re.M)]
     inner = [x for x, following in zip(cycles, cycles[1:] + [1]) if following == 1]
+    trial = forces(log, count)
+    if not all(math.isfinite(value) for value in trial.values()):
+        raise ValueError("Nonfinite force component")
     summary = {"energy_eV": float(final_energy(log)), "steps": len(seconds),
                "last_density_residual": residual, "inner_cycles": inner,
-               "force_components": len(forces(log, count)),
-               "inner_iterations": len(re.findall(r"^\s*GV\d+\s", stdout, re.M)),
+               "force_components": len(trial),
+               "max_abs_force_eV_A": max(map(abs, trial.values())),
+               "inner_iterations": len(cycles),
                "update_seconds": seconds, "steady_mean_s": fmean(seconds[1:]) if len(seconds)>1 else None,
                "grid_build_s": re.findall(r"GRID_BUILD,(\S+)", stdout),
                "support_comparison": re.findall(r"SUPPORT_CHECK,(\S+)", stdout),
@@ -167,7 +170,12 @@ def report(root, ranks, count, reference):
             if (case / file).read_text().split() != (ref / file).read_text().split():
                 raise ValueError(f"Different {file}")
         baseline = (ref / "OUT.ABACUS/running_scf.log").read_text()
-        summary.update(compare(log, baseline, count, root / "forces.csv"))
+        summary.update(compare(log, trial, baseline, count, root / "forces.csv"))
+    else:
+        with (root / "forces.csv").open("w", newline="") as f:
+            out = csv.writer(f)
+            out.writerow(("component", "computed_eV_A"))
+            out.writerows(trial.items())
     return summary
 
 
