@@ -1,11 +1,11 @@
 # Variational RI-RS for periodic HSE exchange
 
-This experimental CUDA path evaluates exchange and its analytic ionic forces
+This experimental CUDA path evaluates exchange, analytic ionic forces and stress
 on a uniform Born-von Karman mesh. It requires a LibRI build, a single
 untruncated screened Coulomb kernel, collinear spin (`nspin 1` or `2`),
 and either the full mesh (`symmetry -1`) or time reversal (`symmetry 0`).
-Use `cal_stress 0` on the Bloch path. The existing real Gamma BTO40 and
-BTO135 path retains its stress support.
+Use `cal_stress 1` with or without `cal_force`. Real Gamma BTO40 and
+BTO135 cells retain their original implementation.
 
 Build the sampling library from this directory with a CUDA architecture
 matching the device. For a V100, use the following commands.
@@ -66,6 +66,23 @@ Remove the gauge from the Hermitian exchange derivative before assembly.
 Twisted or complex blocks go directly through `add_Hexx` with the positive
 Bloch phase and one hybrid fraction. Real periodic blocks use the native
 real-space fold. The two assembly routes are exclusive.
+
+At fixed fractional positions and reduced k, a deformation F sends cell
+rows to A F^T and each wavevector K = G+q to F^-T K. The phase stays
+constant. The grid points follow their owner with fixed Cartesian offsets.
+Contract each grid gradient with its own image separation before folding,
+including translations of the owner itself. Both real columns of each
+complex Fourier sample contribute radial, angular, kernel and inverse
+square root volume derivatives. K = 0 contributes only the volume term.
+The code sums all transfers once, including self-inverse q, with the
+same inverse-metric adjoint and trace weight as the force.
+
+`RIRS_STRESS_RAW_RY_BOHR3` reports the nine row-major exchange entries
+before symmetrization and hybrid scaling. The driver receives the symmetric
+part of -dE/dF divided by the cell volume. For finite differences keep
+the selected Cartesian offsets and the integer reciprocal sets fixed.
+A simple shear x' = x + h y uses -dE/dh divided by the volume, with no
+extra factor of two.
 
 ## Measurement and limits
 

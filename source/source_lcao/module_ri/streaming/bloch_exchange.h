@@ -29,7 +29,6 @@ inline bool use_gamma(const K_Vectors& kv,bool real,int nat)
 template<class Input>
 Mesh exchange_mesh(const K_Vectors& kv,const Input& input,bool real)
 {
-    if (input.cal_stress) throw std::invalid_argument("Bloch RI-RS stress is not supported");
     const CellIndex period=exchange_period(kv);
     const Point& first=kv.kvec_d.front();
     const Mesh mesh(period,first);
@@ -76,12 +75,13 @@ struct BlochExchange
     const UnitCell* cell;
     bool differentiated=false;
 
-    template<class CV,class Basis>
+    template<class CV,class Basis,class Input>
     BlochExchange(CV& cv,const UnitCell& lattice,const Basis& basis,int lp,double radius,
-                  MPI_Comm comm,const Mesh& mesh_in,double omega,bool real_density,bool want_force)
+                  MPI_Comm comm,const Mesh& mesh_in,double omega,bool real_density,const Input& input)
         : mesh(mesh_in), g(lattice,cv,60.), fine(g,mesh,cv.raw_basis(true),real_density), fit(comm),
-          keep_integrals(want_force), cutoff(radius), cell(&lattice)
+          cutoff(radius), cell(&lattice)
     {
+        keep_integrals=input.cal_force || input.cal_stress;
         const long long before=writes();
         const double tic=barrier(comm);
         fit.radial.omega=omega;
@@ -158,6 +158,8 @@ struct BlochExchange
         const int m=g.ao.back();
         const int nat=g.type.size();
         for (int a=fit.rank; a<nat; a+=fit.size)
+        {
+            const Point center=cell->lat0*cell->atoms[g.type[a]].tau[cell->iat2ia[a]];
             for (size_t j=0; j<g.images.size(); ++j)
             {
                 const int b=g.images[j].first;
@@ -184,8 +186,14 @@ struct BlochExchange
                         for (int l=0; l<width; ++l) row[l*n]+=phase*values[l];
                     }
                 }
-                if (forces) add_image_force(*forces,nat,a,b,g.centers[j],grad);
+                if (forces)
+                {
+                    // The Cartesian offset follows a. Even b == a can have a nonzero translation.
+                    const Point separation=g.centers[j]-center;
+                    add_image_force(*forces,nat,a,b,separation,grad);
+                }
             }
+        }
     }
 
     template<class CV,class Basis>
@@ -317,20 +325,35 @@ struct BlochExchange
     }
 
     template<class CV,class Basis,class Ex>
-    void differentiate(CV& cv,const Basis& basis,Ex& ex)
+    void differentiate(CV& cv,const Basis& basis,bool strain,Ex& ex)
     {
         if (differentiated) return;
         const double tic=barrier(fit.comm);
         const long long before=writes();
         const int nat=g.type.size();
-        Row forces(3*nat);
+        const int nf=3*nat;
+        const int entries=nf+(strain?9:0);
+        Row forces(entries);
         GPU gpu;
         Matrix unused;
         for (SpinState& state:states) exchange(gpu,cv,basis,state,unused,&forces);
         Parallel_Common::reduce_data(forces.data(),forces.size(),fit.comm);
         const double factor=states.size()==1?-2.:-1.;
         ex.force_exx.create(nat,3);
-        for (size_t i=0; i<forces.size(); ++i) ex.force_exx.c[i]=factor*forces[i];
+        for (int i=0; i<nf; ++i) ex.force_exx.c[i]=factor*forces[i];
+        if (strain)
+        {
+            // -dE/dF per volume in Ry/bohr^3. The LCAO driver applies the hybrid fraction.
+            double* raw=forces.data()+nf;
+            for (int i=0; i<9; ++i) raw[i]*=factor/cell->omega;
+            if (!fit.rank)
+                std::printf("RIRS_STRESS_RAW_RY_BOHR3,%.16g,%.16g,%.16g,%.16g,%.16g,%.16g,%.16g,%.16g,%.16g\n",
+                            raw[0],raw[1],raw[2],raw[3],raw[4],raw[5],raw[6],raw[7],raw[8]);
+            ex.stress_exx.create(3,3);
+            for (int i=0; i<3; ++i)
+                for (int j=0; j<3; ++j)
+                    ex.stress_exx(i,j)=0.5*(raw[3*i+j]+raw[3*j+i]);
+        }
         differentiated=true;
         const double elapsed=barrier(fit.comm)-tic;
         report("force",elapsed,before);

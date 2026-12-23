@@ -62,6 +62,15 @@ inline void add_image_force(Row& forces, int nat, int a, int b, const Point& sep
     }
 }
 
+// Complete the real representation of the conjugate Fourier column and
+// its gradient with respect to G+q using exactly the same signs.
+template<class T>
+inline void conjugate_column(T* column,int width)
+{
+    column[width]=-1.*column[2*width];
+    column[3*width]=column[0];
+}
+
 // With fractional centres fixed, q.r stays constant. The Fourier columns
 // vary through q -> F^-T q and their inverse square root volume factor.
 inline void add_reciprocal_strain(double* strain, const Point& q, const Point& dq, double volume_term)

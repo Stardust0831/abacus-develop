@@ -1,6 +1,57 @@
 #include "source_lcao/module_ri/streaming/bloch.h"
 #include "source_lcao/module_ri/streaming/becke_response.h"
+#include "source_lcao/module_ri/streaming/sample.h"
 #include <gtest/gtest.h>
+
+TEST(BlochGrid, StrainSurvivesImageFolding)
+{
+    // The atom and its image share the same translation but not the same strain.
+    const rirs::Point separation(0.,3.,0.);
+    const rirs::Point grad(0.25,0.,0.);
+    rirs::Row response(6+9);
+    rirs::add_image_force(response,2,0,1,separation,grad);
+    rirs::Row folded(3+9);
+    rirs::fold_image_response(response,6,1,folded);
+    EXPECT_EQ(folded[0],0.);
+    EXPECT_EQ(folded[4],0.75);
+    rirs::add_image_force(folded,1,0,0,separation,grad);
+    EXPECT_EQ(folded[0],0.);
+    EXPECT_EQ(folded[4],1.5);
+    rirs::Row atomic(3);
+    response.resize(6);
+    rirs::fold_image_response(response,6,1,atomic);
+    EXPECT_EQ(atomic[0],0.);
+}
+
+TEST(BlochGrid, ComplexMetricStrainIncludesBothColumnsAndVolume)
+{
+    // A single complex chi, contracted with an arbitrary real adjoint of
+    // both columns. Only K_y and the volume vary under an x-row strain.
+    const rirs::Point k(2.,3.,0.);
+    double chi[4]={9.,0.,6.,0.};
+    rirs::Point dq[4];
+    dq[0].y=6.;
+    dq[2].y=2.;
+    rirs::conjugate_column(chi,1);
+    rirs::conjugate_column(dq,1);
+    const double back[4]={1.,2.,3.,4.};
+    rirs::Point change;
+    double volume=0.;
+    for (int j=0; j<4; ++j)
+    {
+        change+=back[j]*dq[j];
+        volume+=back[j]*chi[j];
+    }
+    double response[9]={};
+    rirs::add_reciprocal_strain(response,k,change,volume);
+    EXPECT_EQ(response[1],-128.);
+    EXPECT_EQ(response[0],-51.);
+    const rirs::Point zero;
+    double gamma[9]={};
+    rirs::add_reciprocal_strain(gamma,zero,zero,volume);
+    EXPECT_EQ(gamma[1],0.);
+    EXPECT_EQ(gamma[4],-51.);
+}
 
 TEST(BlochGrid, CompactPartitionDerivativeAndCutoff)
 {

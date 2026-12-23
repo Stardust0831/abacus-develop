@@ -150,7 +150,10 @@ struct ImageGrid
         const int local_rank=rank/groups;
         const int local_size=1+(size-1-group)/groups;
         Matrix out(forces?0:size_t(n)*width*mesh.count);
-        Row response(3*orbitals.type.size());
+        const size_t image_dofs=3*orbitals.type.size();
+        const size_t strain_dofs=forces?forces->size()-3*nat:0;
+        const size_t entries=image_dofs+strain_dofs;
+        Row response(entries);
         Row* gradient=forces?&response:nullptr;
         const size_t input_width=bar?mw+pw:mw;
         RealTranslations device;
@@ -211,8 +214,7 @@ struct ImageGrid
             }
         }
         if (!forces && device.bytes) device.download(out);
-        if (forces)
-            for (size_t i=0; i<response.size(); ++i) (*forces)[i%(3*nat)]+=response[i];
+        if (forces) fold_image_response(response,image_dofs,nat,*forces);
         return out;
     }
 };

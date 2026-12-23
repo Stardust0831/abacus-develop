@@ -114,8 +114,8 @@ void Exx_LRI_Interface<T, Tdata>::cal_exx_ions(const UnitCell& ucell, const Inpu
         {
             const double omega=rirs::screening(ex.coulomb_settings);
             const rirs::Mesh mesh=rirs::exchange_mesh(*ex.p_kv,input,std::is_same<Tdata,double>::value);
-            polaron->bloch=std::make_shared<rirs::BlochExchange>(ex.exx_objs.begin()->second.cv,ucell,ex.lcaos,
-                ex.abfs_Lmax_,cutoff,ex.mpi_comm,mesh,omega,std::is_same<Tdata,double>::value,input.cal_force);
+            polaron->bloch=std::make_shared<rirs::BlochExchange>(ex.exx_objs.begin()->second.cv,ucell,
+                ex.lcaos,ex.abfs_Lmax_,cutoff,ex.mpi_comm,mesh,omega,std::is_same<Tdata,double>::value,input);
         }
     }
     else
@@ -178,7 +178,7 @@ void Exx_LRI_Interface<T, Tdata>::cal_exx_force(const int& nat)
     {
         Exx_LRI<Tdata>& ex=*this->exx_ptr;
         const double cutoff=*std::max_element(ex.orb_cutoff_.begin(),ex.orb_cutoff_.end());
-        if (polaron->bloch) polaron->bloch->differentiate(ex.exx_objs.begin()->second.cv,ex.lcaos,ex);
+        if (polaron->bloch) polaron->bloch->differentiate(ex.exx_objs.begin()->second.cv,ex.lcaos,polaron->strain,ex);
         else rirs::differentiate(*polaron,ex.exx_objs.begin()->second.cv,*polaron->cell,ex.lcaos,cutoff,ex);
     }
     else

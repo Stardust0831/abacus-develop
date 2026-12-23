@@ -192,6 +192,15 @@ struct Mesh
     }
 };
 
+// Only atomic forces are periodic. The grid has already contracted the
+// nine cell derivatives with individual image separations before folding.
+inline void fold_image_response(const Row& response,size_t image_dofs,int nat,Row& forces)
+{
+    const int nf=3*nat;
+    for (size_t i=0; i<image_dofs; ++i) forces[i%nf]+=response[i];
+    for (size_t j=nf; j<forces.size(); ++j) forces[j]+=response[image_dofs+j-nf];
+}
+
 // Real representation of a complex linear map, sharing the Gamma GPU
 // Cholesky, eigensolver and contractions. Each trace counts twice.
 inline Row real_map(const Complex* a, int rows, int cols)

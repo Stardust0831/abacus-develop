@@ -144,17 +144,14 @@ Row fourier_block(CV& cv,const Cell& cell,int rank,int size,const Row* adjoint,b
                                 chi[pos+p]=z*sn;
                                 // Rows of [Re chi, Im chi; -Im chi, Re chi] generate
                                 // the real representation of conj(chi_i) chi_j.
-                                if(shifted)
-                                {
-                                    chi[pos+width]=-chi[pos+p];
-                                    chi[pos+p+width]=chi[pos];
-                                }
+                                if(shifted) conjugate_column(&chi[pos],width);
                                 if(strain && norm)
                                 {
                                     const Point dy(gy[3*lm],gy[3*lm+1],gy[3*lm+2]);
                                     const Point dz=du*y[lm]*unit+(u/norm)*(dy-l*y[lm]*unit);
                                     dq[pos]=dz*c;
                                     dq[pos+p]=dz*sn;
+                                    if(shifted) conjugate_column(&dq[pos],width);
                                 }
                             }
                         }
