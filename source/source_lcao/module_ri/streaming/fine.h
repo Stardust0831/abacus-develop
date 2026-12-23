@@ -3,6 +3,7 @@
 #include "contract.h"
 #include "grid_plan.h"
 #include "translations.h"
+#include "sample_rows.h"
 namespace rirs {
 template<class CV,class Cell> Row fourier(CV&,const Cell&,int=0,int=1,bool=false,const Row* =nullptr);
 
@@ -72,7 +73,7 @@ void integrate_grid(const Basis& basis,const Aux& aux,const Geometry& g,const Ro
     leb.generate_grid_points();
     TranslationGrid folded;
     Points centers;
-    const bool translate=row_shard && !forces && local && size_t(n)*p<=120000000
+    const bool translate=row_shard && !forces && local && size_t(n)*p<=translation_capacity
         && translation_sites(g,folded,centers);
     if (row_shard)
     {
@@ -82,7 +83,7 @@ void integrate_grid(const Basis& basis,const Aux& aux,const Geometry& g,const Ro
         const char* mode = "translation";
         if (forces) mode = "ionic-direct";
         else if (!local) mode = "control-direct";
-        else if (size_t(n) * p > 120000000) mode = "capacity-direct";
+        else if (size_t(n) * p > translation_capacity) mode = "capacity-direct";
         else if (!translate) mode = "geometry-direct";
         std::printf("RIRS_QUADRATURE,%d,%d,%zu,%s,%s\n", rank, int(reverse), size_t(n) * p,
                     mode, loaded.dli_fname);

@@ -224,8 +224,22 @@ void benchmark(CV& cv, const Cell& cell, const Orbitals& basis, int lp, double c
                 if (cache->rows.empty())
                     fine_rhs(basis,cv.raw_basis(true),g,a,n,rank,size,b,nullptr,&points,back);
                 else
-                    fine_rhs_rows(basis, cv.raw_basis(true), g, a, cache->rows.size(), n, cache->rows,
-                                  rank, b, &points, back, nullptr);
+                {
+                    const double begin = MPI_Wtime();
+                    const long long written = writes();
+                    const int batches = sample_batch_count(cache->rows.size(), g.aux.back());
+                    double seconds = 0.;
+                    sample_in_batches(a, cache->rows, b, batches,
+                        [&](const Row& input, const std::vector<int>& rows, Row& output) {
+                            const double tick = MPI_Wtime();
+                            fine_rhs_rows(basis, cv.raw_basis(true), g, input, rows.size(), n, rows,
+                                          rank, output, &points, back, nullptr);
+                            seconds += MPI_Wtime() - tick;
+                        });
+                    const double elapsed = MPI_Wtime() - begin;
+                    std::printf("ROW_BATCH,%d,%d,%d,%zu,%.9g,%.9g,%lld\n", rank, int(back), batches,
+                                cache->rows.size(), seconds, elapsed - seconds, writes() - written);
+                }
             };
         }
         else cache->kernel=raw_kernel(cv,cell,basis,g,gpu,x,n,first,cols,rank,size,comm);

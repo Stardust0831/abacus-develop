@@ -1,3 +1,6 @@
+add_executable(rirs_sample_rows EXCLUDE_FROM_ALL unittests/test_sample_rows.cpp)
+target_link_libraries(rirs_sample_rows PRIVATE abacus::linalg_libs)
+
 add_library(rirs_quadrature MODULE EXCLUDE_FROM_ALL fine.cu fourier_blocks.cuh
                                                     ionic.cuh)
 target_link_libraries(rirs_quadrature PRIVATE CUDA::cublas)

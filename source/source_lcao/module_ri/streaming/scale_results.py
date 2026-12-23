@@ -70,18 +70,41 @@ def phases(stdout, ranks, steps):
         writes[phase][int(rank)].append(int(delta))
     extra = stdout.count("SUPPORT_CHECK,")
     ngrid = steps + extra + 1
+    batch_cost = defaultdict(lambda: defaultdict(list))
+    calls = defaultdict(lambda: defaultdict(int))
+    for match in re.finditer(r"ROW_BATCH,(\d+),([01]),(\d+),(\d+),([\d.e+-]+),([\d.e+-]+),(-?\d+)", stdout):
+        rank, reverse, batches, local, seconds, overhead, delta = match.groups()
+        phase = "reverse_grid" if int(reverse) else "grid"
+        r = int(rank)
+        calls[phase][r] += int(batches)
+        batch_cost[phase][r].append((int(batches), int(local), float(seconds), float(overhead)))
+        writes[phase + "_whole"][r].append(int(delta))
     expected = {"build": 1, "grid": ngrid, "reverse_grid": ngrid, "exchange": steps,
                 "ionic_grid": 1, "force": 1}
     missing = {}
     maxima = {}
     for phase, amount in expected.items():
         rows = times[phase]
+        if phase in batch_cost:
+            raw_counts = [len(rows[i]) for i in range(ranks)]
+            if raw_counts != [calls[phase][i] for i in range(ranks)]:
+                missing[phase + "_batches"] = raw_counts
+            rows = {i: [s + extra for _, _, s, extra in batch_cost[phase][i]] for i in range(ranks)}
         observed = [len(rows[i]) for i in range(ranks)]
         if observed != [amount] * ranks:
             missing[phase] = observed
         else:
             maxima[phase] = [max(rows[r][k] for r in range(ranks)) for k in range(amount)]
+    samples = defaultdict(list)
+    for rank, reverse, elements, mode, file in re.findall(
+            r"RIRS_QUADRATURE,(\d+),([01]),(\d+),([\w-]+),([^\s]+)", stdout):
+        samples[int(rank)].append([int(reverse), int(elements), mode, file])
+    fits = defaultdict(list)
+    for rank, timings in re.findall(r"BLOCK_FIT,(\d+),([\d.,e+-]+)", stdout):
+        fits[int(rank)].append([float(x) for x in timings.split(",")])
     return {"max_rank_seconds": maxima, "write_bytes_per_call": writes,
+            "batches_rows_seconds_overhead": batch_cost, "quadrature_paths": samples,
+            "fit_timings": fits,
             "incomplete_counts": missing, "zero_writes": not missing and
             all(value == 0 for group in writes.values() for row in group.values() for value in row)}
 
