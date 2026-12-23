@@ -308,6 +308,7 @@ extern "C" void periodic_integrate(cublasHandle_t h,int n,int m,int p,double* xd
     const int d=grid.defects.size();
     const int width=std::min(n,256);
     const int limit=points_per_tile(n,m,p,cells,d,width);
+    std::printf("POINT_TILE,%d,%d,%d,%d,%d,%d\n", n, cells, d, width, limit, int(reverse));
     const double one=1;
     DeviceTile forward;
     DeviceTile inverse;

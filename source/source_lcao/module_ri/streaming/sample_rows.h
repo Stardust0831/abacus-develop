@@ -9,14 +9,18 @@
 
 namespace rirs
 {
-// One capacity bound for both the caller and the periodic kernel dispatch.
-constexpr size_t translation_capacity = 120000000;
-
-inline int sample_batch_count(size_t rows, int p)
+constexpr size_t direct_points = 4096;
+inline int sample_batch_count(size_t rows, int m, int p, size_t available)
 {
-    if (p <= 0 || size_t(p) > translation_capacity)
-        throw std::invalid_argument("invalid auxiliary width");
-    const size_t limit = translation_capacity / p;
+    if (!rows) return 0;
+    // The direct pass over displaced sites precedes the adaptive folded
+    // tiles. Allow for both directions and a packed copy of all AO columns.
+    const size_t fixed = direct_points * (m + p);
+    const size_t per_row = 3 * m + p + 2 * direct_points;
+    const size_t margin = size_t(1) << 30;
+    const size_t budget = available > margin ? (available - margin) / sizeof(double) : 0;
+    if (budget < fixed + per_row) throw std::bad_alloc();
+    const size_t limit = (budget - fixed) / per_row;
     return int((rows + limit - 1) / limit);
 }
 

@@ -17,7 +17,7 @@ void verify(int rank, int size)
 {
     Grid grid(rank, size);
     const bool profile = std::getenv("RIRS_FIT_135");
-    const int m = profile ? 2511 : 1031;
+    const int m = profile ? 2511 : 2059;
     const int repeats = profile ? 6 : 1;
     const int n = repeats * m;
     const int p = profile ? 15201 : 2051;

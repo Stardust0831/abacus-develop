@@ -68,7 +68,7 @@ void integrate_grid(const Basis& basis,const Aux& aux,const Geometry& g,const Ro
     const auto& plan=grid_plan();
     auto& stats=grid_times();
     const int nr=plan.nr,na=plan.na;
-    const int limit=n>10000 || p>10000 ? 4096 : 16384;
+    const int limit=n>10000 || p>10000 ? direct_points : 16384;
     ModuleBase::Lebedev_laikov_grid leb(na);
     leb.generate_grid_points();
     TranslationGrid folded;

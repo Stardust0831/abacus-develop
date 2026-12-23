@@ -166,9 +166,9 @@ void benchmark(CV& cv, const Cell& cell, const Orbitals& basis, int lp, double c
                 const int local = cache->rows.size();
                 x.resize(size_t(local) * m);
                 #pragma omp parallel for schedule(dynamic)
-                for (int start = 0; start < local; start += distributed::block)
+                for (int start = 0; start < local; start += distributed::sample_block)
                 {
-                    const int width = std::min(distributed::block, local - start);
+                    const int width = std::min(distributed::sample_block, local - start);
                     const int offset = cache->rows[start];
                     Points batch(pts.begin() + offset, pts.begin() + offset + width);
                     Row values = g.samples(batch, cutoff, basis);
@@ -227,7 +227,12 @@ void benchmark(CV& cv, const Cell& cell, const Orbitals& basis, int lp, double c
                 {
                     const double begin = MPI_Wtime();
                     const long long written = writes();
-                    const int batches = sample_batch_count(cache->rows.size(), g.aux.back());
+                    size_t available = 0;
+                    size_t total = 0;
+                    if (cudaMemGetInfo(&available, &total) != cudaSuccess)
+                        throw std::runtime_error("RI-RS sampling memory");
+                    const int batches = sample_batch_count(cache->rows.size(), g.ao.back(), g.aux.back(), available);
+                    std::printf("ROW_PLAN,%d,%d,%zu,%d,%zu\n", rank, int(back), cache->rows.size(), batches, available);
                     double seconds = 0.;
                     sample_in_batches(a, cache->rows, b, batches,
                         [&](const Row& input, const std::vector<int>& rows, Row& output) {

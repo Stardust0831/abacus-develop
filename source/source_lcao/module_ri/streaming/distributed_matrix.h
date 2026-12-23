@@ -12,7 +12,8 @@ namespace rirs
 {
 namespace distributed
 {
-constexpr int block = 128;
+constexpr int block = 512;
+constexpr int sample_block = 128;
 constexpr int stripe = 2048;
 
 inline int local_count(int n, int rank, int ranks)
@@ -28,11 +29,12 @@ inline int global_index(int local, int rank, int ranks)
 
 inline std::vector<int> sampling_rows(int n, int rank, int size)
 {
-    const int count = local_count(n, rank, size);
+    const int zero = 0;
+    const int count = numroc_(&n, &sample_block, &rank, &zero, &size);
     std::vector<int> rows(count);
     for (int i = 0; i < count; ++i)
     {
-        rows[i] = global_index(i, rank, size);
+        rows[i] = (i / sample_block * size + rank) * sample_block + i % sample_block;
     }
     return rows;
 }
@@ -161,7 +163,8 @@ struct Matrix
     // for each stripe also bounds the int products inside the redistribution.
     void redistribute(double* sample, bool to_device) const
     {
-        const int ld = local_count(m, grid.rank, grid.size);
+        const int zero = 0;
+        const int ld = numroc_(&m, &sample_block, &grid.rank, &zero, &grid.size);
         const int panel = stripe / grid.nc;
         Row buffer(size_t(rows) * panel);
         int info;
@@ -174,7 +177,7 @@ struct Matrix
             const size_t length = size_t(rows) * columns;
             double* slab = sample + size_t(first) * ld;
             double* tile = ptr() + size_t(first / grid.nc) * rows;
-            ScalapackConnector::descinit(from, m, count, block, block, 0, 0, grid.slabs, ld, info);
+            ScalapackConnector::descinit(from, m, count, sample_block, block, 0, 0, grid.slabs, ld, info);
             check(info, "row descriptor");
             ScalapackConnector::descinit(to, m, count, block, block, 0, 0, grid.cyclic, rows, info);
             check(info, "block descriptor");

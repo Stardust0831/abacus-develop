@@ -5,9 +5,11 @@
 int main()
 {
     using namespace rirs;
-    assert(sample_batch_count(4480, 36032) == 2);
-    assert(sample_batch_count(7040, 56300) == 4);
-    assert(sample_batch_count(0, 56300) == 0);
+    const size_t gib = size_t(1) << 30;
+    assert(sample_batch_count(4480, 5952, 36032, 12 * gib) == 1);
+    assert(sample_batch_count(7040, 9300, 56300, 12 * gib) == 1);
+    assert(sample_batch_count(7040, 9300, 56300, 6 * gib) == 2);
+    assert(sample_batch_count(0, 9300, 56300, 0) == 0);
     for (const int local : {0, 1, 257, 513})
     {
         const int batches = std::min(4, local);
