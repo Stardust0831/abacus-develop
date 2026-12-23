@@ -8,8 +8,8 @@
 
 namespace rirs
 {
-// Only the auxiliary response is circulant. The density, AO samples and
-// partition weights remain specific to every site, including ideal sites.
+// Basis samples are circulant. Keep the projected density and partition
+// weights specific to every site, including ideal sites.
 inline void translation_modes(TranslationGrid& grid)
 {
     const int count=grid.cells;
@@ -92,7 +92,8 @@ inline bool translation_sites(const Geometry& g,TranslationGrid& grid)
         if(((site-c).norm()>roundoff && (wrapped-c).norm()>roundoff) || x<0 || y<0 || z<0 ||
            x>=2*nx || y>=2*ny || z>=2*nz)
         {
-            for(int j=g.aux[a];j<g.aux[a+1];++j) grid.defects.push_back(j);
+            for(int j=g.aux[a];j<g.aux[a+1];++j) grid.aux.defects.push_back(j);
+            for(int j=g.ao[a];j<g.ao[a+1];++j) grid.ao.defects.push_back(j);
             continue;
         }
         const int phase=x%2+2*(y%2+2*(z%2));
@@ -105,7 +106,8 @@ inline bool translation_sites(const Geometry& g,TranslationGrid& grid)
             Sublattice& family=grid.sublattices.back();
             family.origin={hx*(x%2),hy*(y%2),hz*(z%2)};
             family.sites.resize(count);
-            grid.channels+=g.naux(a);
+            grid.aux.channels+=g.naux(a);
+            grid.ao.channels+=g.width(a);
         }
         grid.family[a]=families.at(label);
         grid.cell[a]=x/2+nx*(y/2+ny*(z/2));
@@ -113,18 +115,18 @@ inline bool translation_sites(const Geometry& g,TranslationGrid& grid)
         if(!samples.center.empty()) return false;
         samples.center={c.x,c.y,c.z};
     }
-    if(families.size()*count!=size_t(nat) || count*grid.channels!=g.aux.back() ||
-       grid.defects.size()*5>size_t(g.aux.back())) return false;
+    if(families.size()*count!=size_t(nat) || count*grid.aux.channels!=g.aux.back() ||
+       count*grid.ao.channels!=g.ao.back() || grid.aux.defects.size()*5>size_t(g.aux.back())) return false;
     translation_modes(grid);
     return true;
 }
 
-inline int auxiliary_shells(Row& tables,int begin,int count,int first)
+inline int periodic_shells(Row& tables,int begin,int count,int first,bool auxiliary)
 {
     const int start=tables.size();
     for(int i=0;i<count;++i,begin+=5)
     {
-        if(tables[begin+4]>=0) continue;
+        if((tables[begin+4]<0)!=auxiliary) continue;
         const double l=tables[begin+2];
         tables.insert(tables.end(),{tables[begin],tables[begin+1],l,tables[begin+3],double(-1-first)});
         first+=2*int(l)+1;
@@ -136,31 +138,34 @@ inline int auxiliary_shells(Row& tables,int begin,int count,int first)
 // real-space adjoint is zero, and its forward result is never scattered.
 inline void translation_images(const Geometry& g,TranslationGrid& grid,
                                const std::vector<int>& offsets,const std::vector<int>& counts,
-                               const Row& radii,const Row& order,Row& tables)
+                               const Row& radii,const Row& order,Row& tables,bool auxiliary)
 {
     const int ncell=grid.cells;
     const int nat=g.type.size();
     std::vector<int> column(nat);
     std::vector<int> prototype(grid.sublattices.size());
-    grid.index.assign(g.aux.back(),-1.);
+    TranslationBasis& basis=auxiliary ? grid.aux : grid.ao;
+    const std::vector<int>& ranges=auxiliary ? g.aux : g.ao;
+    basis.index.assign(ranges.back(),-1.);
+    basis.images.resize(grid.sublattices.size());
     int first=0;
     for(size_t f=0;f<grid.sublattices.size();++f)
     {
         prototype[f]=std::find(grid.family.begin(),grid.family.end(),f)-grid.family.begin();
         for(int a=0;a<nat;++a) if(grid.family[a]==int(f))
         {
-            const int start=first+grid.cell[a]*grid.channels;
-            for(int j=0;j<g.naux(a);++j) grid.index[start+j]=g.aux[a]+j;
+            const int start=first+grid.cell[a]*basis.channels;
+            for(int j=0;j<ranges[a+1]-ranges[a];++j) basis.index[start+j]=ranges[a]+j;
         }
-        first+=g.naux(prototype[f]);
+        first+=ranges[prototype[f]+1]-ranges[prototype[f]];
     }
     int defect=0;
     std::vector<int> lengths(nat);
     for(int a=0;a<nat;++a) if(grid.family[a]<0)
     {
-        column[a]=auxiliary_shells(tables,offsets[a],counts[a],defect);
+        column[a]=periodic_shells(tables,offsets[a],counts[a],defect,auxiliary);
         lengths[a]=(tables.size()-column[a])/5;
-        defect+=g.naux(a);
+        defect+=ranges[a+1]-ranges[a];
     }
     const int span=std::lround(std::cbrt(g.images.size()/nat));
     const int mid=span/2;
@@ -172,19 +177,22 @@ inline void translation_images(const Geometry& g,TranslationGrid& grid,
         const int a=g.images[j].first;
         if(grid.family[a]>=0) continue;
         const Point p=g.centers[j];
-        grid.defect_images.insert(grid.defect_images.end(),
+        const double radius=radii[a]+10+1e-10;
+        if(p.x<-radius || p.x>grid.lx+radius || p.y<-radius || p.y>grid.ly+radius ||
+           p.z<-radius || p.z>grid.lz+radius) continue;
+        basis.defect_images.insert(basis.defect_images.end(),
             {p.x,p.y,p.z,double(column[a]),double(lengths[a]),order[a],radii[a]});
     }
     for(int r=0;r<ncell;++r)
     {
-        int start=r*grid.channels;
+        int start=r*basis.channels;
         for(size_t f=0;f<prototype.size();++f)
         {
             const int a=prototype[f];
-            const int base=auxiliary_shells(tables,offsets[a],counts[a],start);
+            const int base=periodic_shells(tables,offsets[a],counts[a],start,auxiliary);
             const int shells=(tables.size()-base)/5;
             const Row& site=grid.sublattices[f].origin;
-            start+=g.naux(a);
+            start+=ranges[a+1]-ranges[a];
             for(int x=-mid;x<=mid;++x)
                 for(int y=-mid;y<=mid;++y)
                     for(int z=-mid;z<=mid;++z)
@@ -192,11 +200,12 @@ inline void translation_images(const Geometry& g,TranslationGrid& grid,
                         const Point p(site[0]+dx*(r%grid.nx)+grid.lx*x,
                                       site[1]+dy*(r/grid.nx%grid.ny)+grid.ly*y,
                                       site[2]+dz*(r/(grid.nx*grid.ny))+grid.lz*z);
-                        for(Sublattice& group:grid.sublattices)
+                        for(size_t k=0;k<grid.sublattices.size();++k)
                         {
+                            const Sublattice& group=grid.sublattices[k];
                             const Point center(group.origin[0],group.origin[1],group.origin[2]);
                             if((p-center).norm()>radii[a]+10+1e-10) continue;
-                            group.images.insert(group.images.end(),
+                            basis.images[k].insert(basis.images[k].end(),
                                 {p.x,p.y,p.z,double(base),double(shells),order[a],radii[a]});
                         }
                     }
@@ -204,15 +213,13 @@ inline void translation_images(const Geometry& g,TranslationGrid& grid,
     }
 }
 
-inline void translation_site(TranslationGrid& grid,int a,const Row& points,const Geometry& g,
-                             const Row& images,const std::vector<int>& atoms)
+inline void translation_site(TranslationGrid& grid,int a,const Row& points)
 {
     SiteSamples& site=grid.sublattices[grid.family[a]].sites[grid.cell[a]];
     const Point c(site.center[0],site.center[1],site.center[2]);
     const int n=grid.offsets.size()/3;
     site.weights.assign(n,0.);
     size_t cursor=0;
-    double radius=0;
     for(int i=0;i<n && cursor<points.size();++i)
     {
         const double* q=grid.offsets.data()+3*i;
@@ -222,22 +229,9 @@ inline void translation_site(TranslationGrid& grid,int a,const Row& points,const
         {
             site.weights[i]=points[cursor+3];
             cursor+=4;
-            radius=std::max(radius,delta.norm());
         }
     }
     if(cursor!=points.size()) throw std::invalid_argument("inconsistent cached quadrature");
-    site.lower.assign(g.ao.back(),std::numeric_limits<double>::infinity());
-    for(size_t j=0;j<atoms.size();++j)
-    {
-        const double* image=images.data()+7*j;
-        const Point origin(image[0],image[1],image[2]);
-        const double lower=(origin-c).norm()-10-1e-10;
-        if(lower>radius) continue;
-        for(int k=g.ao[atoms[j]];k<g.ao[atoms[j]+1];++k)
-            site.lower[k]=std::min(site.lower[k],lower);
-        site.images.insert(site.images.end(),image,image+7);
-        site.images.back()=10.;
-    }
 }
 }
 #endif
