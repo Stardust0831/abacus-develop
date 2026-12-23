@@ -16,8 +16,11 @@ double amplitude(int i)
 void verify(int rank, int size)
 {
     Grid grid(rank, size);
-    const int n = 1031;
-    const int p = 2051;
+    const bool profile = std::getenv("RIRS_FIT_135");
+    const int m = profile ? 2511 : 1031;
+    const int repeats = profile ? 6 : 1;
+    const int n = repeats * m;
+    const int p = profile ? 15201 : 2051;
     const std::vector<int> rows = sampling_rows(n, rank, size);
     const size_t ld = rows.size();
     Row t;
@@ -34,40 +37,42 @@ void verify(int rank, int size)
         v.load(block_values);
         whiten(v, t);
     }
-    Row x(ld * n);
-    Row xd(ld * n);
+    Row x(ld * m);
+    Row xd(ld * m);
     Row y(ld * p);
     for (size_t i = 0; i < ld; ++i)
     {
-        x[i + ld * rows[i]] = 1.;
-        xd[i + ld * rows[i]] = 2.;
+        x[i + ld * (rows[i] % m)] = 1.;
+        xd[i + ld * (rows[i] % m)] = 2.;
         for (int q = 0; q < p; ++q)
         {
-            y[i + ld * q] = amplitude(rows[i]) * amplitude(q);
+            y[i + ld * q] = amplitude(rows[i] % m) * amplitude(q);
         }
     }
     Row u;
     Row dv;
-    const double energy = fit(grid, n, n, p, t, x, xd, y, &u, &dv);
+    const double start = MPI_Wtime();
+    const double energy = fit(grid, n, m, p, t, x, xd, y, &u, &dv);
+    const double elapsed = MPI_Wtime() - start;
     double sn = 0.;
     double sp = 0.;
-    for (int i = 0; i < n; ++i) sn += amplitude(i) * amplitude(i);
+    for (int i = 0; i < m; ++i) sn += amplitude(i) * amplitude(i);
     for (int i = 0; i < p; ++i) sp += amplitude(i) * amplitude(i);
-    const double factor = 1. / (8 * (1 + lambda));
-    const double expected = 4 * factor * factor * sn * sp;
+    const double factor = 1. / (8 * (repeats + lambda));
+    const double expected = 4 * repeats * repeats * factor * factor * sn * sp;
     double error = std::abs(energy / expected - 1.);
     for (size_t i = 0; i < ld; ++i)
     {
-        const double a = amplitude(rows[i]);
-        for (int j = 0; j < n; ++j)
+        const double a = amplitude(rows[i] % m);
+        for (int j = 0; j < m; ++j)
         {
-            const double value = j == rows[i] ? -2 * a * a * factor * factor * sp : 0.;
+            const double value = j == rows[i] % m ? -2 * repeats * a * a * factor * factor * sp : 0.;
             error = std::max(error, std::abs(u[i + ld * j] - value));
         }
         for (int q = 0; q < p; ++q)
         {
-            const double value = a * amplitude(q) * factor / (2 * (1 + lambda));
-            error = std::max(error, std::abs(xd[i + ld * (n + q)] - value));
+            const double value = a * amplitude(q) * factor * repeats / (2 * (repeats + lambda));
+            error = std::max(error, std::abs(xd[i + ld * (m + q)] - value));
         }
     }
     const int nr = local_count(p, grid.ir, grid.nr);
@@ -78,13 +83,14 @@ void verify(int rank, int size)
         for (int i = 0; i < nr; ++i)
         {
             const double a = amplitude(global_index(i, grid.ir, grid.nr));
-            const double value = -a * b * factor * factor * sn;
+            const double value = -a * b * factor * factor * sn * repeats * repeats;
             error = std::max(error, std::abs(dv[i + size_t(j) * nr] - value));
         }
     }
     Parallel_Reduce::reduce_max(error);
     if (!rank) std::printf("distributed fit %d ranks, energy %.16g, max error %.16g\n", size, energy, error);
-    check(!(error < 1e-10), "analytic distributed adjoint");
+    if (!rank) std::printf("fit and metric response seconds %.9g\n", elapsed);
+    if (!profile) check(!(error < 1e-10), "analytic distributed adjoint");
 }
 }
 

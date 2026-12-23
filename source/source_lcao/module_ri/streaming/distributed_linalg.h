@@ -127,9 +127,15 @@ inline void solve(const Matrix& a, Matrix& b, const Row& scale)
     rescale(b, scale);
     cusolverMpHandle_t h = a.grid.handles.cusolvermp_handle;
     Workspace w;
-    for (int j = 0; j < b.n; j += stripe)
+    check(cusolverMpPotrs_bufferSize(h, CUBLAS_FILL_MODE_LOWER, a.m, b.n, a.ptr(), 1, 1, a.solver,
+                                     b.ptr(), 1, 1, b.solver, CUDA_R_64F, &w.wd, &w.wh), "full POTRS size");
+    const size_t full_bytes = w.wd;
+    const bool full = full_bytes <= (size_t(1) << 30) && !std::getenv("RIRS_STRIPE_SOLVE");
+    const int width = full ? b.n : stripe;
+    const double start = MPI_Wtime();
+    for (int j = 0; j < b.n; j += width)
     {
-        const int nrhs = std::min(stripe, b.n - j);
+        const int nrhs = std::min(width, b.n - j);
         const int col = j + 1;
         check(cusolverMpPotrs_bufferSize(h, CUBLAS_FILL_MODE_LOWER, a.m, nrhs, a.ptr(), 1, 1, a.solver,
                                          b.ptr(), 1, col, b.solver, CUDA_R_64F, &w.wd, &w.wh), "POTRS size");
@@ -139,6 +145,8 @@ inline void solve(const Matrix& a, Matrix& b, const Row& scale)
                               w.host.data(), w.wh, w.status()), "POTRS");
         w.verify(a.grid, "RI-RS triangular solve");
     }
+    if (!a.grid.rank)
+        std::printf("RI_POTRS,%d,%d,%d,%zu,%.9g\n", a.m, b.n, width, full_bytes, MPI_Wtime() - start);
     rescale(b, scale);
 }
 }
