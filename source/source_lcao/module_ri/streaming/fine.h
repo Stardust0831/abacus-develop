@@ -43,6 +43,7 @@ template<bool bloch_samples,class Basis,class Aux>
 void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,int n,
               int rank,int size,Row& rhs,std::vector<Row>* cache,bool reverse,Row* forces,Samples* samples_gpu)
 {
+    constexpr int iterations=bloch_samples?2:3;
     const long long io_before=writes();
     const double tic=grid_seconds();
     using Fn=void(*)(cublasHandle_t,int,int,int,int,int,double*,double*,double*,double*,double*,double*,double*,double*,
@@ -168,7 +169,7 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
                 for(int k=0;k<na;++k)
                 {
                     Point q=center+r*leb.get_grid_coor()[k];
-                    double w=partition(q,neighbors)*dr*r*r*leb.get_weight()[k];
+                    double w=partition<iterations>(q,neighbors)*dr*r*r*leb.get_weight()[k];
                     if(std::abs(w)>plan.cut) rings[j].insert(rings[j].end(),{q.x,q.y,q.z,w});
                 }
             }
@@ -277,7 +278,7 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
                             double r=(q-neighbors[i]).norm();
                             if(r<bound) {dist.push_back(r);selected.push_back(i);}
                         }
-                        double part=compact_partition(dist,&grad);
+                        double part=partition_response<iterations>(dist,&grad);
                         if(!part) continue;
                         for(size_t i=1;i<dist.size();++i) if(grad[i] && dist[i]>1e-14)
                         {

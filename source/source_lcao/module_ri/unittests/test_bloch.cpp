@@ -1,5 +1,35 @@
 #include "source_lcao/module_ri/streaming/bloch.h"
+#include "source_lcao/module_ri/streaming/becke_response.h"
 #include <gtest/gtest.h>
+
+TEST(BlochGrid, CompactPartitionDerivativeAndCutoff)
+{
+    rirs::Row distances={2.1,1.8,2.6,3.2,4.4};
+    rirs::Row slopes;
+    const double weight=rirs::partition_response<2>(distances,&slopes);
+    EXPECT_GT(weight,0.);
+    EXPECT_LT(weight,1.);
+    const double h=1.e-5;
+    double total=0.;
+    for (size_t j=0;j<distances.size();++j)
+    {
+        rirs::Row shifted=distances;
+        shifted[j]+=h;
+        const double plus=rirs::partition_response<2>(shifted,nullptr);
+        shifted[j]-=2*h;
+        const double minus=rirs::partition_response<2>(shifted,nullptr);
+        const double fd=(plus-minus)/(2*h);
+        EXPECT_NEAR(slopes[j],fd,1.e-9);
+        shifted=distances;
+        std::swap(shifted[0],shifted[j]);
+        total+=rirs::partition_response<2>(shifted,nullptr);
+    }
+    EXPECT_NEAR(total,1.,1.e-14);
+    distances[0]=4.3;
+    const double edge=rirs::partition_response<2>(distances,&slopes);
+    EXPECT_EQ(edge,0.);
+    EXPECT_EQ(slopes[0],0.);
+}
 
 TEST(BlochGrid, MatchesNativeCellsAndInverse)
 {
