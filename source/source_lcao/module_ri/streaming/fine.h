@@ -1,12 +1,12 @@
 #pragma once
 #include <dlfcn.h>
 namespace rirs {
-template<class CV,class Cell> Row fourier(CV&,const Cell&,int=0,int=1,bool=false);
+template<class CV,class Cell> Row fourier(CV&,const Cell&,int=0,int=1,bool=false,const Row* =nullptr);
 
 template<class Basis,class Aux>
 void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,int n,
               int rank,int size,Row& rhs,const Points* check=nullptr,
-              std::vector<Row>* cache=nullptr,bool reverse=false)
+              std::vector<Row>* cache=nullptr,bool reverse=false,Row* forces=nullptr)
 {
     using Fn=void(*)(cublasHandle_t,int,int,int,int,int,double*,double*,double*,double*,double*,double*,double*,double*);
     auto lib=dlopen(std::getenv("RIRS_LIB"),RTLD_NOW);
@@ -94,14 +94,16 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
         for(size_t j=0;j<g.images.size();++j)
             if(g.images[j]==Image{a,{0,0,0}}) center=g.centers[j];
         Points neighbors{center};
+        std::vector<int> owners{a},atoms;
         Row images;
         for(size_t j=0;j<g.images.size();++j)
         {
             Point c=g.centers[j];
             double d=(c-center).norm();
-            if(d>1e-8 && d<25) neighbors.push_back(c);
+            if(d>1e-8 && d<25) {neighbors.push_back(c);owners.push_back(g.images[j].first);}
             int b=g.images[j].first,t=g.type[b];
             double radius=std::max(10.,aux[t][0][0].getRcut());
+            if(d<10+radius) atoms.push_back(b);
             if(d<10+radius)
                 images.insert(images.end(),{c.x,c.y,c.z,double(offsets[b]),double(counts[b]),
                     double(std::max(basis[t].size(),aux[t].size())-1),radius});
@@ -130,7 +132,48 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
             int s=std::min(limit,int(pts.size()/4)-start);
             dq.load(Row(pts.begin()+4*start,pts.begin()+4*(start+s)));
             phi.reserve(s*m); psi.reserve(s*p); o.reserve(s*(reverse?2*n:n==160?13040:n));
-            batch(h,reverse?-n:n,m,p,s,images.size()/7,dq.data,di.data,dt.data,phi.data,psi.data,dx.data,o.data,dr.data);
+            batch(h,forces?-100000-n:reverse?-n:n,m,p,s,images.size()/7,dq.data,di.data,dt.data,phi.data,psi.data,dx.data,o.data,dr.data);
+            if(forces)
+            {
+                Row bars(s+3*atoms.size());
+                if(cudaMemcpy(bars.data(),dr.data,bars.size()*8,cudaMemcpyDeviceToHost)!=cudaSuccess)
+                    throw std::runtime_error("ionic adjoint");
+                for(size_t i=0;i<atoms.size();++i) for(int j=0;j<3;++j)
+                {
+                    (*forces)[3*atoms[i]+j]+=bars[s+3*i+j];
+                    (*forces)[3*a+j]-=bars[s+3*i+j];
+                }
+                #pragma omp parallel
+                {
+                    Row local(3*nat),dist,grad;
+                    std::vector<int> selected;
+                    #pragma omp for schedule(dynamic,64)
+                    for(int l=0;l<s;++l)
+                    {
+                        auto t=pts.data()+4*(start+l);
+                        Point q(t[0],t[1],t[2]);
+                        dist.clear(); selected.clear();
+                        double bound=(q-center).norm()+5;
+                        for(size_t i=0;i<neighbors.size();++i)
+                        {
+                            double r=(q-neighbors[i]).norm();
+                            if(r<bound) {dist.push_back(r);selected.push_back(i);}
+                        }
+                        double part=compact_partition(dist,&grad);
+                        if(!part) continue;
+                        for(size_t i=1;i<dist.size();++i) if(grad[i] && dist[i]>1e-14)
+                        {
+                            int j=selected[i],b=owners[j];
+                            auto v=(q-neighbors[j])*(bars[l]*t[3]*grad[i]/(part*dist[i]));
+                            local[3*b]+=v.x; local[3*b+1]+=v.y; local[3*b+2]+=v.z;
+                            local[3*a]-=v.x; local[3*a+1]-=v.y; local[3*a+2]-=v.z;
+                        }
+                    }
+                    #pragma omp critical
+                    for(int i=0;i<3*nat;++i) (*forces)[i]+=local[i];
+                }
+                continue;
+            }
             if(start==0 || start==limit*10)
             {
                 Row cpu(m+p),device(m+p);

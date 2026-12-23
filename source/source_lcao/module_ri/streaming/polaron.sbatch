@@ -22,6 +22,9 @@ for name in "$@"
 do
     dir=$PWD/$SLURM_JOB_ID-$name
     cp -r cases/$name "$dir"
+    if [[ -n ${RIRS_EXTENT:-} ]]; then
+        printf '\nexx_ccp_rmesh_times %s\n' "$RIRS_EXTENT" >> "$dir/INPUT"
+    fi
     printf '\ncal_force %s\ncal_stress %s\n' "${FORCE:-1}" "${STRESS:-1}" >> "$dir/INPUT"
     (cd "$dir" && time mpirun -np "$SLURM_NTASKS" --map-by "$MAP_OPT" "$exe" > stdout)
     tail -n 5 "$dir/stdout"

@@ -233,6 +233,7 @@ void Exx_LRI_Interface<T, Tdata>::cal_exx_stress(const double& omega, const doub
         { throw std::runtime_error("Exx Hamiltonian unfinished when "+std::string(__FILE__)+" line "+std::to_string(__LINE__)); }
 
 #ifdef __CUDA
+    if(polaron && polaron->integrate) throw std::invalid_argument("adaptive stress unavailable");
     if(polaron) this->cal_exx_force(polaron->cell->nat);
     else
 #endif
@@ -609,6 +610,21 @@ void Exx_LRI_Interface<T, Tdata>::exx_iter_finish(const K_Vectors& kv,
                                   PARAM.inp.out_mat_exx[1], istep, PARAM.inp.out_app_flag, pv);
     }
 
+#ifdef __CUDA
+    if (polaron && PARAM.inp.nspin == 2 && std::getenv("RIRS_SPIN_TRACE")
+        && GlobalV::MY_RANK == 0 && (conv_esolver || !separate_loop))
+    {
+        const int step = separate_loop ? this->two_level_step : (this->two_level_step ? iter : -iter);
+        for (int ik = 0; ik < kv.get_nks(); ++ik)
+        {
+            for (int ib = 0; ib < elec.wg.nc; ++ib)
+            {
+                std::printf("SPIN_BAND,%d,%d,%d,%.15g,%.15g\n", step,
+                            kv.isk[ik], ib + 1, elec.ekb(ik,ib) * ModuleBase::Ry_to_eV, elec.wg(ik,ib));
+            }
+        }
+    }
+#endif
     if (this->info_global.cal_exx && conv_esolver)
     {
         // Kerker mixing does not work for the density matrix.

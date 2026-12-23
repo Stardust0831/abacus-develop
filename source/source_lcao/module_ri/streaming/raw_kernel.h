@@ -1,6 +1,7 @@
 #pragma once
 #include "raw_probe.h"
 #include "sphere_fit.h"
+#include "becke_response.h"
 namespace rirs
 {
 inline Row inverse_metric(GPU& gpu,Row a,int p,const char* label,int rank,Row* spectrum=nullptr)
@@ -60,21 +61,7 @@ inline double partition(Point q,const Points& centers)
         nearest=std::min(nearest,dist.back());
         if(own>=nearest+2.5) return 0;
     }
-    double total=0,weight=0;
-    for(size_t i=0;i<dist.size();++i)
-    {
-        if(dist[i]>=nearest+2.5) continue;
-        double w=1;
-        for(size_t j=0;j<dist.size();++j) if(i!=j && dist[j]<dist[i]+2.5)
-        {
-            double u=(dist[i]-dist[j])/2.5;
-            for(int k=0;k<3;++k) u*=1.5-.5*u*u;
-            w*=.5*(1-u);
-        }
-        if(!i) weight=w;
-        total+=w;
-    }
-    return weight/total;
+    return compact_partition(dist);
 }
 
 }

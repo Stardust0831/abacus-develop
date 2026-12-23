@@ -62,8 +62,10 @@ void benchmark(CV& cv, const Cell& cell, const Orbitals& basis, int lp, double c
     const int nat=cell.nat,m=g.ao.back(),n=alpha*m;
     if(optimized && (nat!=40 || alpha<10 || alpha>16 || lambda<=0))
         throw std::invalid_argument("invalid optimization parameters");
-    if (size!=4 || (nat!=135 && nat!=40 && nat!=5))
-        throw std::invalid_argument("expected Gamma BTO on four ranks");
+    if (size!=4 && !std::getenv("RIRS_ADAPT"))
+        throw std::invalid_argument("nonadaptive BTO benchmark requires four ranks");
+    if (nat!=135 && nat!=40 && nat!=5)
+        throw std::invalid_argument("expected Gamma BTO");
     Point periods=cell.lat0*Point(cell.latvec.e11,cell.latvec.e22,cell.latvec.e33);
     Geometry ideal=g;
     if(!raw) for (Point& pt:ideal.centers)
@@ -135,10 +137,16 @@ void benchmark(CV& cv, const Cell& cell, const Orbitals& basis, int lp, double c
             for(int a=0;a<nat;++a)
                 MPI_Bcast(offsets.data()+alpha*g.ao[a],3*alpha*g.width(a),MPI_DOUBLE,a%size,comm);
             if(!rank && !std::getenv("RIRS_DIRECTION")) transfer(offsets,true);
+            if(std::getenv("RIRS_TEST_CASE"))
+            {
+                MPI_Finalize();
+                std::exit(0);
+            }
         }
         int first=n*rank/size,cols=n*(rank+1)/size-first;
         if(std::getenv("RIRS_ADAPT"))
         {
+            cache->points=pts;
             Row v=fourier(cv,cell,rank,size,true);
             MPI_Allreduce(MPI_IN_PLACE,v.data(),v.size(),MPI_DOUBLE,MPI_SUM,comm);
             Row ev;

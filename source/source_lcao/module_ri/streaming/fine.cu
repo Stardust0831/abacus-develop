@@ -2,6 +2,7 @@
 #include <cublas_v2.h>
 #include <cmath>
 #include <stdexcept>
+#include "ionic.cuh"
 
 __global__ void sample_grid(const double* points,int s,const double* images,
                             const double* tables,double* phi,double* psi)
@@ -78,6 +79,8 @@ extern "C" void fine_batch(cublasHandle_t handle,int n,int m,int p,int s,int cou
     cudaMemset(psi,0,sizeof(double)*s*p);
     sample_grid<<<dim3((s+127)/128,count),128>>>(points,s,images,tables,phi,psi);
     if(n==-1) return;
+    bool ionic=n<-100000;
+    if(ionic) n+=100000;
     bool reverse=n<0;
     if(reverse) n=-n;
     const double one=1,zero=0;
@@ -95,6 +98,16 @@ extern "C" void fine_batch(cublasHandle_t handle,int n,int m,int p,int s,int cou
     {
         if(cublasDgemm(handle,CUBLAS_OP_N,CUBLAS_OP_T,n,s,p,&one,x+n*m,n,psi,s,&zero,o+n*s,n))
             throw std::runtime_error("RHS response");
+        if(ionic)
+        {
+            cudaMemset(rhs,0,(s+3*count)*sizeof(double));
+            ionic_pairs<<<dim3((n+255)/256,s),256>>>(o,o+n*s,points,n,rhs);
+            if(cublasDgemm(handle,CUBLAS_OP_T,CUBLAS_OP_N,s,m,n,&one,o,n,x,n,&zero,phi,s) ||
+               cublasDgemm(handle,CUBLAS_OP_T,CUBLAS_OP_N,s,p,n,&one,o+n*s,n,x+n*m,n,&zero,psi,s))
+                throw std::runtime_error("sample adjoint");
+            ionic_sample<<<dim3((s+127)/128,count),128>>>(points,s,images,tables,phi,psi,rhs+s);
+            return;
+        }
         response<<<dim3((n+255)/256,s),256>>>(o,o+n*s,points,n);
         if(cublasDgemm(handle,CUBLAS_OP_N,CUBLAS_OP_N,n,m,s,&one,o,n,phi,s,&one,rhs,n))
             throw std::runtime_error("AO response");

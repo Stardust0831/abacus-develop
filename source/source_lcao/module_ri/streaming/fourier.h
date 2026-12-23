@@ -11,11 +11,12 @@ inline double error(const Row& a,const Row& b)
 }
 
 template<class CV,class Cell>
-Row fourier(CV& cv,const Cell& cell,int rank,int size,bool production)
+Row fourier(CV& cv,const Cell& cell,int rank,int size,bool production,const Row* adjoint)
 {
     GPU gpu;
     Geometry g(cell,cv,60);
     const int p=g.aux.back();
+    Row gradient(3*cell.nat);
     const double step=2*M_PI/(2*cell.lat0),omega=.11;
     const auto& basis=cv.raw_basis(false);
     for(int t=0;t<3;++t)
@@ -144,9 +145,35 @@ Row fourier(CV& cv,const Cell& cell,int rank,int size,bool production)
                 double weight=std::sqrt(q?(-4*M_PI*std::expm1(-q/(4*omega*omega))/q):M_PI/(omega*omega));
                 for(int i=0;i<2*p;++i) chi[i+2*p*k]*=weight;
             }
-            part=gpu.multiply(p,p,2*n,chi,chi,true);
-            for(size_t i=0;i<V.size();++i) V[i]+=part[i];
+            if(adjoint)
+            {
+                auto back=gpu.multiply(p,2*n,p,*adjoint,chi);
+                #pragma omp parallel for
+                for(int a=0;a<cell.nat;++a)
+                {
+                    Point change;
+                    for(int k=0;k<n;++k)
+                    {
+                        double phase=0;
+                        for(int i=g.aux[a];i<g.aux[a+1];++i)
+                        {
+                            int j=i+2*p*k;
+                            phase+=back[j]*chi[j+p]-back[j+p]*chi[j];
+                        }
+                        change+=2*step*phase*dirs[start+k];
+                    }
+                    gradient[3*a]+=change.x;
+                    gradient[3*a+1]+=change.y;
+                    gradient[3*a+2]+=change.z;
+                }
+            }
+            else
+            {
+                part=gpu.multiply(p,p,2*n,chi,chi,true);
+                for(size_t i=0;i<V.size();++i) V[i]+=part[i];
+            }
         }
+        if(adjoint) return gradient;
         if(production) return V;
         std::printf("FOURIER,%d,%.12g,%.12g,%.12g,%.12g,%.12g\n",limit,step*limit,error(M,ref),error(V,before),error(V,old),error(M,mbefore));
         inverse_metric(gpu,M,p,"M",0);

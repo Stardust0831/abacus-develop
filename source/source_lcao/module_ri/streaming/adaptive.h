@@ -2,7 +2,11 @@
 #include "benchmark.h"
 namespace rirs {
 // Return F=tr(Z^T G Z V^-1) and half its derivative before spin and sign.
-inline double adaptive(Kernel& k,GPU& gpu,const Row& d,Row* gradient)
+struct IonicBars
+{
+    Row x,v,xd;
+};
+inline double adaptive(Kernel& k,GPU& gpu,const Row& d,Row* gradient,IonicBars* bars=nullptr)
 {
     int rank;
     MPI_Comm_rank(k.comm,&rank);
@@ -25,6 +29,15 @@ inline double adaptive(Kernel& k,GPU& gpu,const Row& d,Row* gradient)
     Row squared=a;
     for(double& t:squared) t*=t;
     auto b=solve.solve(a,gpu.multiply(n,p,n,squared,z),idx,n,p,lambda);
+    if(bars)
+    {
+        auto zv=gpu.multiply(n,p,p,z,k.kernel,true);
+        auto tmp=gpu.multiply(n,p,n,squared,zv);
+        Row zt(n*p);
+        for(int i=0;i<n;++i) for(int j=0;j<p;++j) zt[j+p*i]=zv[i+n*j];
+        bars->v=gpu.multiply(p,p,n,zt,tmp);
+        for(auto& t:bars->v) t=-t;
+    }
     Row().swap(squared);
     auto bz=gpu.multiply(n,n,p,b,z,true);
     for(int j=0;j<n;++j) for(int i=0;i<n;++i)
@@ -39,6 +52,13 @@ inline double adaptive(Kernel& k,GPU& gpu,const Row& d,Row* gradient)
     k.integrate(xd,back,true);
     MPI_Allreduce(MPI_IN_PLACE,back.data(),back.size(),MPI_DOUBLE,MPI_SUM,k.comm);
     auto u=gpu.multiply(n,m,n,w,k.x);
+    if(bars)
+    {
+        auto dx=u;
+        for(size_t i=0;i<u.size();++i) dx[i]=4*(u[i]+back[i]);
+        bars->x=gpu.multiply(n,m,m,dx,d);
+        bars->xd=std::move(xd);
+    }
     for(size_t i=0;i<u.size();++i) u[i]+=2*back[i];
     Row xt(m*n);
     for(int j=0;j<m;++j) for(int i=0;i<n;++i) xt[j+m*i]=k.x[i+n*j];

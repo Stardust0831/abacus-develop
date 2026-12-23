@@ -1,0 +1,46 @@
+#pragma once
+#include <algorithm>
+#include <vector>
+
+namespace rirs {
+inline double compact_partition(const std::vector<double>& r, std::vector<double>* grad=nullptr)
+{
+    const double nearest=*std::min_element(r.begin(),r.end());
+    if(grad) grad->assign(r.size(),0.);
+    if(r[0]>=nearest+2.5) return 0;
+    std::vector<double> weights(r.size());
+    double total=0;
+    auto factor=[](double difference,double& derivative){
+        double u=difference/2.5;
+        derivative=-.2;
+        for(int k=0;k<3;++k)
+        {
+            derivative*=1.5*(1-u*u);
+            u*=1.5-.5*u*u;
+        }
+        return .5*(1-u);
+    };
+    for(size_t i=0;i<r.size();++i) if(r[i]<nearest+2.5)
+    {
+        double w=1,unused;
+        for(size_t j=0;j<r.size();++j) if(i!=j && r[j]<r[i]+2.5)
+            w*=factor(r[i]-r[j],unused);
+        weights[i]=w;
+        total+=w;
+    }
+    const double own=weights[0]/total;
+    if(grad) for(size_t i=0;i<r.size();++i) if(weights[i])
+    {
+        double adj=((i==0)-own)*weights[i]/total;
+        for(size_t j=0;j<r.size();++j) if(i!=j && r[j]<r[i]+2.5)
+        {
+            double slope;
+            double f=factor(r[i]-r[j],slope);
+            double change=adj*slope/f;
+            (*grad)[i]+=change;
+            (*grad)[j]-=change;
+        }
+    }
+    return own;
+}
+}

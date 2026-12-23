@@ -33,6 +33,45 @@ template<class CV,class Cell,class Basis,class Ex>
 void differentiate(Kernel& k,CV& cv,const Cell& cell,const Basis& basis,double cutoff,Ex& ex)
 {
     if(k.differentiated) return;
+    if(k.integrate)
+    {
+        int rank,size;
+        MPI_Comm_rank(k.comm,&rank);
+        MPI_Comm_size(k.comm,&size);
+        Geometry g(cell,cv,60.);
+        GPU gpu;
+        const int n=k.points.size(),m=g.ao.back(),alpha=n/m;
+        Row sum(3*cell.nat);
+        for(const auto& d:k.densities)
+        {
+            IonicBars bars;
+            Row h;
+            adaptive(k,gpu,d,&h,&bars);
+            auto dv=fourier(cv,cell,rank,size,true,&bars.v);
+            Row tmp(n*m),force(3*cell.nat);
+            fine_rhs(basis,cv.raw_basis(true),g,bars.xd,n,rank,size,tmp,nullptr,nullptr,true,&force);
+            for(int a=rank;a<cell.nat;a+=size)
+                for(size_t j=0;j<g.images.size();++j)
+                {
+                    int b=g.images[j].first;
+                    Point grad;
+                    for(int i=alpha*g.ao[a];i<alpha*g.ao[a+1];++i)
+                    {
+                        Point delta=k.points[i]-g.centers[j];
+                        if(delta.norm()<cutoff)
+                            evaluate(basis[g.type[b]],delta,bars.x.data()+i+n*g.ao[b],n,&grad);
+                    }
+                    force[3*b]+=grad.x; force[3*b+1]+=grad.y; force[3*b+2]+=grad.z;
+                    force[3*a]-=grad.x; force[3*a+1]-=grad.y; force[3*a+2]-=grad.z;
+                }
+            for(size_t i=0;i<sum.size();++i) sum[i]+=(k.densities.size()==1?-2.:-1.)*(force[i]-dv[i]);
+        }
+        MPI_Allreduce(MPI_IN_PLACE,sum.data(),sum.size(),MPI_DOUBLE,MPI_SUM,k.comm);
+        ex.force_exx.create(cell.nat,3);
+        std::copy(sum.begin(),sum.end(),ex.force_exx.c);
+        k.differentiated=true;
+        return;
+    }
     if(std::getenv("RIRS_RAW")) throw std::invalid_argument("raw energy only");
     if(std::getenv("RIRS_LBFGS")) throw std::invalid_argument("optimized grids are energy-only");
     if(k.dunlap) throw std::invalid_argument("Dunlap derivatives unavailable");

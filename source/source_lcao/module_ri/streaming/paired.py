@@ -9,13 +9,55 @@ import subprocess
 root = Path.cwd()
 key = "rirs-" + secrets.token_hex(16)
 grid = bytearray()
+checkpoint = os.environ.get("RIRS_TEST_CASE") == "spin-restart"
+stages = ["write","both","charge"] if checkpoint else ["dist"]
 with socket.socket(socket.AF_UNIX) as listener:
     listener.bind("\0" + key)
     listener.listen(1)
     listener.settimeout(5)
-    for ideal, case in [(True, "BaTiO3-40"), (False, "BaTiO3-40-dist")]:
-        folder = root / (os.environ["SLURM_JOB_ID"] + "-" + case)
+    for stage in ["ideal"] + stages:
+        ideal = stage == "ideal"
+        case = "BaTiO3-40" if ideal else "BaTiO3-40-dist"
+        name = case if ideal or not checkpoint else stage
+        folder = root / (os.environ["SLURM_JOB_ID"] + "-" + name)
         shutil.copytree(root / "cases" / case, folder)
+        if not ideal and "RIRS_TEST_CASE" in os.environ:
+            test=os.environ["RIRS_TEST_CASE"]
+            if checkpoint:
+                with (folder/"INPUT").open("a") as f:
+                    f.write("\nnspin 2\nnupdown 2\nexx_hybrid_step 1\nexx_mixing_beta 0.8\n")
+                    if stage=="write":
+                        snapshot = folder/"OUT.ABACUS"
+                        f.write("out_mat_exx 1 17\nout_app_flag 0\n")
+                    else:
+                        f.write(f"init_chg file\nread_file_dir {snapshot}/\n")
+                        if stage=="both":
+                            f.write("init_exx file\n")
+            if test in ("plus","minus","translate"):
+                path=folder/"STRU"
+                lines=path.read_text().splitlines()
+                for species in (["Ba","Ti","O"] if test=="translate" else ["Ti"]):
+                    start=lines.index(species)+3
+                    for i in range(start,start+(int(lines[start-1]) if test=="translate" else 1)):
+                        row=lines[i].split()
+                        delta={"plus":.001,"minus":-.001,"translate":.023}[test]
+                        row[0]=str(float(row[0])+delta/(15.1*.529177210903))
+                        lines[i]=" ".join(row)
+                path.write_text("\n".join(lines)+"\n")
+            if test in ("force","translate","spin"):
+                with (folder/"INPUT").open("a") as f:
+                    f.write("\ncal_force 1\n")
+                    if test=="spin":
+                        f.write("nspin 2\nnupdown 2\n")
+                        if "RIRS_SPIN_SOURCE" in os.environ:
+                            snapshot = root / os.environ["RIRS_SPIN_SOURCE"] / "OUT.ABACUS"
+                            for file in ("ABACUS-CHARGE-DENSITY.restart", "hrs1_exx.csr", "hrs2_exx.csr"):
+                                if not (snapshot/file).is_file():
+                                    raise FileNotFoundError(snapshot/file)
+                            f.write(f"init_chg file\ninit_exx file\nread_file_dir {snapshot}/\n")
+                            f.write("exx_separate_loop 0\nout_mat_exx 1 17\nout_app_flag 0\n")
+                        if "RIRS_EXX_BETA" in os.environ:
+                            f.write("exx_mixing_beta "+os.environ["RIRS_EXX_BETA"]+"\n")
         if "RIRS_EXTENT" in os.environ:
             with (folder / "INPUT").open("a") as f:
                 f.write("\nexx_ccp_rmesh_times "+os.environ["RIRS_EXTENT"]+"\n")
@@ -26,7 +68,7 @@ with socket.socket(socket.AF_UNIX) as listener:
         env.pop("RIRS_IDEAL", None)
         if ideal:
             env["RIRS_IDEAL"] = "1"
-        cmd = ["mpirun", "-np", "4", "--map-by", env["MAP_OPT"],
+        cmd = ["mpirun", "-np", env["SLURM_NTASKS"], "--map-by", env["MAP_OPT"],
                str(root / "build" / "abacus_std_gpu")]
         with (folder / "stdout").open("w") as log, subprocess.Popen(
             cmd, cwd=folder, env=env, stdout=log
