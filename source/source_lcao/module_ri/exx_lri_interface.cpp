@@ -256,6 +256,9 @@ Exx_LRI_Interface<T, Tdata>::prepare_exx_density(
     const ModuleBase::Vector3<double> *source_A,
     const bool mix_density)
 {
+#ifdef __CUDA
+    if (polaron && polaron->bloch) return rirs::occupied_density<Tdata>(*polaron->bloch,ucell,kv,dmk,pv,nspin);
+#endif
     std::vector<std::vector<T>> restored_storage;
     const std::vector<std::vector<T>>* restored = &dmk;
     if (this->exx_spacegroup_symmetry)
@@ -271,11 +274,7 @@ Exx_LRI_Interface<T, Tdata>::prepare_exx_density(
     }
     else
     {
-        matrices.reserve(restored->size());
-        for (const std::vector<T> &block : *restored)
-        {
-            matrices.push_back(&block);
-        }
+        for (const std::vector<T> &block : *restored) matrices.push_back(&block);
     }
     std::vector<std::map<TA, std::map<TAC, RI::Tensor<Tdata>>>> density = RI_2D_Comm::split_m2D_ktoR<Tdata>(
         ucell, *this->exx_ptr->p_kv, matrices, pv.para_2d(), nspin, this->exx_spacegroup_symmetry);

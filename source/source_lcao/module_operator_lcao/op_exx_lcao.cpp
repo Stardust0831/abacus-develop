@@ -332,50 +332,43 @@ OperatorEXX<OperatorLCAO<TK, TR>>::OperatorEXX(HS_Matrix_K<TK>* hsk_in,
         }
 
         if (this->restart)
-        { ///  Now only Hexx depends on DM, so we can directly read Hexx to reduce the computational cost.
-            /// If other operators depends on DM, we can also read DM and then calculate the operators to save the
-            /// memory to store operator terms.
-
-            if (this->add_hexx_type == Add_Hexx_Type::R)
+        {
+            // Both real-space and direct k-space assembly consume the saved R blocks.
+            const std::string restart_HR_dir = PARAM.globalv.global_readin_dir;
+            int all_exist = 1;
+            for (int is = 0; is < PARAM.inp.nspin; ++is)
             {
-                // read in Hexx(R) from the directory specified by read_file_dir.
-                // Only the CSR format (with E_exx embedded in the header) is supported.
-                const std::string restart_HR_dir = PARAM.globalv.global_readin_dir;
-                int all_exist = 1;
-                for (int is = 0; is < PARAM.inp.nspin; ++is)
+                std::ifstream ifs(restart_HR_dir + ModuleIO::exx_csr_filename(is, false, -1));
+                if (!ifs)
                 {
-                    std::ifstream ifs(restart_HR_dir + ModuleIO::exx_csr_filename(is, false, -1));
-                    if (!ifs)
-                    {
-                        all_exist = 0;
-                        break;
-                    }
+                    all_exist = 0;
+                    break;
                 }
-                // Add MPI communication to synchronize all_exist across processes
+            }
+            // Add MPI communication to synchronize all_exist across processes
 #ifdef __MPI
-                Parallel_Reduce::reduce_min(all_exist);
+            Parallel_Reduce::reduce_min(all_exist);
 #endif
-                if (!all_exist)
+            if (!all_exist)
+            {
+                ModuleBase::WARNING_QUIT("OperatorEXX",
+                    "init_exx = file but hrs{is}_exx.csr is missing under " + restart_HR_dir);
+            }
+            double eexx_read = 0.0;
+            if (exx_info_ptr->info_ri.real_number)
+            {
+                ModuleIO::read_Hexxs_csr(restart_HR_dir, ucell, PARAM.inp.nspin, PARAM.globalv.nlocal, *Hexxd, eexx_read);
+                if (this->exd != nullptr)
                 {
-                    ModuleBase::WARNING_QUIT("OperatorEXX",
-                        "init_exx = file but hrs{is}_exx.csr is missing under " + restart_HR_dir);
+                    this->exd->set_hexx_loaded(eexx_read);
                 }
-                double eexx_read = 0.0;
-                if (exx_info_ptr->info_ri.real_number)
+            }
+            else
+            {
+                ModuleIO::read_Hexxs_csr(restart_HR_dir, ucell, PARAM.inp.nspin, PARAM.globalv.nlocal, *Hexxc, eexx_read);
+                if (this->exc != nullptr)
                 {
-                    ModuleIO::read_Hexxs_csr(restart_HR_dir, ucell, PARAM.inp.nspin, PARAM.globalv.nlocal, *Hexxd, eexx_read);
-                    if (this->exd != nullptr)
-                    {
-                        this->exd->set_hexx_loaded(eexx_read);
-                    }
-                }
-                else
-                {
-                    ModuleIO::read_Hexxs_csr(restart_HR_dir, ucell, PARAM.inp.nspin, PARAM.globalv.nlocal, *Hexxc, eexx_read);
-                    if (this->exc != nullptr)
-                    {
-                        this->exc->set_hexx_loaded(eexx_read);
-                    }
+                    this->exc->set_hexx_loaded(eexx_read);
                 }
             }
         }

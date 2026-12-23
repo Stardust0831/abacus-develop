@@ -1,6 +1,7 @@
 #ifndef ABACUS_RIRS_BLOCH_EXCHANGE_H
 #define ABACUS_RIRS_BLOCH_EXCHANGE_H
 #include "transfer_fit.h"
+#include "source_lcao/module_ri/ri_2d_comm.h"
 #include <RI/global/Tensor.h>
 
 namespace rirs
@@ -279,5 +280,22 @@ struct BlochExchange
         report("force",elapsed,before);
     }
 };
+
+// Broyden charge extrapolation can have negative occupations and make the
+// occupied-product Gram indefinite. Build it from the current SCF orbitals.
+template<class Tdata,class T>
+std::vector<std::map<int,std::map<Image,RI::Tensor<Tdata>>>>
+occupied_density(const BlochExchange& ex,const UnitCell& cell,const K_Vectors& kv,
+                 const std::vector<std::vector<T>>& dmk,const Parallel_Orbitals& pv,int nspin)
+{
+    std::vector<const std::vector<T>*> matrices;
+    for (const std::vector<T>& block:dmk) matrices.push_back(&block);
+    // Explicit Direct lists do not populate nmp. Only R=0 is needed on
+    // a one-cell mesh, where its complex coefficient has no Fourier phase.
+    const Parallel_Blkcyclic& distribution=pv.para_2d();
+    if (ex.mesh.count==1)
+        return RI_2D_Comm::split_m2D_ktoR_gamma<Tdata>(cell,matrices,distribution,nspin);
+    return RI_2D_Comm::split_m2D_ktoR<Tdata>(cell,kv,matrices,distribution,nspin,false);
+}
 }
 #endif
