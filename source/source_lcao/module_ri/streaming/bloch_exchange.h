@@ -63,7 +63,14 @@ struct BlochExchange
     TransferFit fit;
     Points points;
     Matrix xk;
-    std::vector<Matrix> densities;
+    struct SpinState
+    {
+        Matrix density;
+        Row forward;
+        Matrix back;
+    };
+    std::vector<SpinState> states;
+    bool keep_integrals;
     int alpha;
     double cutoff;
     const UnitCell* cell;
@@ -71,8 +78,9 @@ struct BlochExchange
 
     template<class CV,class Basis>
     BlochExchange(CV& cv,const UnitCell& lattice,const Basis& basis,int lp,double radius,
-                  MPI_Comm comm,const Mesh& mesh_in,double omega)
-        : mesh(mesh_in), g(lattice,cv,60.), fine(g,mesh,cv.raw_basis(true)), fit(comm), cutoff(radius), cell(&lattice)
+                  MPI_Comm comm,const Mesh& mesh_in,double omega,bool real_density,bool want_force)
+        : mesh(mesh_in), g(lattice,cv,60.), fine(g,mesh,cv.raw_basis(true),real_density), fit(comm),
+          keep_integrals(want_force), cutoff(radius), cell(&lattice)
     {
         const long long before=writes();
         const double tic=barrier(comm);
@@ -132,8 +140,8 @@ struct BlochExchange
         fit.prepare(cv,lattice,mesh,p);
         const double elapsed=barrier(comm)-tic;
         if (!fit.rank)
-            std::printf("RIRS_BLOCH,N=%d,k0=%.12g %.12g %.12g,m=%d,n=%d,p=%d,images=%zu\n",
-                        mesh.count,mesh.origin.x,mesh.origin.y,mesh.origin.z,m,n,p,fine.shifts.size());
+            std::printf("RIRS_BLOCH,N=%d,k0=%.12g %.12g %.12g,m=%d,n=%d,p=%d,images=%zu,components=%d\n",
+                        mesh.count,mesh.origin.x,mesh.origin.y,mesh.origin.z,m,n,p,fine.shifts.size(),fine.components);
         report("prepare",elapsed,before);
     }
 
@@ -181,8 +189,9 @@ struct BlochExchange
     }
 
     template<class CV,class Basis>
-    double exchange(GPU& gpu,CV& cv,const Basis& basis,const Matrix& density,Matrix& h,Row* forces)
+    double exchange(GPU& gpu,CV& cv,const Basis& basis,SpinState& state,Matrix& h,Row* forces)
     {
+        const Matrix& density=state.density;
         const int n=points.size();
         const int m=g.ao.back();
         const int p=g.aux.back();
@@ -192,11 +201,30 @@ struct BlochExchange
         const Matrix ak=gpu.product(n,n,m,count,yk,xk,false,true,1.);
         Matrix a=gpu.transform(mesh,ak,true);
         const Matrix y=gpu.transform(mesh,yk,true);
-        Matrix rhs=fine.integrate(basis,aux,mesh,g,y,nullptr,nullptr,fit.rank,fit.size);
-        Parallel_Common::reduce_data(rhs.data(),rhs.size(),fit.comm);
+        // Each spin's last SCF update owns both reduced grid contractions.
+        // Forces still need the metric response and the ionic grid adjoint.
+        const bool reuse=forces && !state.forward.empty();
+        Matrix rhs;
+        if (reuse) rhs.assign(state.forward.begin(),state.forward.end());
+        else
+        {
+            rhs=fine.integrate(basis,aux,mesh,g,y,nullptr,nullptr,fit.rank,fit.size);
+            Parallel_Common::reduce_data(rhs.data(),rhs.size(),fit.comm);
+            if (keep_integrals && !forces)
+            {
+                // The forward integrand is |O|^2 times real auxiliary samples.
+                state.forward.resize(rhs.size());
+                for (size_t i=0; i<rhs.size(); ++i) state.forward[i]=rhs[i].real();
+            }
+        }
         const double value=fit.solve(gpu,mesh,cv,*cell,n,p,a,rhs,forces);
-        Matrix back=fine.integrate(basis,aux,mesh,g,y,&rhs,nullptr,fit.rank,fit.size);
-        Parallel_Common::reduce_data(back.data(),back.size(),fit.comm);
+        Matrix temporary;
+        Matrix& back=keep_integrals?state.back:temporary;
+        if (!reuse)
+        {
+            back=fine.integrate(basis,aux,mesh,g,y,&rhs,nullptr,fit.rank,fit.size);
+            Parallel_Common::reduce_data(back.data(),back.size(),fit.comm);
+        }
         const Matrix wk=gpu.transform(mesh,a,false);
         Matrix u=gpu.product(n,m,n,count,wk,xk,false,false,1.);
         const Matrix bk=gpu.transform(mesh,back,false);
@@ -233,7 +261,8 @@ struct BlochExchange
         const int nat=g.type.size();
         const double spin=ds.size()==1?2.:1.;
         GPU gpu;
-        densities.clear();
+        states.clear();
+        states.resize(ds.size());
         differentiated=false;
         ex.Hexxs.clear();
         ex.Hexxs.resize(ds.size());
@@ -254,9 +283,9 @@ struct BlochExchange
                             d[g.ao[a]+i+m*(g.ao[b]+j+m*r)]+=phase*right.second(i,j);
                 }
             Parallel_Common::reduce_data(d.data(),d.size(),fit.comm);
-            densities.push_back(gpu.transform(mesh,d,false));
+            states[s].density=gpu.transform(mesh,d,false);
             Matrix h;
-            const double value=exchange(gpu,cv,basis,densities.back(),h,nullptr);
+            const double value=exchange(gpu,cv,basis,states[s],h,nullptr);
             if (!std::isfinite(value)) throw std::runtime_error("nonfinite Bloch exchange energy");
             ex.Eexx-=spin*value;
             for (int r=0; r<mesh.count; ++r)
@@ -297,9 +326,9 @@ struct BlochExchange
         Row forces(3*nat);
         GPU gpu;
         Matrix unused;
-        for (const Matrix& density:densities) exchange(gpu,cv,basis,density,unused,&forces);
+        for (SpinState& state:states) exchange(gpu,cv,basis,state,unused,&forces);
         Parallel_Common::reduce_data(forces.data(),forces.size(),fit.comm);
-        const double factor=densities.size()==1?-2.:-1.;
+        const double factor=states.size()==1?-2.:-1.;
         ex.force_exx.create(nat,3);
         for (size_t i=0; i<forces.size(); ++i) ex.force_exx.c[i]=factor*forces[i];
         differentiated=true;

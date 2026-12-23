@@ -62,9 +62,16 @@ TEST(BlochGrid, DistinguishesTwistedAndUnpairedMeshes)
     EXPECT_NEAR(boundary.real(),-1.,1.e-14);
     EXPECT_NEAR(boundary.imag(),0.,1.e-14);
     EXPECT_TRUE(mp.real_boundary());
+    EXPECT_EQ(mp.components(true),2);
+    EXPECT_EQ(mp.components(false),2);
+    const rirs::Point gamma;
+    const rirs::Mesh periodic(dims,gamma);
+    EXPECT_EQ(periodic.components(true),1);
+    EXPECT_EQ(periodic.components(false),2);
     const rirs::CellIndex one={1,1,1};
     const rirs::Mesh quarter(one,first);
     EXPECT_FALSE(quarter.real_boundary());
+    EXPECT_EQ(quarter.components(false),2);
     const rirs::Complex twist=rirs::Mesh::phase(quarter.origin,one);
     EXPECT_NEAR(twist.imag(),-1.,1.e-14);
 }

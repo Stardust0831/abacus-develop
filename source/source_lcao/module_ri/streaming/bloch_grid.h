@@ -14,10 +14,12 @@ struct ImageGrid
     Matrix twist;
     std::vector<Row> points;
     Samples samples;
+    int components;
 
     template<class Aux>
-    ImageGrid(const Geometry& g,const Mesh& mesh,const Aux& aux) : orbitals(g)
+    ImageGrid(const Geometry& g,const Mesh& mesh,const Aux& aux,bool real_density) : orbitals(g)
     {
+        components=mesh.components(real_density);
         const int nat=g.type.size();
         points.resize(nat);
         shifts.push_back({0,0,0});
@@ -87,10 +89,13 @@ struct ImageGrid
         Matrix out(forces?0:size_t(n)*width*mesh.count);
         Row response(3*orbitals.type.size());
         Row* gradient=forces?&response:nullptr;
+        const size_t input_width=bar?mw+pw:mw;
+        Row x(size_t(n)*input_width);
+        const size_t output_size=forces?0:size_t(n)*cols;
+        Row rhs(output_size);
         for (int l=group; l<mesh.count; l+=groups)
         {
-            Row x(size_t(n)*(bar?mw+pw:mw));
-            for (int part=0; part<2; ++part)
+            for (int part=0; part<components; ++part)
             {
                 double magnitude=0;
                 for (size_t j=0; j<shifts.size(); ++j)
@@ -110,7 +115,6 @@ struct ImageGrid
                             x[i+size_t(n)*(mw+p*j)]=(*bar)[i+size_t(n)*p*r].real();
                 }
                 if (magnitude==0) continue;
-                Row rhs(forces?0:size_t(n)*cols);
                 const bool reverse=bar!=nullptr;
                 fine_rhs<true>(basis,aux,orbitals,x,n,local_rank,local_size,rhs,&points,reverse,gradient,&samples);
                 if (forces) continue;

@@ -174,6 +174,13 @@ struct Mesh
             if (entries!=1) throw std::invalid_argument("incomplete or repeated RI-RS spin mesh");
     }
 
+    // A cyclic convolution of real input blocks is real in the untwisted
+    // gauge. Shifted meshes retain both components even for a real density.
+    int components(bool real_density) const
+    {
+        return real_density && origin.norm2()==0. ? 1 : 2;
+    }
+
     bool real_boundary() const
     {
         for (int j=0; j<3; ++j)

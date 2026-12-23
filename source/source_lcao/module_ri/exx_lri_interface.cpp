@@ -115,7 +115,7 @@ void Exx_LRI_Interface<T, Tdata>::cal_exx_ions(const UnitCell& ucell, const Inpu
             const double omega=rirs::screening(ex.coulomb_settings);
             const rirs::Mesh mesh=rirs::exchange_mesh(*ex.p_kv,input,std::is_same<Tdata,double>::value);
             polaron->bloch=std::make_shared<rirs::BlochExchange>(ex.exx_objs.begin()->second.cv,ucell,ex.lcaos,
-                                                               ex.abfs_Lmax_,cutoff,ex.mpi_comm,mesh,omega);
+                ex.abfs_Lmax_,cutoff,ex.mpi_comm,mesh,omega,std::is_same<Tdata,double>::value,input.cal_force);
         }
     }
     else

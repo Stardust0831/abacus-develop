@@ -106,6 +106,8 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
     Buffer map;
     Buffer packed;
     const bool local=std::getenv("RIRS_COMPACT");
+    const bool profile=bloch_samples && std::getenv("RIRS_PROFILE");
+    size_t peak=0;
     long long selected_columns=0;
     long long total_columns=0;
     long long selected_aux=0;
@@ -114,7 +116,14 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
     long long total_images=0;
     dt.load(tables);
     dx.load(x);
-    if(!forces) dr.load(rhs);
+    if (bloch_samples && !forces)
+    {
+        // Each translation starts at zero and overwrites the host result.
+        dr.reserve(rhs.size());
+        if (cudaMemset(dr.data,0,rhs.size()*sizeof(double))!=cudaSuccess)
+            throw std::runtime_error("cannot clear the Bloch grid accumulator");
+    }
+    else if (!forces) dr.load(rhs);
     const GridPlan& plan=grid_plan();
     const int nr=plan.nr;
     const int na=plan.na;
@@ -245,6 +254,24 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
             if(forces) dr.reserve(s+3*image_atoms.size());
             const int mode=forces?-100000-n:reverse?-n:n;
             const int count=sampled?-image_count:image_count;
+            if (profile)
+            {
+                const size_t fields=sizeof(double)*(phi.capacity+psi.capacity);
+                const size_t other=sizeof(double)*(dt.capacity+di.capacity+dq.capacity+dx.capacity
+                                   +dr.capacity+o.capacity+map.capacity+packed.capacity);
+                const size_t held=samples_gpu->cached+fields+other;
+                if (held>peak)
+                {
+                    peak=held;
+                    size_t free_memory=0;
+                    size_t total_memory=0;
+                    if (cudaMemGetInfo(&free_memory,&total_memory)!=cudaSuccess)
+                        throw std::runtime_error("cannot read RI-RS memory profile");
+                    const char* phase=forces?"force":reverse?"reverse":"forward";
+                    const size_t used=total_memory-free_memory;
+                    std::printf("RIRS_MEMORY,%s,%d,%zu,%zu,%zu,%zu\n",phase,rank,samples_gpu->cached,fields,other,used);
+                }
+            }
             batch(h,mode,m,p,s,count,dq.data,di.data,dt.data,orbitals.data,auxiliary.data,dx.data,o.data,
                   dr.data,map.data,active,packed.data,false);
             if(forces)
