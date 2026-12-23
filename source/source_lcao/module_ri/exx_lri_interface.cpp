@@ -135,6 +135,12 @@ void Exx_LRI_Interface<T, Tdata>::cal_exx_ions(const UnitCell& ucell, const Inpu
                 for(int i=0;i<744;++i) for(int j=0;j<744;++j)
                     delta[i+744*j]=std::sin((i+1.)*(j+1.))/744.;
                 rirs::GPU gpu;
+                if(std::getenv("RIRS_PROFILE"))
+                {
+                    rirs::grid_scan(*polaron,gpu,d);
+                    MPI_Finalize();
+                    std::exit(0);
+                }
                 auto start=MPI_Wtime();
                 auto v=rirs::adaptive(*polaron,gpu,d,&h);
                 double exact=2*std::inner_product(h.begin(),h.end(),delta.begin(),0.);

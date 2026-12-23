@@ -13,6 +13,12 @@ struct Buffer
     Buffer(const Buffer&) = delete;
     Buffer& operator=(const Buffer&) = delete;
     ~Buffer() { cudaFree(data); }
+    void clear()
+    {
+        cudaFree(data);
+        data=nullptr;
+        capacity=0;
+    }
     void reserve(size_t n)
     {
         if (capacity>=n) return;
@@ -41,7 +47,38 @@ class GPU
         if (cublasCreate(&handle)!=CUBLAS_STATUS_SUCCESS) throw std::runtime_error("cuBLAS init");
     }
     ~GPU() { cublasDestroy(handle); }
-    Row multiply(int m,int n,int k,const Row& left,const Row& right,bool transpose=false)
+    void clear() { a.clear(); b.clear(); c.clear(); }
+    // Accumulate the reciprocal-space blocks without transferring p*p per block.
+    void accumulate_outer(int p,int k,const Row& block,bool first)
+    {
+        a.load(block);
+        c.reserve(size_t(p)*p);
+        const double one=1,beta=first?0.:1.;
+        if(cublasDgemm(handle,CUBLAS_OP_N,CUBLAS_OP_T,p,p,k,&one,a.data,p,a.data,p,
+                       &beta,c.data,p)!=CUBLAS_STATUS_SUCCESS)
+            throw std::runtime_error("reciprocal metric accumulation");
+    }
+    void download(Row& out)
+    {
+        if(c.capacity<out.size() ||
+           cudaMemcpy(out.data(),c.data,out.size()*sizeof(double),cudaMemcpyDeviceToHost)!=cudaSuccess)
+            throw std::runtime_error("RI-RS GPU download failed");
+    }
+    void load_left(const Row& left) { a.load(left); }
+    Row apply_left(int p,int k,const Row& block)
+    {
+        b.load(block);
+        c.reserve(block.size());
+        const double one=1,zero=0;
+        if(cublasDgemm(handle,CUBLAS_OP_N,CUBLAS_OP_N,p,k,p,&one,a.data,p,b.data,p,
+                       &zero,c.data,p)!=CUBLAS_STATUS_SUCCESS)
+            throw std::runtime_error("reciprocal metric adjoint");
+        Row result(block.size());
+        download(result);
+        return result;
+    }
+    Row multiply(int m,int n,int k,const Row& left,const Row& right,bool transpose=false,
+                 bool transpose_left=false)
     {
         if (left.size()!=size_t(m)*k || right.size()!=size_t(n)*k)
             throw std::invalid_argument("RI-RS GEMM shape");
@@ -50,8 +87,8 @@ class GPU
         Row out(size_t(m)*n);
         c.reserve(out.size());
         const double one=1,zero=0;
-        if (cublasDgemm(handle,CUBLAS_OP_N,transpose?CUBLAS_OP_T:CUBLAS_OP_N,
-                        m,n,k,&one,a.data,m,b.data,transpose?n:k,&zero,c.data,m)!=CUBLAS_STATUS_SUCCESS
+        if (cublasDgemm(handle,transpose_left?CUBLAS_OP_T:CUBLAS_OP_N,transpose?CUBLAS_OP_T:CUBLAS_OP_N,
+                        m,n,k,&one,a.data,transpose_left?k:m,b.data,transpose?n:k,&zero,c.data,m)!=CUBLAS_STATUS_SUCCESS
             || cudaMemcpy(out.data(),c.data,out.size()*sizeof(double),cudaMemcpyDeviceToHost)!=cudaSuccess)
             throw std::runtime_error("RI-RS GEMM failed");
         return out;

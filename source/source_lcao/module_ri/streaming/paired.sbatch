@@ -18,6 +18,22 @@ if [[ -n ${RIRS_FINE:-} ]]; then
     nvcc -arch=sm_70 -O3 -shared -Xcompiler -fPIC "$d/fine.cu" -lcublas -o "$RIRS_LIB"
 fi
 export OMP_NUM_THREADS=7 OPENBLAS_NUM_THREADS=1 MAP_OPT
+if [[ -n ${RIRS_MONITOR:-} ]]; then
+    nvidia-smi --query-gpu=timestamp,index,uuid,memory.used,memory.total --format=csv,noheader,nounits -lms 500 > "$SLURM_JOB_ID-gpu.csv" &
+    gpu=$!
+    (
+        while true; do
+            ps -u "$USER" -o pid=,rss=,comm= | while read -r pid kib comm; do
+                if [[ $comm == abacus_std_gpu && $(readlink /proc/$pid/cwd) == "$PWD/$SLURM_JOB_ID-"* ]]; then
+                    printf '%s,%s,%s\n' "$EPOCHREALTIME" "$pid" "$kib"
+                fi
+            done
+            sleep .5
+        done
+    ) > "$SLURM_JOB_ID-rss.csv" &
+    rss=$!
+    trap 'kill "$gpu" "$rss" 2>/dev/null || true' EXIT
+fi
 if [[ -n ${RIRS_DIRECTION:-} ]]; then
     export RIRS_DIRECTION="$PWD/3851724-fixed/Dspin.bin" RIRS_IDEAL=1 ABACUS_POLARON=bilateral
     exe=$PWD/build/abacus_std_gpu

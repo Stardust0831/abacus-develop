@@ -1,5 +1,7 @@
 #pragma once
 #include <dlfcn.h>
+#include "contract.h"
+#include "grid_plan.h"
 namespace rirs {
 template<class CV,class Cell> Row fourier(CV&,const Cell&,int=0,int=1,bool=false,const Row* =nullptr);
 
@@ -8,7 +10,10 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
               int rank,int size,Row& rhs,const Points* check=nullptr,
               std::vector<Row>* cache=nullptr,bool reverse=false,Row* forces=nullptr)
 {
-    using Fn=void(*)(cublasHandle_t,int,int,int,int,int,double*,double*,double*,double*,double*,double*,double*,double*);
+    const auto io_before=writes();
+    const double tic=MPI_Wtime();
+    using Fn=void(*)(cublasHandle_t,int,int,int,int,int,double*,double*,double*,double*,double*,double*,double*,double*,
+                     double*,int,double*,bool);
     auto lib=dlopen(std::getenv("RIRS_LIB"),RTLD_NOW);
     if(!lib) throw std::runtime_error(dlerror());
     auto batch=reinterpret_cast<Fn>(dlsym(lib,"fine_batch"));
@@ -21,18 +26,25 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
     int m=columns.back(),p=right.back(),nat=g.type.size();
     Row tables;
     std::vector<int> offsets,counts;
+    std::map<int,std::vector<size_t>> samples;
     for(int a=0;a<nat;++a)
     {
         int t=g.type[a];
+        auto& radial=samples[t];
+        size_t shell=0;
         Row desc;
         auto pack=[&](const auto& shells,int start,bool auxiliary){
             for(int l=0;l<int(shells.size());++l)
                 for(const auto& f:shells[l])
                 {
+                    if(shell==radial.size())
+                    {
+                        radial.push_back(tables.size());
+                        for(int i=0;i<f.getNruniform();++i)
+                            tables.insert(tables.end(),{f.getPsiuniform()[i],f.getDpsiuniform()[i]});
+                    }
                     desc.insert(desc.end(),{f.getRcut(),f.getDruniform(),double(l),
-                        double(tables.size()),double(auxiliary?-1-start:start)});
-                    for(int i=0;i<f.getNruniform();++i)
-                        tables.insert(tables.end(),{f.getPsiuniform()[i],f.getDpsiuniform()[i]});
+                        double(radial[shell++]),double(auxiliary?-1-start:start)});
                     start+=2*l+1;
                 }
         };
@@ -43,8 +55,15 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
         tables.insert(tables.end(),desc.begin(),desc.end());
     }
     Buffer dt,di,dq,dx,dr,phi,psi,o;
+    Buffer map,packed;
+    const bool local=n && !check && std::getenv("RIRS_COMPACT");
+    const bool occupied=n==160 && std::getenv("RIRS_FIXED");
+    long long selected_columns=0,total_columns=0;
+    long long selected_aux=0,total_aux=0,selected_images=0,total_images=0;
     dt.load(tables); if(n) dx.load(x); dr.load(rhs);
-    const int nr=256,na=3470,limit=16384;
+    const auto& plan=grid_plan();
+    auto& stats=grid_times();
+    const int nr=plan.nr,na=plan.na,limit=n>10000?4096:16384;
     ModuleBase::Lebedev_laikov_grid leb(na);
     leb.generate_grid_points();
     if(check)
@@ -76,7 +95,7 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
                 pts.insert(pts.end(),{q.x,q.y,q.z,1.});
             }
             dq.load(pts);
-            batch(h,-1,m,p,s,images.size()/7,dq.data,di.data,dt.data,phi.data,psi.data,nullptr,nullptr,nullptr);
+            batch(h,-1,m,p,s,images.size()/7,dq.data,di.data,dt.data,phi.data,psi.data,nullptr,nullptr,nullptr,nullptr,m,nullptr,false);
             if(cudaMemcpy(device.data(),phi.data,device.size()*8,cudaMemcpyDeviceToHost)!=cudaSuccess)
                 throw std::runtime_error("point comparison");
             double peak=0;
@@ -108,39 +127,100 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
                 images.insert(images.end(),{c.x,c.y,c.z,double(offsets[b]),double(counts[b]),
                     double(std::max(basis[t].size(),aux[t].size())-1),radius});
         }
-        di.load(images);
+        if(!local) di.load(images);
         Row temporary;
         Row& pts=cache?cache->at(a):temporary;
         if(pts.empty())
         {
+        const double partition_start=MPI_Wtime();
         std::vector<Row> rings(nr);
         #pragma omp parallel for schedule(dynamic)
         for(int j=0;j<nr;++j)
         {
             double u=M_PI*(j+.5)/nr,r=5*(1-std::cos(u)),dr=5*M_PI*std::sin(u)/nr;
+            if(plan.map==1)
+            {
+                double v=(j+.5)/nr;
+                r=10*v*v;
+                dr=20*v/nr;
+            }
             for(int k=0;k<na;++k)
             {
                 Point q=center+r*leb.get_grid_coor()[k];
                 double w=partition(q,neighbors)*dr*r*r*leb.get_weight()[k];
-                if(w!=0) rings[j].insert(rings[j].end(),{q.x,q.y,q.z,w});
+                if(std::abs(w)>plan.cut) rings[j].insert(rings[j].end(),{q.x,q.y,q.z,w});
             }
         }
         for(auto& ring:rings) pts.insert(pts.end(),ring.begin(),ring.end());
+        stats.becke+=MPI_Wtime()-partition_start;
         }
+        if(!reverse) stats.points+=pts.size()/4;
         for(int start=0;start<int(pts.size()/4);start+=limit)
         {
             int s=std::min(limit,int(pts.size()/4)-start);
             dq.load(Row(pts.begin()+4*start,pts.begin()+4*(start+s)));
-            phi.reserve(s*m); psi.reserve(s*p); o.reserve(s*(reverse?2*n:n==160?13040:n));
-            batch(h,forces?-100000-n:reverse?-n:n,m,p,s,images.size()/7,dq.data,di.data,dt.data,phi.data,psi.data,dx.data,o.data,dr.data);
+            Row mapping,batch_images;
+            std::vector<int> batch_atoms;
+            int active=m;
+            if(local)
+            {
+                double radius=0;
+                for(int j=start;j<start+s;++j)
+                    radius=std::max(radius,(center-Point(pts[4*j],pts[4*j+1],pts[4*j+2])).norm());
+                std::vector<bool> used(nat),used_aux(nat);
+                for(size_t j=0;j<atoms.size();++j)
+                {
+                    Point c(images[7*j],images[7*j+1],images[7*j+2]);
+                    const int b=atoms[j];
+                    double lower=(center-c).norm()-radius-1e-10;
+                    if(lower>images[7*j+6]) continue;
+                    if(lower<=10.) used[b]=true;
+                    if(lower<=aux[g.type[b]][0][0].getRcut()) used_aux[b]=true;
+                    batch_images.insert(batch_images.end(),images.data()+7*j,images.data()+7*j+7);
+                    batch_atoms.push_back(b);
+                }
+                di.load(batch_images);
+                selected_images+=size_t(s)*batch_atoms.size();
+                total_images+=size_t(s)*atoms.size();
+                for(int b=0;b<nat;++b)
+                    if(used_aux[b]) selected_aux+=size_t(s)*(right[b+1]-right[b]);
+                total_aux+=size_t(s)*p;
+                mapping.assign(m,-1.);
+                for(int b=0;b<nat;++b) if(used[b])
+                    for(int j=columns[b];j<columns[b+1];++j)
+                    {
+                        mapping[j]=mapping.size()-m;
+                        mapping.push_back(j);
+                    }
+                active=mapping.size()-m;
+                if(!active) throw std::runtime_error("empty AO support");
+                map.load(mapping);
+                packed.reserve(size_t(n)*active);
+                selected_columns+=size_t(s)*active;
+                total_columns+=size_t(s)*m;
+            }
+            phi.reserve(s*m); psi.reserve(s*p); o.reserve(s*(reverse?2*n:occupied?13040:n));
+            const auto& image_atoms=local?batch_atoms:atoms;
+            int image_count=image_atoms.size();
+            double mark=0;
+            if(plan.profile)
+            {
+                double start_sample=stats.stamp();
+                batch(h,-1,m,p,s,image_count,dq.data,di.data,dt.data,phi.data,psi.data,nullptr,nullptr,nullptr,map.data,active,nullptr,false);
+                mark=stats.stamp();
+                stats.ao+=mark-start_sample;
+                image_count=-image_count;
+            }
+            batch(h,forces?-100000-n:reverse?-n:n,m,p,s,image_count,dq.data,di.data,dt.data,phi.data,psi.data,dx.data,o.data,dr.data,map.data,active,packed.data,occupied);
+            if(plan.profile) (reverse?stats.reverse:stats.y)+=stats.stamp()-mark;
             if(forces)
             {
-                Row bars(s+3*atoms.size());
+                Row bars(s+3*image_atoms.size());
                 if(cudaMemcpy(bars.data(),dr.data,bars.size()*8,cudaMemcpyDeviceToHost)!=cudaSuccess)
                     throw std::runtime_error("ionic adjoint");
-                for(size_t i=0;i<atoms.size();++i) for(int j=0;j<3;++j)
+                for(size_t i=0;i<image_atoms.size();++i) for(int j=0;j<3;++j)
                 {
-                    (*forces)[3*atoms[i]+j]+=bars[s+3*i+j];
+                    (*forces)[3*image_atoms[i]+j]+=bars[s+3*i+j];
                     (*forces)[3*a+j]-=bars[s+3*i+j];
                 }
                 #pragma omp parallel
@@ -186,6 +266,12 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
                     if(d.norm()<aux[t][0][0].getRcut()) evaluate(aux[t],d,cpu.data()+m+right[b],1);
                 }
                 cudaMemcpy2D(device.data(),8,phi.data,s*8,8,m,cudaMemcpyDeviceToHost);
+                if(local)
+                {
+                    Row tmp(device.begin(),device.begin()+active);
+                    std::fill_n(device.begin(),m,0.);
+                    for(int j=0;j<active;++j) device[int(mapping[m+j])]=tmp[j];
+                }
                 if(!n) for(int i=0;i<m;++i) cpu[i]*=pts[4*start+3];
                 cudaMemcpy2D(device.data()+m,8,psi.data,s*8,8,p,cudaMemcpyDeviceToHost);
                 double err=0;
@@ -200,5 +286,11 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
         throw std::runtime_error("fine grid failed");
     cublasDestroy(h);
     dlclose(lib);
+    if(local) std::printf("SUPPORT,%d,%lld,%lld\n",rank,selected_columns,total_columns);
+    if(local) std::printf("AUX_COVERAGE,%s,%d,%lld,%lld,%lld,%lld\n",
+                          forces?"ionic_grid":reverse?"reverse_grid":"grid",rank,
+                          selected_aux,total_aux,selected_images,total_images);
+    std::printf("RIRS_IO,%s,%d,%.9g,%lld\n",forces?"ionic_grid":reverse?"reverse_grid":"grid",rank,
+                MPI_Wtime()-tic,(long long)(writes()-io_before));
 }
 }

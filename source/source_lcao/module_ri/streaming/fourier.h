@@ -17,7 +17,11 @@ Row fourier(CV& cv,const Cell& cell,int rank,int size,bool production,const Row*
     Geometry g(cell,cv,60);
     const int p=g.aux.back();
     Row gradient(3*cell.nat);
-    const double step=2*M_PI/(2*cell.lat0),omega=.11;
+    const auto& lattice=cell.latvec;
+    if(lattice.e11!=lattice.e22 || lattice.e11!=lattice.e33)
+        throw std::invalid_argument("spherical reciprocal grid requires cubic BTO");
+    const double side=lattice.e11*cell.lat0;
+    const double step=2*M_PI/side,omega=.11;
     const auto& basis=cv.raw_basis(false);
     for(int t=0;t<3;++t)
     {
@@ -25,7 +29,8 @@ Row fourier(CV& cv,const Cell& cell,int rank,int size,bool production,const Row*
         std::printf("BOUNDARY,%d,%.12g,%.12g,%.12g\n",t,orb.getRcut(),
                     orb.getPsi(orb.getNr()-1),orb.getRcut()+10.);
     }
-    Row old(p*p),ref(p*p),M(p*p),V(p*p);
+    const size_t count=size_t(p)*p;
+    Row old(production?0:count),ref(old.size()),M(old.size()),V(adjoint?0:count);
     Points centers;
     for(int a=0;a<cell.nat;++a)
     {
@@ -52,15 +57,16 @@ Row fourier(CV& cv,const Cell& cell,int rank,int size,bool production,const Row*
         }
     }
     double asym=0;
-    for(int i=0;i<p;++i)
-        for(int j=0;j<p;++j) asym=std::max(asym,std::abs(old[i+p*j]-old[j+p*i]));
     if(!production)
     {
+        for(int i=0;i<p;++i)
+            for(int j=0;j<p;++j) asym=std::max(asym,std::abs(old[i+p*j]-old[j+p*i]));
         std::printf("CHECK asym=%.12g volume=%.12g\n",asym,cell.omega);
         inverse_metric(gpu,old,p,"old",0);
     }
     int prev=-1;
-    const std::vector<int> limits=production?std::vector<int>{68}:std::getenv("RIRS_HIGH_G")
+    const int production_limit=int(std::ceil(68*side/15.1-1e-10));
+    const std::vector<int> limits=production?std::vector<int>{production_limit}:std::getenv("RIRS_HIGH_G")
         ?std::vector<int>{80,100,120}:std::vector<int>{16,24,32,40,52,68,80};
     for(int limit:limits)
     {
@@ -94,7 +100,10 @@ Row fourier(CV& cv,const Cell& cell,int rank,int size,bool production,const Row*
                         radial[s].push_back(4*M_PI*sum/3);
                     }
         }
-        Row before=V,mbefore=M;
+        Row before,mbefore;
+        if(!production) {before=V;mbefore=M;}
+        bool first=true;
+        if(adjoint) gpu.load_left(*adjoint);
         for(int start=2048*rank;start<int(dirs.size());start+=2048*size)
         {
             int n=std::min(2048,int(dirs.size())-start);
@@ -147,7 +156,7 @@ Row fourier(CV& cv,const Cell& cell,int rank,int size,bool production,const Row*
             }
             if(adjoint)
             {
-                auto back=gpu.multiply(p,2*n,p,*adjoint,chi);
+                auto back=gpu.apply_left(p,2*n,chi);
                 #pragma omp parallel for
                 for(int a=0;a<cell.nat;++a)
                 {
@@ -167,6 +176,11 @@ Row fourier(CV& cv,const Cell& cell,int rank,int size,bool production,const Row*
                     gradient[3*a+2]+=change.z;
                 }
             }
+            else if(production)
+            {
+                gpu.accumulate_outer(p,2*n,chi,first);
+                first=false;
+            }
             else
             {
                 part=gpu.multiply(p,p,2*n,chi,chi,true);
@@ -174,7 +188,11 @@ Row fourier(CV& cv,const Cell& cell,int rank,int size,bool production,const Row*
             }
         }
         if(adjoint) return gradient;
-        if(production) return V;
+        if(production)
+        {
+            if(!first) gpu.download(V);
+            return V;
+        }
         std::printf("FOURIER,%d,%.12g,%.12g,%.12g,%.12g,%.12g\n",limit,step*limit,error(M,ref),error(V,before),error(V,old),error(M,mbefore));
         inverse_metric(gpu,M,p,"M",0);
         inverse_metric(gpu,V,p,"V",0);

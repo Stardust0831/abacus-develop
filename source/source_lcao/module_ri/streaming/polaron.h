@@ -35,6 +35,19 @@ void update(Kernel& k, const D& ds, Ex& ex)
         double value=0;
         if(k.integrate) value=adaptive(k,gpu,d,&h);
         else h=exchange(gpu,k.x,k.local,k.kernel,d,m,n,w);
+        if(k.integrate && std::getenv("RIRS_COMPARE_SUPPORT"))
+        {
+            unsetenv("RIRS_COMPARE_SUPPORT");
+            unsetenv("RIRS_COMPACT");
+            Row full;
+            const double reference=adaptive(k,gpu,d,&full);
+            setenv("RIRS_COMPACT","1",1);
+            double difference=error(h,full);
+            if(!rank) std::printf("SUPPORT_CHECK,%.16g,%.16g,%.9g,%.9g\n",
+                                  -2*reference,-2*value,-2*(value-reference),difference);
+            if(std::abs(reference-value)>1e-7 || difference>1e-6)
+                throw std::runtime_error("AO support comparison failed");
+        }
         if(k.dunlap)
         {
             auto y=gpu.multiply(n,m,m,k.x,d);
@@ -79,6 +92,7 @@ void update(Kernel& k, const D& ds, Ex& ex)
     }
     double elapsed=barrier(k.comm)-start;
     long long bytes=writes()-io;
+    if(k.integrate) std::printf("RIRS_IO,exchange,%d,%.9g,%lld\n",rank,elapsed,bytes);
     MPI_Allreduce(MPI_IN_PLACE,&bytes,1,MPI_LONG_LONG,MPI_SUM,k.comm);
     if (!rank) std::printf("POLARON spins=%zu seconds=%.6f raw_Ry=%.15g bytes=%lld\n",ds.size(),elapsed,ex.Eexx,bytes);
 }

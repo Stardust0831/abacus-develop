@@ -5,7 +5,7 @@
 #include "ionic.cuh"
 
 __global__ void sample_grid(const double* points,int s,const double* images,
-                            const double* tables,double* phi,double* psi)
+                            const double* tables,double* phi,double* psi,const double* mapping)
 {
     int k=blockIdx.x*blockDim.x+threadIdx.x;
     if(k>=s) return;
@@ -46,6 +46,7 @@ __global__ void sample_grid(const double* points,int s,const double* images,
         const double* p=tables+int(tab[3])+2*j;
         double f=(1-t)*(1-t)*((1+2*t)*p[0]+h*t*p[1])+t*t*((3-2*t)*p[2]+h*(t-1)*p[3]);
         int offset=int(tab[4]);
+        if(mapping && offset>=0) offset=int(mapping[offset]);
         double* out=offset<0?psi+(-offset-1)*s:phi+offset*s;
         for(int m=0;m<=2*l;++m) atomicAdd(out+k+m*s,f*yl[l*l+m]);
     }
@@ -72,17 +73,37 @@ __global__ void response(double* o,const double* a,const double* q,int n)
     int i=blockDim.x*blockIdx.x+threadIdx.x;
     if(i<n) {int j=i+blockIdx.y*n;o[j]*=a[j]*q[4*blockIdx.y+3];}
 }
-extern "C" void fine_batch(cublasHandle_t handle,int n,int m,int p,int s,int count,
-    double* points,double* images,double* tables,double* phi,double* psi,double* x,double* o,double* rhs)
+template<bool scatter>
+__global__ void active_columns(double* packed,double* dense,const double* mapping,int n)
 {
-    cudaMemset(phi,0,sizeof(double)*s*m);
-    cudaMemset(psi,0,sizeof(double)*s*p);
-    sample_grid<<<dim3((s+127)/128,count),128>>>(points,s,images,tables,phi,psi);
+    int i=blockIdx.x*blockDim.x+threadIdx.x;
+    if(i>=n) return;
+    int j=blockIdx.y,k=int(mapping[j]);
+    if(scatter) dense[i+n*k]+=packed[i+n*j];
+    else packed[i+n*j]=dense[i+n*k];
+}
+extern "C" void fine_batch(cublasHandle_t handle,int n,int m,int p,int s,int count,
+    double* points,double* images,double* tables,double* phi,double* psi,double* x,double* o,double* rhs,
+    double* mapping,int active,double* packed,bool occupied)
+{
+    if(count>0)
+    {
+        cudaMemset(phi,0,sizeof(double)*s*m);
+        cudaMemset(psi,0,sizeof(double)*s*p);
+        sample_grid<<<dim3((s+127)/128,count),128>>>(points,s,images,tables,phi,psi,mapping);
+    }
+    else count=-count; // The caller has already sampled this batch.
     if(n==-1) return;
     bool ionic=n<-100000;
     if(ionic) n+=100000;
     bool reverse=n<0;
     if(reverse) n=-n;
+    double *xd=x,*v=x?x+size_t(n)*m:nullptr;
+    if(mapping)
+    {
+        active_columns<false><<<dim3((n+255)/256,active),256>>>(packed,x,mapping+m,n);
+        xd=packed;
+    }
     const double one=1,zero=0;
     if(n==0)
     {
@@ -92,28 +113,30 @@ extern "C" void fine_batch(cublasHandle_t handle,int n,int m,int p,int s,int cou
         return;
     }
     if(cudaGetLastError()!=cudaSuccess ||
-       cublasDgemm(handle,CUBLAS_OP_N,CUBLAS_OP_T,n,s,m,&one,x,n,phi,s,&zero,o,n))
+       cublasDgemm(handle,CUBLAS_OP_N,CUBLAS_OP_T,n,s,active,&one,xd,n,phi,s,&zero,o,n))
         throw std::runtime_error("fine AO sampling");
     if(reverse)
     {
-        if(cublasDgemm(handle,CUBLAS_OP_N,CUBLAS_OP_T,n,s,p,&one,x+n*m,n,psi,s,&zero,o+n*s,n))
+        if(cublasDgemm(handle,CUBLAS_OP_N,CUBLAS_OP_T,n,s,p,&one,v,n,psi,s,&zero,o+n*s,n))
             throw std::runtime_error("RHS response");
         if(ionic)
         {
             cudaMemset(rhs,0,(s+3*count)*sizeof(double));
             ionic_pairs<<<dim3((n+255)/256,s),256>>>(o,o+n*s,points,n,rhs);
-            if(cublasDgemm(handle,CUBLAS_OP_T,CUBLAS_OP_N,s,m,n,&one,o,n,x,n,&zero,phi,s) ||
-               cublasDgemm(handle,CUBLAS_OP_T,CUBLAS_OP_N,s,p,n,&one,o+n*s,n,x+n*m,n,&zero,psi,s))
+            if(cublasDgemm(handle,CUBLAS_OP_T,CUBLAS_OP_N,s,active,n,&one,o,n,xd,n,&zero,phi,s) ||
+               cublasDgemm(handle,CUBLAS_OP_T,CUBLAS_OP_N,s,p,n,&one,o+n*s,n,v,n,&zero,psi,s))
                 throw std::runtime_error("sample adjoint");
-            ionic_sample<<<dim3((s+127)/128,count),128>>>(points,s,images,tables,phi,psi,rhs+s);
+            ionic_sample<<<dim3((s+127)/128,count),128>>>(points,s,images,tables,phi,psi,rhs+s,mapping);
             return;
         }
         response<<<dim3((n+255)/256,s),256>>>(o,o+n*s,points,n);
-        if(cublasDgemm(handle,CUBLAS_OP_N,CUBLAS_OP_N,n,m,s,&one,o,n,phi,s,&one,rhs,n))
+        if(cublasDgemm(handle,CUBLAS_OP_N,CUBLAS_OP_N,n,active,s,&one,o,n,phi,s,
+                       mapping?&zero:&one,mapping?packed:rhs,n))
             throw std::runtime_error("AO response");
+        if(mapping) active_columns<true><<<dim3((n+255)/256,active),256>>>(packed,rhs,mapping+m,n);
         return;
     }
-    if(n==160)
+    if(occupied)
     {
         pairs<<<dim3(51,s),256>>>(o,points,o+n*s);
         o+=n*s;

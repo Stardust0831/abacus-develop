@@ -35,6 +35,8 @@ void differentiate(Kernel& k,CV& cv,const Cell& cell,const Basis& basis,double c
     if(k.differentiated) return;
     if(k.integrate)
     {
+        const auto before=writes();
+        const double tic=barrier(k.comm);
         int rank,size;
         MPI_Comm_rank(k.comm,&rank);
         MPI_Comm_size(k.comm,&size);
@@ -47,9 +49,14 @@ void differentiate(Kernel& k,CV& cv,const Cell& cell,const Basis& basis,double c
             IonicBars bars;
             Row h;
             adaptive(k,gpu,d,&h,&bars);
-            auto dv=fourier(cv,cell,rank,size,true,&bars.v);
-            Row tmp(n*m),force(3*cell.nat);
-            fine_rhs(basis,cv.raw_basis(true),g,bars.xd,n,rank,size,tmp,nullptr,nullptr,true,&force);
+            gpu.clear();
+            Row().swap(h);
+            Row force(3*cell.nat);
+            {
+                Row tmp(size_t(n)*m);
+                fine_rhs(basis,cv.raw_basis(true),g,bars.xd,n,rank,size,tmp,nullptr,nullptr,true,&force);
+            }
+            Row().swap(bars.xd);
             for(int a=rank;a<cell.nat;a+=size)
                 for(size_t j=0;j<g.images.size();++j)
                 {
@@ -64,12 +71,20 @@ void differentiate(Kernel& k,CV& cv,const Cell& cell,const Basis& basis,double c
                     force[3*b]+=grad.x; force[3*b+1]+=grad.y; force[3*b+2]+=grad.z;
                     force[3*a]-=grad.x; force[3*a+1]-=grad.y; force[3*a+2]-=grad.z;
                 }
+            Row().swap(bars.x);
+            if(k.shared_fit)
+            {
+                bars.v.resize(size_t(k.metric_width)*k.metric_width);
+                MPI_Bcast(bars.v.data(),bars.v.size(),MPI_DOUBLE,0,k.comm);
+            }
+            auto dv=fourier(cv,cell,rank,size,true,&bars.v);
             for(size_t i=0;i<sum.size();++i) sum[i]+=(k.densities.size()==1?-2.:-1.)*(force[i]-dv[i]);
         }
         MPI_Allreduce(MPI_IN_PLACE,sum.data(),sum.size(),MPI_DOUBLE,MPI_SUM,k.comm);
         ex.force_exx.create(cell.nat,3);
         std::copy(sum.begin(),sum.end(),ex.force_exx.c);
         k.differentiated=true;
+        std::printf("RIRS_IO,force,%d,%.9g,%lld\n",rank,barrier(k.comm)-tic,(long long)(writes()-before));
         return;
     }
     if(std::getenv("RIRS_RAW")) throw std::invalid_argument("raw energy only");

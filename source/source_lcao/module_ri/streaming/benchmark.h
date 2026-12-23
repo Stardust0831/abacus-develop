@@ -32,6 +32,8 @@ struct Kernel
     MPI_Comm comm;
     bool differentiated=false;
     bool dunlap=false;
+    bool shared_fit=false;
+    int metric_width=0;
 };
 
 template<class CV, class Cell, class Orbitals, class Density>
@@ -55,8 +57,9 @@ void benchmark(CV& cv, const Cell& cell, const Orbitals& basis, int lp, double c
         throw std::invalid_argument("missing RIRS_ALPHA or RIRS_LAMBDA");
     const bool raw=std::getenv("RIRS_RAW");
     const bool initial=std::getenv("RIRS_IDEAL");
-    if(raw && (!cache || cell.nat!=40 || optimized || !std::getenv("RIRS_ALPHA")))
-        throw std::invalid_argument("raw BTO40 configuration");
+    if(raw && (!cache || (cell.nat!=40 && !(cell.nat==135 && std::getenv("RIRS_ADAPT")))
+               || optimized || !std::getenv("RIRS_ALPHA")))
+        throw std::invalid_argument("raw BTO configuration");
     const int alpha=optimized||raw?std::stoi(std::getenv("RIRS_ALPHA")):10;
     const double lambda=optimized?std::stod(std::getenv("RIRS_LAMBDA")):1e-8;
     const int nat=cell.nat,m=g.ao.back(),n=alpha*m;
@@ -147,24 +150,45 @@ void benchmark(CV& cv, const Cell& cell, const Orbitals& basis, int lp, double c
         if(std::getenv("RIRS_ADAPT"))
         {
             cache->points=pts;
+            cache->shared_fit=std::getenv("RIRS_SHARED_FIT");
+            std::printf("FIT_OWNER,%d,%d,%d\n",rank,int(cache->shared_fit),int(!cache->shared_fit || !rank));
             Row v=fourier(cv,cell,rank,size,true);
-            MPI_Allreduce(MPI_IN_PLACE,v.data(),v.size(),MPI_DOUBLE,MPI_SUM,comm);
+            if(cache->shared_fit)
+                MPI_Reduce(rank?v.data():MPI_IN_PLACE,v.data(),v.size(),MPI_DOUBLE,MPI_SUM,0,comm);
+            else MPI_Allreduce(MPI_IN_PLACE,v.data(),v.size(),MPI_DOUBLE,MPI_SUM,comm);
+            double v_done=barrier(comm);
             Row ev;
             int p=g.aux.back();
-            cache->kernel=inverse_metric(gpu,std::move(v),p,"V",rank,&ev);
-            if(ev.front()<=0) throw std::runtime_error("nonpositive V");
-            for(int j=0;j<p;++j) for(int i=0;i<p;++i)
-                cache->kernel[i+p*j]/=std::sqrt(ev[j]);
-            cache->integrate=[&cv,&basis,g,n,rank,size,points=std::vector<Row>(nat)](const Row& a,Row& b,bool back) mutable {
+            cache->metric_width=p;
+            if(!cache->shared_fit || !rank)
+            {
+                cache->kernel=inverse_metric(gpu,std::move(v),p,"V",rank,&ev);
+                if(ev.front()<=0) throw std::runtime_error("nonpositive V");
+                if(!rank) std::printf("V_FULL,%d,%.15g,%.15g\n",p,ev.front(),ev.back());
+                for(int j=0;j<p;++j) for(int i=0;i<p;++i)
+                    cache->kernel[i+p*j]/=std::sqrt(ev[j]);
+            }
+            double inv_done=barrier(comm);
+            if(!rank) std::printf("GRID_BUILD,%.9g,%.9g,%.9g\n",gridded-start,v_done-gridded,inv_done-v_done);
+            cache->integrate=[&cv,&basis,g,n,rank,size,points=std::vector<Row>(nat),prev=grid_plan()](const Row& a,Row& b,bool back) mutable {
+                auto& next=grid_plan();
+                if(prev.nr!=next.nr || prev.na!=next.na || prev.map!=next.map || prev.cut!=next.cut)
+                {
+                    points.assign(g.type.size(),Row{});
+                    prev=next;
+                }
                 fine_rhs(basis,cv.raw_basis(true),g,a,n,rank,size,b,nullptr,&points,back);
             };
         }
         else cache->kernel=raw_kernel(cv,cell,basis,g,gpu,x,n,first,cols,rank,size,comm);
         cache->comm=comm;
         cache->ao=g.ao;
-        cache->local.resize(cols*m);
-        for(int j=0;j<m;++j)
-            for(int i=0;i<cols;++i) cache->local[j+i*m]=x[first+i+n*j];
+        if(!cache->integrate)
+        {
+            cache->local.resize(cols*m);
+            for(int j=0;j<m;++j)
+                for(int i=0;i<cols;++i) cache->local[j+i*m]=x[first+i+n*j];
+        }
         cache->x=std::move(x);
         double elapsed=barrier(comm)-start;
         std::printf("RAWBUILD rank=%d seconds=%.6f bytes=%lld\n",rank,elapsed,writes()-io);

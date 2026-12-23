@@ -7,6 +7,7 @@ import socket
 import subprocess
 
 root = Path.cwd()
+system = "BaTiO3-"+os.environ.get("RIRS_NAT","40")
 key = "rirs-" + secrets.token_hex(16)
 grid = bytearray()
 checkpoint = os.environ.get("RIRS_TEST_CASE") == "spin-restart"
@@ -17,10 +18,24 @@ with socket.socket(socket.AF_UNIX) as listener:
     listener.settimeout(5)
     for stage in ["ideal"] + stages:
         ideal = stage == "ideal"
-        case = "BaTiO3-40" if ideal else "BaTiO3-40-dist"
+        case = system if ideal else system+"-dist"
         name = case if ideal or not checkpoint else stage
         folder = root / (os.environ["SLURM_JOB_ID"] + "-" + name)
-        shutil.copytree(root / "cases" / case, folder)
+        reference = root / "cases" / case
+        if ideal and system=="BaTiO3-135" and not reference.is_dir():
+            shutil.copytree(root / "cases" / (case+"-dist"), folder)
+            path = folder / "STRU"
+            lines = path.read_text().splitlines()
+            assert lines[lines.index("ATOMIC_POSITIONS")+1]=="Direct"
+            for species in ("Ba","Ti","O"):
+                start = lines.index(species)+3
+                for i in range(start,start+int(lines[start-1])):
+                    row = lines[i].split()
+                    row[:3] = [str(round(float(v)*6)/6) for v in row[:3]]
+                    lines[i] = " ".join(row)
+            path.write_text("\n".join(lines)+"\n")
+        else:
+            shutil.copytree(reference, folder)
         if not ideal and "RIRS_TEST_CASE" in os.environ:
             test=os.environ["RIRS_TEST_CASE"]
             if checkpoint:
@@ -33,15 +48,19 @@ with socket.socket(socket.AF_UNIX) as listener:
                         f.write(f"init_chg file\nread_file_dir {snapshot}/\n")
                         if stage=="both":
                             f.write("init_exx file\n")
-            if test in ("plus","minus","translate"):
+            if test in ("plus","minus","translate","offplus","offminus"):
                 path=folder/"STRU"
                 lines=path.read_text().splitlines()
                 for species in (["Ba","Ti","O"] if test=="translate" else ["Ti"]):
                     start=lines.index(species)+3
                     for i in range(start,start+(int(lines[start-1]) if test=="translate" else 1)):
                         row=lines[i].split()
-                        delta={"plus":.001,"minus":-.001,"translate":.023}[test]
-                        row[0]=str(float(row[0])+delta/(15.1*.529177210903))
+                        delta={"plus":.001,"minus":-.001,"translate":.023,
+                               "offplus":.001,"offminus":-.001}[test]
+                        side=float(lines[lines.index("LATTICE_CONSTANT")+1])*float(lines[lines.index("LATTICE_VECTORS")+1].split()[0])
+                        axes = 3 if test.startswith("off") else 1
+                        for axis in range(axes):
+                            row[axis]=str(float(row[axis])+delta/(axes**.5*side*.529177210903))
                         lines[i]=" ".join(row)
                 path.write_text("\n".join(lines)+"\n")
             if test in ("force","translate","spin"):
@@ -61,6 +80,8 @@ with socket.socket(socket.AF_UNIX) as listener:
         if "RIRS_EXTENT" in os.environ:
             with (folder / "INPUT").open("a") as f:
                 f.write("\nexx_ccp_rmesh_times "+os.environ["RIRS_EXTENT"]+"\n")
+                if not ideal and "RIRS_PAIR_FORCE" in os.environ:
+                    f.write("cal_force 1\n")
         env = dict(os.environ, RIRS_GRID_SOCKET=key, ABACUS_RIRS_SCREEN="1")
         if "RIRS_RAW" in env:
             env.pop("ABACUS_RIRS_SCREEN")

@@ -1,7 +1,7 @@
 #pragma once
 // Differentiate the real harmonics as polynomials of x/r,y/r,z/r.
 __global__ void ionic_sample(const double* points,int s,const double* images,
-                             const double* tables,const double* phi,const double* psi,double* result)
+                             const double* tables,const double* phi,const double* psi,double* result,const double* mapping)
 {
     int k=blockIdx.x*blockDim.x+threadIdx.x;
     if(k>=s) return;
@@ -51,6 +51,7 @@ __global__ void ionic_sample(const double* points,int s,const double* images,
         double f=(1-t)*(1-t)*((1+2*t)*p[0]+h*t*p[1])+t*t*((3-2*t)*p[2]+h*(t-1)*p[3]);
         double df=6*t*(1-t)*(p[2]-p[0])/h+(1-t)*(1-3*t)*p[1]+t*(3*t-2)*p[3];
         int offset=int(tab[4]);
+        if(mapping && offset>=0) offset=int(mapping[offset]);
         const double* bar=offset<0?psi+(-offset-1)*s:phi+offset*s;
         for(int m=0;m<=2*l;++m)
         {
