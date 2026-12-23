@@ -2,6 +2,7 @@
 import argparse
 from collections import defaultdict
 import csv
+from decimal import Decimal
 import json
 import math
 from pathlib import Path
@@ -14,7 +15,7 @@ from production_results import convergence, forces
 def final_energy(log):
     if "#SCF IS CONVERGED#" not in log:
         raise ValueError("SCF has not reported convergence")
-    return float(re.findall(r"!FINAL_ETOT_IS\s+(\S+)", log)[-1])
+    return Decimal(re.findall(r"!FINAL_ETOT_IS\s+(\S+)", log)[-1])
 
 
 def compare(log, reference, count, path):
@@ -29,7 +30,7 @@ def compare(log, reference, count, path):
         out.writerow(("component", "reference_eV_A", "computed_eV_A", "delta_eV_A"))
         for key, diff in delta.items():
             out.writerow((key, baseline[key], trial[key], diff))
-    return {"abs_delta_E_eV": abs(final_energy(log) - final_energy(reference)),
+    return {"abs_delta_E_eV": float(abs(final_energy(log) - final_energy(reference))),
             "components": len(delta), "largest": largest,
             "max_abs_delta_F_eV_A": abs(delta[largest]),
             "rms_delta_F_eV_A": math.sqrt(fmean(d * d for d in delta.values()))}
@@ -145,7 +146,7 @@ def report(root, ranks, count, reference):
     seconds, outer, residual = convergence(root, True, stdout)
     cycles = [int(x) for x in re.findall(r"^\s*GV(\d+)\s", stdout, re.M)]
     inner = [x for x, following in zip(cycles, cycles[1:] + [1]) if following == 1]
-    summary = {"energy_eV": final_energy(log), "steps": len(seconds),
+    summary = {"energy_eV": float(final_energy(log)), "steps": len(seconds),
                "last_density_residual": residual, "inner_cycles": inner,
                "force_components": len(forces(log, count)),
                "inner_iterations": len(re.findall(r"^\s*GV\d+\s", stdout, re.M)),

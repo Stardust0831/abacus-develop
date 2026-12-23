@@ -14,7 +14,7 @@ d=src/source/source_lcao/module_ri/streaming
 python3 "$d/scale_cases.py" cases
 sbatch --job-name=solve232-libxc build.sbatch
 sbatch --job-name=solve232-fit test.sbatch
-sbatch --job-name=solve232-135 --export=ALL,NAT=135,COMMIT=1dc9ac1,BUILD=3868131 run.sbatch
+sbatch --job-name=solve232-135 --export=ALL,NAT=135,COMMIT=d4320c0,BUILD=3868646 run.sbatch
 ```
 
 Run build first and check its success. For subsequent builds update all
@@ -60,7 +60,10 @@ The fit reuses POTRF. POTRS switches to 2048-column stripes for workspace
 above 1 GiB. TRSM reserves its queried workspace plus 512 MiB before
 choosing a common output width across ranks. For a forced stripe test,
 set RIRS_STRIPE_SOLVE=1. The full T and V blocks coexist only during
-whitening. There are at most four local
+whitening. The cached T stores just the nonzero upper triangle in
+column-major order. Device panels restore the exact zero padding for
+GEMM. The local V derivative stays on its assigned GPU until the sampling
+adjoint and explicit ionic inputs have been released. There are at most four local
 quadratic device arrays during the fit. The spectral and single-GPU
 implementations remain available for the existing small experiments
 without RIRS_DISTRIBUTED.
@@ -74,9 +77,17 @@ by -i G. Recombine the partial results in panels of four translations and
 contract local metric derivatives before the final atomic reduction.
 RIRS_FOURIER_DIRECT=1 selects the explicit distributed reciprocal sum.
 Ordinary quadrature uses AO and auxiliary translation modes and the
-actual displaced sites. The dense first-step control and explicit ionic
-integrals are direct. The in-place transforms use up to 256 rows and
-choose a point batch from the current device headroom.
+actual displaced sites. The dense first-step control is direct.
+Explicit ionic integrals use translated derivatives with a direct pass at
+displaced centers. The in-place transforms use up to 256 rows for ordinary
+sampling and 128 for ionic derivatives. ROW_PLAN reports free device bytes
+before each row batch. POINT_MEMORY reports the point cap, remaining bytes,
+fixed and per-point FP64 elements, reserved bytes and selected point batch
+after upload. IONIC_DIRECT and IONIC_TILE show the separate ionic passes.
+The first two fields after ROW_BATCH identify rank and phase (0 forward,
+1 reverse, 2 ionic). The final field measures process write_bytes across
+all row batches, including packing and assembly. RIRS_QUADRATURE includes
+the runtime path returned by dladdr for the loaded kernel.
 
 ## Measurement
 
