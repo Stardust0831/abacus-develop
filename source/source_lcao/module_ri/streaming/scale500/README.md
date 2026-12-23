@@ -76,6 +76,10 @@ each displaced atom. The left derivative multiplies each complex orbital
 by -i G. Recombine the partial results in panels of four translations and
 contract local metric derivatives before the final atomic reduction.
 RIRS_FOURIER_DIRECT=1 selects the explicit distributed reciprocal sum.
+The transposed cuBLASMp product can require several GiB more workspace
+than a normal GEMM. Split output rows for the left transpose and columns
+for the right transpose, using a full inner dimension and a collective
+minimum panel width across all ranks.
 Ordinary quadrature uses AO and auxiliary translation modes and the
 actual displaced sites. The dense first-step control is direct.
 Explicit ionic integrals use translated derivatives with a direct pass at
@@ -89,6 +93,33 @@ The first two fields after ROW_BATCH identify rank and phase (0 forward,
 all row batches, including packing and assembly. RIRS_QUADRATURE includes
 the runtime path returned by dladdr for the loaded kernel.
 
+## BTO500 on eight GPUs
+
+The first two completed sizes used d4320c0 and build 3868646.
+Use the 2d6d723 sources for the three-backend build and the 500-atom
+calculation. Run these commands from the isolated job root with the
+scripts here copied alongside src, prefix, LibComm and LibRI-gpu.
+
+```sh
+sbatch --export=ALL,ENABLE_KS_ELPA=ON,KS_BUILD_DIR=build-release build.sbatch
+# Wait for a successful build, then replace BUILD_ID with its job ID.
+sbatch --ntasks=8 --gpus-per-node=8 --export=ALL,KS_BUILD_DIR=build-release test.sbatch
+sbatch --ntasks=8 --gpus-per-node=8 --export=ALL,NAT=500,COMMIT=2d6d723,BUILD=BUILD_ID,KS_SOLVER=cusolvermp,KS_WINDOW=0,GPU_SAMPLE_MS=200,KS_BUILD_DIR=build-release,RIRS_KS_RELEASE=1 run.sbatch
+```
+
+For the existing build tree, incremental.sbatch with TRACE_KS_REBUILD=1
+recompiles the instrumented translation units. 3871453 used incremental
+build 3870921. KS_WINDOW=0 runs through the usual HSE convergence and
+ionic force evaluation. Positive KS_WINDOW values are diagnostic only.
+They terminate after three further KS iterations following the requested
+number of exchanges. Never count these as production results.
+
+The driver records the GPU PCI identifiers, requested backend, linked
+libraries and KS_WINDOW. With RIRS_KS_RELEASE set, the cached native
+cuSOLVERMp KS eigensolver is released at each exchange and force entry
+before starting separate RI-RS operations. The next native solve rebuilds
+the context. The RI-RS BLACS / NCCL grids have their own lifetimes.
+
 ## Measurement
 
 Read the full output and synchronous resource scans from runs/JOB.
@@ -99,18 +130,27 @@ Compare 135 to the original central geometry, never a displaced job.
 ```sh
 sacct -P -j JOB --format=JobID,Partition,QOS,State,Start,End,ElapsedRaw,MaxRSS,AllocTRES,ExitCode > runs/JOB/sacct.psv
 python3 "$d/scale_results.py" runs/JOB 135 4 --reference reference
+# For the full BTO500 trace, retain the Slurm driver log under runs/JOB.
+cp logs/run-JOB.log runs/JOB/
+python3 "$d/scale_results.py" runs/JOB 500 8
+python3 "$d/scale500/ks_results.py" runs/JOB
 ```
 
 The reference directory contains 3864120-BaTiO3-135-dist. Match all
 405 original components by atom label and Cartesian axis. The monitor
-queries nvidia-smi every 500 ms and samples process VmRSS and write_bytes
+queries nvidia-smi every 500 ms (200 ms for the KS comparison and BTO500)
+and samples process VmRSS and write_bytes
 on each sweep with one timestamp. The resource summary takes the largest
 sum over complete simultaneous distorted-case sweeps. Slurm MaxRSS in K
 is separately reported for the batch step. RI-RS process counters enclose
 build, forward and reverse sampling, full exchange, explicit ionic sampling
 and the force phase. Some scopes overlap. Do not add these counters to
 estimate total output. Ordinary ABACUS logs, eigenvalues and charge
-restart are outside those scopes.
+restart are outside those scopes. The KS summary matches the cluster's
+UTC+8 nvidia-smi timestamps to system_clock trace nanoseconds. The peak
+of each phase covers completed intervals only, from earliest rank entry
+through last rank exit. Use cudaMemGetInfo for instantaneous free bytes
+and nvidia-smi for the board peak, because their total memory bases differ.
 
 NVIDIA's [cuSOLVERMp requirements](https://docs.nvidia.com/cuda/cusolvermp/getting_started/index.html)
 and [cuBLASMp requirements](https://docs.nvidia.com/cuda/cublasmp/getting_started/index.html)

@@ -42,13 +42,16 @@ def resources(path, ranks, intervals):
         raise ValueError("Missing resource samples")
     maxima = {}
     for phase, blocks in intervals.items():
+        if not blocks:
+            continue
         peak = [0] * ranks
         peak_rss = 0
         for left, right in blocks:
             for i, samples in devices.items():
                 peak[i] = max(peak[i], max((v for t, v in samples if left <= t <= right), default=0))
             peak_rss = max(peak_rss, max((v for t, v in rss if left <= t <= right), default=0))
-        maxima[phase] = {"sampled_MiB": peak, "synchronous_KiB": peak_rss}
+        maxima[phase] = {"sampled_MiB": peak, "synchronous_KiB": peak_rss,
+                         "completed_intervals": len(blocks)}
     return {"phase_peaks": maxima, "peak_RSS_KiB": max(value for _, value in rss),
             "peak_MiB": [max(v for _, v in devices[i]) for i in range(ranks)]}
 
