@@ -16,7 +16,7 @@ def copy_diagnostic(stream, log, window, reached):
         log.flush()
         if line.startswith("POLARON spins="):
             exchanges += 1
-        if exchanges == window and line.split()[:1] == ["GV3"]:
+        if exchanges == window and line.split()[:1] in (["GV3"], ["CM3"], ["EL3"]):
             reached.set()
 
 

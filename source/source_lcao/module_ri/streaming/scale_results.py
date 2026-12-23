@@ -142,8 +142,9 @@ def report(root, ranks, count, reference):
     case, = root.glob("*-BaTiO3-*-dist")
     stdout = (case / "stdout").read_text()
     log = (case / "OUT.ABACUS/running_scf.log").read_text()
-    seconds, outer, residual = convergence(root, True, stdout)
-    cycles = [int(x) for x in re.findall(r"^\s*GV(\d+)\s", stdout, re.M)]
+    normalized = re.sub(r"^(\s*)(?:CM|EL)(?=\d+\s)", r"\1GV", stdout, flags=re.M)
+    seconds, outer, residual = convergence(root, True, normalized)
+    cycles = [int(x) for x in re.findall(r"^\s*GV(\d+)\s", normalized, re.M)]
     inner = [x for x, following in zip(cycles, cycles[1:] + [1]) if following == 1]
     trial = forces(log, count)
     if not all(math.isfinite(value) for value in trial.values()):
