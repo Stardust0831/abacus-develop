@@ -152,13 +152,17 @@ struct SparseX
 // Panels split the free index of each GEMM. Never split its summation
 // dimension, including the transposed contraction in the ionic pass.
 template <class Multiply>
-void ao_panels(const std::vector<int> &offsets, Multiply multiply)
+void column_panels(
+    const std::vector<int> &offsets,
+    size_t begin,
+    size_t end,
+    int limit,
+    Multiply multiply)
 {
-    const int limit = std::min(2048, std::max(1, (offsets.back() + 1) / 2));
-    for (size_t first = 0; first + 1 < offsets.size();)
+    for (size_t first = begin; first < end;)
     {
         size_t last = first + 1;
-        while (last + 1 < offsets.size() && offsets[last + 1] - offsets[first] <= limit)
+        while (last < end && offsets[last + 1] - offsets[first] <= limit)
         {
             ++last;
         }
@@ -167,6 +171,19 @@ void ao_panels(const std::vector<int> &offsets, Multiply multiply)
         first = last;
     }
 }
+
+template <class Multiply>
+void ao_panels(const std::vector<int> &offsets, Multiply multiply)
+{
+    const int half = offsets.back() / 2 + offsets.back() % 2;
+    const int limit = std::min(2048, half);
+    const size_t count = offsets.size() - 1;
+    column_panels(offsets, 0, count, limit, multiply);
+}
+
+// Limit host transfers to 128 MiB. A wider device panel reuses the same
+// uploaded X chunks for multiple transfers without changing GEMM's K axis.
+inline int transfer_columns(int rows) { return rows > 0 ? (1 << 24) / rows : 0; }
 
 inline void build_xd_act(
     cublasHandle_t handle,
@@ -304,12 +321,22 @@ inline void contract_back_to_h(
     {
         return;
     }
-    Row h_sub(size_t(m_u) * m_act);
-    if (cudaMemcpy(h_sub.data(), h_sub_dev.data, h_sub.size() * sizeof(double), cudaMemcpyDeviceToHost) != cudaSuccess)
-    {
-        throw std::runtime_error("RI-RS linear H submatrix download");
-    }
-    h_out.accumulate(u_atoms, u_off, ao_atoms, ao_off, first_col, last_col, h_sub.data());
+    const int limit = transfer_columns(m_u);
+    Row panel;
+    column_panels(
+        ao_off, first_col, last_col, limit,
+        [&](size_t first, size_t last, int width)
+        {
+            const size_t count = size_t(m_u) * width;
+            panel.resize(count);
+            const double *src = h_sub_dev.data + size_t(m_u) * (ao_off[first] - ao_off[first_col]);
+            const size_t bytes = count * sizeof(double);
+            if (cudaMemcpy(panel.data(), src, bytes, cudaMemcpyDeviceToHost) != cudaSuccess)
+            {
+                throw std::runtime_error("RI-RS linear H submatrix download");
+            }
+            h_out.accumulate(u_atoms, u_off, ao_atoms, ao_off, first, last, panel.data());
+        });
 }
 } // namespace linear
 } // namespace rirs

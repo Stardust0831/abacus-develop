@@ -145,7 +145,6 @@ void linear_quadrature_pass(
     Buffer x_chunk_dev;
     Buffer xd_act_dev;
     Buffer back_dev;
-    Buffer h_sub_dev;
     Buffer dq;
     Buffer di;
     Buffer phi;
@@ -240,13 +239,11 @@ void linear_quadrature_pass(
         const int m_u = u_off.back();
 
         xd_act_dev.reserve(size_t(n_act) * m_act);
-        ao_panels(
-            ao_off,
+        support.device_panels(
+            m,
             [&](size_t first, size_t last, int width)
             {
-                Row panel;
-                d.pack(u_atoms, u_off, ao_atoms, ao_off, first, last, panel);
-                d_u_dev.load(panel);
+                support.upload(d, first, last, d_u_dev);
                 double *xd = xd_act_dev.data + size_t(n_act) * ao_off[first];
                 build_xd_act(
                     work.handle, sx, act_atoms, act_row_off, n_act, u_map, m_u, width, d_u_dev.data, x_chunk_dev, xd);
@@ -356,14 +353,14 @@ void linear_quadrature_pass(
 
         if (reverse && h_out)
         {
-            ao_panels(
-                ao_off,
+            support.device_panels(
+                m,
                 [&](size_t first, size_t last, int width)
                 {
                     const double *back = back_dev.data + size_t(n_act) * ao_off[first];
                     contract_back_to_h(
                         work.handle, sx, act_atoms, act_row_off, n_act, u_atoms, u_off, u_map, m_u, ao_atoms, ao_off,
-                        first, last, width, back, x_chunk_dev, h_sub_dev, *h_out);
+                        first, last, width, back, x_chunk_dev, d_u_dev, *h_out);
                 });
         }
         if (do_ionic)

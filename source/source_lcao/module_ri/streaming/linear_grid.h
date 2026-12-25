@@ -19,6 +19,42 @@ struct GridSupport
     std::vector<int> row_offsets;
     std::vector<int> column_offsets;
 
+    template <class Multiply>
+    void device_panels(int m, Multiply multiply) const
+    {
+        const size_t count = columns.size();
+        const int height = row_offsets.back();
+        if (height == 0)
+        {
+            return;
+        }
+        const size_t capacity = std::min<size_t>(1u << 27, size_t(m) * m / 2);
+        const int limit = static_cast<int>(capacity / height);
+        column_panels(column_offsets, 0, count, limit, multiply);
+    }
+
+    void upload(
+        const DensityBlocks &d,
+        size_t first,
+        size_t last,
+        Buffer &device) const
+    {
+        const int height = row_offsets.back();
+        const int limit = transfer_columns(height);
+        const size_t count = size_t(height) * (column_offsets[last] - column_offsets[first]);
+        device.reserve(count);
+        Row panel;
+        column_panels(
+            column_offsets, first, last, limit,
+            [&](size_t begin, size_t end, int width)
+            {
+                d.pack(rows, row_offsets, columns, column_offsets, begin, end, panel);
+                double *dst = device.data + size_t(height) * (column_offsets[begin] - column_offsets[first]);
+                const size_t length = size_t(height) * width;
+                distributed::upload(dst, panel.data(), length);
+            });
+    }
+
     static void offsets(const Geometry &g, const std::vector<int> &atoms, std::vector<int> &offset)
     {
         offset.push_back(0);
