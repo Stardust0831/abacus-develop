@@ -4,10 +4,10 @@
 #include "sampling_grid.h"
 
 // Differentiate the real harmonics as polynomials of x/r,y/r,z/r.
-template<bool sample, bool point>
+template<bool point>
 __global__ void ionic_sample(const double* points,int s,const double* images,
                              const double* tables,const double* phi,const double* psi,double* result,
-                             const double* mapping,int groups,size_t width,int count)
+                             const double* mapping,int stress_offset,int count)
 {
     int k=blockIdx.x*blockDim.x+threadIdx.x;
     const unsigned int site=sample_column();
@@ -96,21 +96,11 @@ __global__ void ionic_sample(const double* points,int s,const double* images,
         {
             int lm=l*l+m;
             const size_t index=k+size_t(first+m)*s;
-            if(sample)
-            {
-                const double dot=x*dx[lm]+y*dy[lm]+z*dz[lm];
-                const double component=df*yl[lm]-f*dot/r;
-                atomicAdd(result+index,x*component+f*dx[lm]/r);
-                atomicAdd(result+index+width,y*component+f*dy[lm]/r);
-                atomicAdd(result+index+2*width,z*component+f*dz[lm]/r);
-                continue;
-            }
             const double weight=offset<0 ? psi[index] : phi[index];
             radial+=df*weight*yl[lm];
             gx+=f*weight*dx[lm]; gy+=f*weight*dy[lm]; gz+=f*weight*dz[lm];
         }
     }
-    if(sample) return;
     radial-=(x*gx+y*gy+z*gz)/r;
     if (point)
     {
@@ -125,16 +115,16 @@ __global__ void ionic_sample(const double* points,int s,const double* images,
                 atomicAdd(result+3*b+i,grad[i]);
                 atomicAdd(result+3*a+i,-grad[i]);
             }
-            if (groups)
+            if (stress_offset)
                 for (int j=0;j<3;++j)
                 {
                     const double moment=grad[i]*(image[j]-q[4+j]);
-                    atomicAdd(result+groups+3*i+j,moment);
+                    atomicAdd(result+stress_offset+3*i+j,moment);
                 }
         }
         return;
     }
-    const size_t column=3*(size_t(site)*groups+k/width);
+    const size_t column=3*size_t(site);
     atomicAdd(result+column,gx/r+x*radial);
     atomicAdd(result+column+1,gy/r+y*radial);
     atomicAdd(result+column+2,gz/r+z*radial);
@@ -148,7 +138,7 @@ extern "C" void point_response(int rows, int count, int stress_offset, const dou
 {
     const size_t blocks=(size_t(rows)+127)/128;
     const dim3 grid=sampling_grid(blocks,count);
-    ionic_sample<false,true><<<grid,128>>>(q,rows,images,tables,bars,nullptr,forces,nullptr,stress_offset,0,count);
+    ionic_sample<true><<<grid,128>>>(q,rows,images,tables,bars,nullptr,forces,nullptr,stress_offset,count);
     sampling_check("RI-RS sampling point response");
 }
 #endif

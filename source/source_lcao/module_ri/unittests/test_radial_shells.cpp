@@ -116,9 +116,7 @@ TEST(RadialShells, DefaultKeepsLebedevPointsAndWeights)
         for (const int mapping : {0, 1})
         {
             const rirs::RadialShells shells(nr, peak, mapping, extent, 0.);
-            const std::vector<double> xyz = shells.offsets();
             ASSERT_EQ(shells.size(), nr * peak);
-            ASSERT_EQ(xyz.size(), 3u * shells.size());
             for (int j = 0; j < nr; ++j)
             {
                 const rirs::RadialShell& shell = shells[j];
@@ -132,8 +130,8 @@ TEST(RadialShells, DefaultKeepsLebedevPointsAndWeights)
                 for (int k = 0; k < peak; ++k)
                 {
                     const ModuleBase::Vector3<double> offset = radius * original.get_grid_coor()[k];
-                    const size_t start = 3 * (j * peak + k);
-                    for (int i = 0; i < 3; ++i) ASSERT_EQ(xyz[start+i], offset[i]);
+                    const ModuleBase::Vector3<double> q = shell.radius * shell.rule->get_grid_coor()[k];
+                    for (int i = 0; i < 3; ++i) ASSERT_EQ(q[i], offset[i]);
                     ASSERT_EQ(shell.rule->get_weight()[k], original.get_weight()[k]);
                 }
             }
@@ -141,19 +139,15 @@ TEST(RadialShells, DefaultKeepsLebedevPointsAndWeights)
     }
 }
 
-TEST(RadialShells, PrunedShellsKeepNormalizedWeightsAndTranslatedOffsets)
+TEST(RadialShells, PrunedShellsKeepNormalizedWeightsAndRadii)
 {
     using ModuleBase::Vector3;
-    const Vector3<double> center(1.5, 7.75, -2.);
-    const Vector3<double> shift(2.4, 0.2, 3.);
     for (const int peak : {974, 1202})
         for (const std::string element : {"H", "Si", "Ba", "Ti", "O", "Lr"})
         {
             const double bragg = rirs::bragg_bohr(element);
             const rirs::RadialShells shells(60, peak, 0, 10., bragg);
-            const std::vector<double> xyz = shells.offsets();
             ASSERT_LT(shells.size(), 60 * peak);
-            ASSERT_EQ(xyz.size(), 3u * shells.size());
             int count = 0;
             for (int j = 0; j < 60; ++j)
             {
@@ -162,10 +156,8 @@ TEST(RadialShells, PrunedShellsKeepNormalizedWeightsAndTranslatedOffsets)
                 double weight = 0.;
                 for (int k = 0; k < shell.count; ++k)
                 {
-                    const double* q = xyz.data() + 3 * count;
-                    const Vector3<double> d(q[0], q[1], q[2]);
-                    const Vector3<double> moved = center + shift + shell.radius * shell.rule->get_grid_coor()[k];
-                    ASSERT_LT((moved - shift - (center + d)).norm(), 1.e-13);
+                    const Vector3<double> d = shell.radius * shell.rule->get_grid_coor()[k];
+                    ASSERT_NEAR(d.norm(), shell.radius, 1.e-13);
                     weight += shell.rule->get_weight()[k];
                     ++count;
                 }

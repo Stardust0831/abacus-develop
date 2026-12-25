@@ -163,10 +163,10 @@ extern "C" void transfer_batch_v3(const TransferBatch* grids,int nq,cublasHandle
     {
         const dim3 atoms=sampling_grid((size_t(s)+127)/128,count);
         sampling_clear(phi,size_t(s)*m);
-        sample_grid<<<atoms,128>>>(points,s,images,tables,phi,nullptr,mapping,count,nullptr,0);
+        sample_grid<<<atoms,128>>>(points,s,images,tables,phi,nullptr,mapping,count);
         measure(profile->phi,stamp);
         sampling_clear(psi,size_t(s)*columns);
-        sample_grid<<<atoms,128>>>(points,s,images,tables,nullptr,psi,mapping,count,nullptr,0);
+        sample_grid<<<atoms,128>>>(points,s,images,tables,nullptr,psi,mapping,count);
         measure(profile->psi,stamp);
     }
     else if (count > 0) sample_batch(s,m,columns,count,points,images,tables,phi,psi,mapping);
@@ -257,7 +257,7 @@ extern "C" void transfer_batch_v3(const TransferBatch* grids,int nq,cublasHandle
     {
         const dim3 atoms = sampling_grid((size_t(s)+127)/128,count);
         double* image_gradients = bars + s;
-        ionic_sample<false,false><<<atoms,128>>>(points,s,images,tables,dphi,psi,image_gradients,mapping,1,s,count);
+        ionic_sample<false><<<atoms,128>>>(points,s,images,tables,dphi,psi,image_gradients,mapping,0,count);
         if (profile) measure(profile->derivative,stamp);
     }
     sampling_check("RI-RS transfer quadrature");

@@ -20,8 +20,7 @@ __device__ inline unsigned int sample_column()
 }
 
 __global__ void sample_grid(const double* points,int s,const double* images,
-                            const double* tables,double* phi,double* psi,const double* mapping,int count,
-                            const double* phases,size_t panel)
+                            const double* tables,double* phi,double* psi,const double* mapping,int count)
 {
     int k=blockIdx.x*blockDim.x+threadIdx.x;
     const unsigned int column=sample_column();
@@ -73,8 +72,7 @@ __global__ void sample_grid(const double* points,int s,const double* images,
         {
             const double value=f*yl[l*l+m];
             double* dst=out+k+size_t(m)*s;
-            atomicAdd(dst,phases ? phases[2*column]*value : value);
-            if(panel) atomicAdd(dst+panel,phases[2*column+1]*value);
+            atomicAdd(dst,value);
         }
     }
 }
@@ -141,7 +139,7 @@ inline void sample_batch(int s,int m,int p,int count,double* points,double* imag
     sampling_clear(phi,size_t(s)*m);
     sampling_clear(psi,size_t(s)*p);
     if (!count) return;
-    sample_grid<<<sampling_grid((size_t(s)+127)/128,count),128>>>(points,s,images,tables,phi,psi,mapping,count,nullptr,0);
+    sample_grid<<<sampling_grid((size_t(s)+127)/128,count),128>>>(points,s,images,tables,phi,psi,mapping,count);
     sampling_check("RI-RS basis samples");
 }
 extern "C" void split_grid_v3(cublasHandle_t h,const rirs::PotentialData& field,int s,int p,int count,
@@ -187,7 +185,7 @@ extern "C" void fine_batch_v2(cublasHandle_t handle,int n,int m,int p,int s,int 
             if(cublasDgemm(handle,CUBLAS_OP_T,CUBLAS_OP_N,s,active,n,&one,o,n,xd,n,&zero,phi,s) ||
                cublasDgemm(handle,CUBLAS_OP_T,CUBLAS_OP_N,s,p,n,&one,o+size_t(n)*s,n,v,n,&zero,psi,s))
                 throw std::runtime_error("sample adjoint");
-            if (count) ionic_sample<false,false><<<sampling_grid((size_t(s)+127)/128,count),128>>>(points,s,images,tables,phi,psi,rhs+s,mapping,1,s,count);
+            if (count) ionic_sample<false><<<sampling_grid((size_t(s)+127)/128,count),128>>>(points,s,images,tables,phi,psi,rhs+s,mapping,0,count);
             sampling_check("RI-RS ionic samples");
             return;
         }

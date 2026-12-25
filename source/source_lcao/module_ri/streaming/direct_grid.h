@@ -1,6 +1,7 @@
 #ifndef ABACUS_RIRS_DIRECT_GRID_H
 #define ABACUS_RIRS_DIRECT_GRID_H
 
+#include "grid.h"
 #include "grid_plan.h"
 #include "process_grid.h"
 #include "sample_rows.h"

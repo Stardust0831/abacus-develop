@@ -60,10 +60,7 @@ void check_response(Partition kind, bool equal, double radius, double fraction)
     const double point[] = {q.x, q.y, q.z, w};
     const double bar = 1.;
     Row direct(18);
-    Row translated(18);
     partition_force<iterations>(3, sites, 1, point, &bar, direct);
-    partition_force<iterations>(3, sites, 1, point, nullptr, translated);
-    EXPECT_EQ(direct, translated);
     double errors[2] = {};
     const double twice = 2 * h;
     const double minus = -h;

@@ -174,7 +174,7 @@ class PartitionPoint
     }
 };
 
-// CUDA returns dE/dw for direct samples and w dE/dw for translated sites.
+// Convert the sample derivative dE/dw to the weighted partition response.
 template<int iterations>
 inline void partition_force(int nat, const PartitionSites& sites, int count, const double* points,
                             const double* bars, Row& forces)
@@ -188,7 +188,7 @@ inline void partition_force(int nat, const PartitionSites& sites, int count, con
         {
             const double* t = points + size_t(4) * l;
             const Point q(t[0], t[1], t[2]);
-            const double weighted = bars ? bars[l] * t[3] : t[3];
+            const double weighted = bars[l] * t[3];
             sample.weight<iterations>(sites, q, nat, weighted, &local);
         }
         #pragma omp critical
