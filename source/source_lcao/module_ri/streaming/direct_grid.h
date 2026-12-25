@@ -58,18 +58,26 @@ struct DirectGrid
         for (int first_atom = 0; first_atom < nat; first_atom += grid.size)
         {
             const int atom = first_atom + grid.rank;
-            for (int panel = 0; panel < panels; ++panel)
+            // Sweep in alternating directions. The last panel of one centre
+            // is the first of the next, so both accumulate into one reduction.
+            const bool descending = (first_atom / grid.size) % 2;
+            for (int step = 0; step < panels; ++step)
             {
+                const int panel = descending ? panels - 1 - step : step;
                 const int first = size_t(n) * panel / panels;
                 const int end = size_t(n) * (panel + 1) / panels;
                 const int rows = end - first;
-                slab.resize(size_t(rows) * inputs);
-                partial.assign(size_t(rows) * outputs, 0.);
-                const double start = grid_seconds();
-                exchange(first, end, xd, slab, buffer, nullptr);
-                communication += grid_seconds() - start;
+                if (step || !first_atom)
+                {
+                    slab.resize(size_t(rows) * inputs);
+                    partial.assign(size_t(rows) * outputs, 0.);
+                    const double start = grid_seconds();
+                    exchange(first, end, xd, slab, buffer, nullptr);
+                    communication += grid_seconds() - start;
+                }
                 if (atom < nat) integral(atom, rows, slab, partial);
-                if (!outputs) continue;
+                const bool carry = step + 1 == panels && first_atom + grid.size < nat;
+                if (!outputs || carry) continue;
                 const double done = grid_seconds();
                 exchange(first, end, xd, partial, buffer, &local);
                 communication += grid_seconds() - done;

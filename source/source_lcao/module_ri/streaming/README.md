@@ -60,7 +60,8 @@ For real Gamma, each atom owns a physical quadrature grid and is assigned
 cyclically to a single rank. All ranks visit the same sequence of bounded
 row panels, including ranks without atoms or local rows. The input panel
 is broadcast from its row owners. Forward and reverse contributions return
-to these owners by summation. Ionic and strain derivatives remain local
+to these owners by summation. Consecutive centres traverse panels in opposite
+directions and share the panel at each turn. Ionic and strain derivatives remain local
 until the force reduction. Sample buffers are reused across panels of the
 current centre within the available device memory. With `RIRS_PROFILE=1`,
 `RIRS_DIRECT` reports newly projected and reused points plus elapsed time

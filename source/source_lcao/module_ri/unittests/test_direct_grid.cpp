@@ -37,7 +37,7 @@ void check_center_sum(int n, int atoms, int cap)
                 const double last = input[i + rows * (in - 1)];
                 if (ionic) force[atom] += last;
                 for (int j = 0; j < out; ++j)
-                    output[i + j * rows] = (atom + 1) * (input[i] + last + j);
+                    output[i + j * rows] += (atom + 1) * (input[i] + last + j);
             }
         });
         for (int j = 0; j < out; ++j)
@@ -55,6 +55,7 @@ void check_center_sum(int n, int atoms, int cap)
 TEST(DirectGrid, UnevenPanelsAndMultipleCenterRounds)
 {
     check_center_sum(519, 9, 73);
+    check_center_sum(1, 9, 1);
 }
 
 TEST(DirectGrid, EmptyRowsAndCenters)
