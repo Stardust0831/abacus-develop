@@ -39,7 +39,7 @@ __global__ void fourier_sample(int count, int stride, const double* waves,
 template<bool bloch>
 __global__ void fourier_response(int rows, int count, int stride, const double* waves,
                                  const double* orbitals, const double* chi,
-                                 const double* back, double* gradient)
+                                 const double* back, double* gradient, int leading)
 {
     const int i = blockIdx.x * blockDim.y + threadIdx.y;
     if (i >= rows) return;
@@ -50,7 +50,7 @@ __global__ void fourier_response(int rows, int count, int stride, const double* 
         double ci;
         double br;
         double bi;
-        fourier_components<bloch>(i,k,rows,chi,cr,ci);
+        fourier_components<bloch>(i,k,leading,chi,cr,ci);
         fourier_components<bloch>(i,k,rows,back,br,bi);
         const double weight = 2 * (br * ci - bi * cr);
         for (int axis = 0; axis < 3; ++axis)
@@ -73,7 +73,7 @@ __global__ void fourier_response(int rows, int count, int stride, const double* 
 // coordinates the phase is constant, so only the amplitude varies.
 template<bool bloch>
 __global__ void gamma_strain(int rows, int stride, const double* waves, const double* orbitals,
-                             const double* chi, const double* back, double* stress)
+                             const double* chi, const double* back, double* stress, int leading)
 {
     const int k = blockIdx.x;
     const double* q = waves + size_t(k)*stride;
@@ -90,7 +90,7 @@ __global__ void gamma_strain(int rows, int stride, const double* waves, const do
         double ci;
         double br;
         double bi;
-        fourier_components<bloch>(i,k,rows,chi,cr,ci);
+        fourier_components<bloch>(i,k,leading,chi,cr,ci);
         fourier_components<bloch>(i,k,rows,back,br,bi);
         const double amp = br*cosine+bi*sine;
         for (int b=0; b<3; ++b) sums[b] += amp*q[3+int(f[4])+(b+1)*width];
@@ -115,24 +115,26 @@ __global__ void gamma_strain(int rows, int stride, const double* waves, const do
 inline void gamma_contract(cublasHandle_t h, int rows, int cols, int count, int stride,
                            const double* waves, const double* rowmap, const double* left,
                            const double* right, double* metric, double* back, double* gradient,
-                           bool first, int stress_offset)
+                           bool first, int stress_offset, int ld_left, int ld_right, bool reset, bool finish)
 {
     const double one = 1.;
-    const double beta = first || back ? 0. : 1.;
+    const bool clear = back ? reset : first;
+    const double beta = clear ? 0. : 1.;
     if (back)
     {
         if (cublasDgemm(h, CUBLAS_OP_N, CUBLAS_OP_N, rows, 2 * count, cols, &one, metric, rows,
-                        right, cols, &beta, back, rows) != CUBLAS_STATUS_SUCCESS)
+                        right, ld_right, &beta, back, rows) != CUBLAS_STATUS_SUCCESS)
         {
             throw std::runtime_error("Fourier metric adjoint");
         }
+        if (!finish) return;
         fourier_response<false><<<(size_t(rows) + 7) / 8, dim3(32, 8)>>>(rows, count, stride, waves, rowmap, left,
-                                                        back, gradient);
+                                                        back, gradient, ld_left);
         if (stress_offset)
-            gamma_strain<false><<<count,256>>>(rows,stride,waves,rowmap,left,back,gradient+stress_offset);
+            gamma_strain<false><<<count,256>>>(rows,stride,waves,rowmap,left,back,gradient+stress_offset,ld_left);
     }
-    else if (cublasDgemm(h, CUBLAS_OP_N, CUBLAS_OP_T, rows, cols, 2 * count, &one, left, rows,
-                         right, cols, &beta, metric, rows) != CUBLAS_STATUS_SUCCESS)
+    else if (cublasDgemm(h, CUBLAS_OP_N, CUBLAS_OP_T, rows, cols, 2 * count, &one, left, ld_left,
+                         right, ld_right, &beta, metric, rows) != CUBLAS_STATUS_SUCCESS)
     {
         throw std::runtime_error("Fourier metric block");
     }
@@ -152,7 +154,7 @@ extern "C" void gamma_block(cublasHandle_t h, int rows, int cols, int count, int
         fourier_sample<false><<<col_grid, 256>>>(cols, stride, waves, colmap, right);
     }
     gamma_contract(h, rows, cols, count, stride, waves, rowmap, left, right, metric,
-                   back, gradient, first, stress_offset);
+                   back, gradient, first, stress_offset, rows, cols, true, true);
 }
 
 extern "C" void gamma_samples(int columns, int count, int stride, const double* waves,
@@ -163,28 +165,13 @@ extern "C" void gamma_samples(int columns, int count, int stride, const double* 
     if (cudaGetLastError() != cudaSuccess) throw std::runtime_error("RI-RS auxiliary Fourier samples");
 }
 
-// Gather both sides in the original neighbour order. The two real columns
-// of each complex wave use the same physical auxiliary index.
-__global__ void gather_chi(int rows, int cols, int columns, const double* indices,
-                           const double* chi, double* left, double* right)
+extern "C" void gamma_span(cublasHandle_t h, int rows, int cols, int count, int stride,
+                           const double* waves, const double* rowmap, int columns, const double* left,
+                           const double* right, double* metric, double* back, double* gradient,
+                           bool first, bool reset, bool finish, int stress_offset)
 {
-    const size_t j = blockIdx.x * blockDim.x + threadIdx.x;
-    if (j >= size_t(rows) + cols) return;
-    const size_t k = blockIdx.y;
-    const double value = chi[size_t(indices[j]) + k * columns];
-    if (j < rows) left[j + k * rows] = value;
-    else right[j - rows + k * cols] = value;
-}
-
-extern "C" void gamma_neighbors(cublasHandle_t h, int rows, int cols, int count, int stride,
-                                  const double* waves, const double* rowmap, int columns, const double* indices,
-                                  const double* chi, double* left, double* right, double* metric,
-                                  double* back, double* gradient, bool first, int stress_offset)
-{
-    const dim3 grid((size_t(rows) + cols + 255) / 256, 2 * count);
-    gather_chi<<<grid, 256>>>(rows, cols, columns, indices, chi, left, right);
     gamma_contract(h, rows, cols, count, stride, waves, rowmap, left, right, metric,
-                   back, gradient, first, stress_offset);
+                   back, gradient, first, stress_offset, columns, columns, reset, finish);
 }
 
 extern "C" void transfer_block(cublasHandle_t h, int rows, int cols, int count, int stride,
@@ -209,9 +196,9 @@ extern "C" void transfer_block(cublasHandle_t h, int rows, int cols, int count, 
             throw std::runtime_error("Bloch metric adjoint");
         const dim3 threads(32,8);
         const size_t blocks = (size_t(rows) + 7) / 8;
-        fourier_response<true><<<blocks,threads>>>(rows,count,stride,waves,rowmap,left,back,gradient);
+        fourier_response<true><<<blocks,threads>>>(rows,count,stride,waves,rowmap,left,back,gradient,rows);
         if (stress_offset)
-            gamma_strain<true><<<count,256>>>(rows,stride,waves,rowmap,left,back,gradient+stress_offset);
+            gamma_strain<true><<<count,256>>>(rows,stride,waves,rowmap,left,back,gradient+stress_offset,rows);
     }
     else if (cublasZgemm(h,CUBLAS_OP_N,CUBLAS_OP_C,rows,cols,count,&one,x,rows,y,cols,beta,v,rows))
         throw std::runtime_error("Bloch metric projection");

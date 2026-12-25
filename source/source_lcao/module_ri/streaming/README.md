@@ -56,7 +56,17 @@ the operands and returns the matching rows of the adjoints. The row-major BLACS 
 uses the closest factor pair with the smaller factor first. Prime process
 counts give a single process row.
 
-The quadrature owns one-dimensional sample slabs. The fit and the direct
+For real Gamma, each atom owns a physical quadrature grid and is assigned
+cyclically to a single rank. All ranks visit the same sequence of bounded
+row panels, including ranks without atoms or local rows. The input panel
+is broadcast from its row owners. Forward and reverse contributions return
+to these owners by summation. Ionic and strain derivatives remain local
+until the force reduction. Sample buffers are reused across panels of the
+current centre within the available device memory. With `RIRS_PROFILE=1`,
+`RIRS_DIRECT` reports newly projected and reused points plus elapsed time
+in the panel exchanges, including host packing and collective waits.
+
+The fit and the direct
 reciprocal projections share the same two-dimensional tile
 ownership. Local storage includes a valid leading dimension for ranks with
 zero local rows or columns. These ranks still enter redistribution, reductions
@@ -284,3 +294,12 @@ across SCF outer iterations. Both the local-neighborhood real-space grid
 contraction and the sparse periodic Fourier metric avoid allocating global
 dense `n x n`, `n x p`, or `p x p` matrices, while differentiating the exact
 variational functional `2<Y, C> - <Q C V, C>` for analytic forces and stress.
+
+The reciprocal projection groups local tiles according to free device memory.
+For each group, a wave packet and the samples of every distinct physical
+auxiliary column are computed once per wave chunk. Blocks sharing the same
+set of consumers are adjacent. GEMM operates directly on contiguous spans
+of these samples and results are returned in the original neighbour order.
+The adjoint accumulates all spans before differentiating the left sample.
+The real-space force pass also accumulates the sampling-point adjoint
+before overwriting the orbital values with the ionic response.

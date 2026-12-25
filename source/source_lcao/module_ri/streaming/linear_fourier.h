@@ -70,16 +70,17 @@ Row sparse_fourier(CV& cv, const Cell& cell, const LinearLayout& layout,
     {
         using Sample = void (*)(int, int, int, const double*, const double*, double*);
         using Contract = void (*)(cublasHandle_t, int, int, int, int, const double*, const double*, int,
-                                  const double*, const double*, double*, double*, double*, double*, double*, bool, int);
+                                  const double*, const double*, double*, double*, double*, bool, bool, bool, int);
         Sample sample = reinterpret_cast<Sample>(dlsym(library, "gamma_samples"));
-        Contract contract = reinterpret_cast<Contract>(dlsym(library, "gamma_neighbors"));
+        Contract contract = reinterpret_cast<Contract>(dlsym(library, "gamma_span"));
         if (!sample || !contract) throw std::runtime_error("RI-RS requires updated gamma quadrature kernels");
         struct NeighborMetric
         {
             int rows = 0;
             int cols = 0;
-            Buffer indices;
-            Buffer orbitals;
+            int first = 0;
+            std::vector<int> order;
+            std::vector<std::pair<int, int>> spans;
             Buffer metric;
         };
         Buffer gradient;
@@ -99,77 +100,92 @@ Row sparse_fourier(CV& cv, const Cell& cell, const LinearLayout& layout,
         {
             // Keep the sum of resident sparse tiles bounded. The orbital
             // union is indexed by physical column, never by species alone.
-            std::vector<int> slots(g.aux.back(), -1);
-            Row descriptors;
+            std::vector<std::vector<int>> consumers(layout.blocks.size());
+            std::vector<int> active;
             std::deque<NeighborMetric> tiles;
-            size_t resident = 0;
+            size_t resident = size_t(chunk) * stride;
             int max_rows = 0;
-            int max_cols = 0;
+            size_t covered = 0;
             for (int lg = start; lg < nlocal; ++lg)
             {
                 const int block = layout.local_blocks[lg];
-                const BlockInfo& left_block = layout.blocks[block];
                 const std::vector<int>& neighbors = layout.q_nbrs[block];
-                const int rows = left_block.ncols;
+                const int rows = layout.blocks[block].ncols;
                 int cols = 0;
-                for (int neighbor : neighbors) cols += layout.blocks[neighbor].ncols;
-                const size_t elements = size_t(rows) * cols;
-                const size_t next = resident + elements + size_t(7) * rows + cols;
+                size_t orbitals = covered;
+                for (int neighbor : neighbors)
+                {
+                    cols += layout.blocks[neighbor].ncols;
+                    if (consumers[neighbor].empty()) orbitals += layout.blocks[neighbor].ncols;
+                }
+                const size_t next = resident + size_t(rows) * cols;
                 const int row_cap = std::max(max_rows, rows);
-                const int col_cap = std::max(max_cols, cols);
-                const size_t bound = descriptors.size() / 6 + rows + cols;
-                const size_t orbitals = std::min(bound, slots.size());
-                const size_t scratch = 2 * chunk * (orbitals + 2 * row_cap + col_cap);
+                const size_t scratch = 2 * chunk * (orbitals + row_cap);
                 if (!tiles.empty() && next + scratch + 6 * orbitals > budget) break;
                 resident = next;
                 max_rows = row_cap;
-                max_cols = col_cap;
-                Row indices;
-                Row rowmap;
-                for (int side = -1; side < int(neighbors.size()); ++side)
+                covered = orbitals;
+                for (int neighbor : neighbors)
                 {
-                    const int id = side < 0 ? block : neighbors[side];
-                    for (int atom : layout.blocks[id].atoms)
-                        for (int j = 0; j < g.naux(atom); ++j)
-                        {
-                            int& slot = slots[g.aux[atom] + j];
-                            if (slot < 0)
-                            {
-                                slot = descriptors.size() / 6;
-                                describe(descriptors, g.centers[atom], atom, j);
-                            }
-                            indices.push_back(slot);
-                            if (side < 0) describe(rowmap, g.centers[atom], atom, j);
-                        }
+                    if (consumers[neighbor].empty()) active.push_back(neighbor);
+                    consumers[neighbor].push_back(lg);
                 }
                 tiles.emplace_back();
-                NeighborMetric& tile = tiles.back();
-                tile.rows = rows;
-                tile.cols = cols;
-                tile.orbitals.load(rowmap);
-                tile.indices.load(indices);
-                if (adjoint)
+                tiles.back().rows = rows;
+                tiles.back().cols = cols;
+            }
+            // Adjacent blocks with the same owners form a single GEMM operand.
+            // Each column of chi is sampled once, with no per-wave gather.
+            std::stable_sort(active.begin(), active.end(), [&](int a, int b) {
+                return consumers[a] < consumers[b];
+            });
+            Row descriptors;
+            std::vector<int> offset(layout.blocks.size());
+            for (int id : active)
+            {
+                offset[id] = descriptors.size() / 6;
+                for (int atom : layout.blocks[id].atoms)
+                    for (int j = 0; j < g.naux(atom); ++j)
+                        describe(descriptors, g.centers[atom], atom, j);
+            }
+            int local = start;
+            for (NeighborMetric& tile : tiles)
+            {
+                const int block = layout.local_blocks[local];
+                tile.first = offset[block];
+                const std::vector<int>& neighbors = layout.q_nbrs[block];
+                for (int j = 0; j < int(neighbors.size()); ++j) tile.order.push_back(j);
+                std::sort(tile.order.begin(), tile.order.end(), [&](int i, int j) {
+                    return offset[neighbors[i]] < offset[neighbors[j]];
+                });
+                const size_t elements = size_t(tile.rows) * tile.cols;
+                Row packed;
+                if (adjoint) packed.reserve(elements);
+                for (int j : tile.order)
                 {
-                    Row packed;
-                    packed.reserve(elements);
-                    for (const Row& part : (*adjoint)[lg])
+                    const int id = neighbors[j];
+                    const int first = offset[id];
+                    if (tile.spans.empty() || tile.spans.back().second != first)
+                        tile.spans.emplace_back(first, first);
+                    tile.spans.back().second += layout.blocks[id].ncols;
+                    if (adjoint)
+                    {
+                        const Row& part = (*adjoint)[local][j];
                         packed.insert(packed.end(), part.begin(), part.end());
-                    tile.metric.load(packed);
+                    }
                 }
+                if (adjoint) tile.metric.load(packed);
                 else tile.metric.reserve(elements);
+                ++local;
             }
             const int columns = descriptors.size() / 6;
             const size_t memory = 2 * size_t(chunk);
             Buffer maps;
             Buffer chi;
-            Buffer left;
-            Buffer right;
             Buffer back;
             Buffer waves_dev;
             maps.load(descriptors);
             chi.reserve(memory * columns);
-            left.reserve(memory * max_rows);
-            right.reserve(memory * max_cols);
             if (adjoint) back.reserve(memory * max_rows);
             Row packet;
             const size_t wave_count = waves.vectors.size();
@@ -184,9 +200,21 @@ Row sparse_fourier(CV& cv, const Cell& cell, const LinearLayout& layout,
                 sample(columns, count, stride, waves_dev.data, maps.data, chi.data);
                 const bool init = first == 0;
                 for (NeighborMetric& tile : tiles)
-                    contract(h, tile.rows, tile.cols, count, stride, waves_dev.data, tile.orbitals.data,
-                             columns, tile.indices.data, chi.data, left.data, right.data, tile.metric.data,
-                             back.data, gradient.data, init, stress_offset);
+                {
+                    const double* rowmap = maps.data + size_t(6) * tile.first;
+                    const double* left = chi.data + tile.first;
+                    double* metric = tile.metric.data;
+                    for (const std::pair<int, int>& span : tile.spans)
+                    {
+                        const int cols = span.second - span.first;
+                        const double* right = chi.data + span.first;
+                        const bool reset = &span == &tile.spans.front();
+                        const bool finish = &span == &tile.spans.back();
+                        contract(h, tile.rows, cols, count, stride, waves_dev.data, rowmap, columns,
+                                 left, right, metric, back.data, gradient.data, init, reset, finish, stress_offset);
+                        metric += size_t(tile.rows) * cols;
+                    }
+                }
             }
             if (!adjoint)
             {
@@ -196,8 +224,9 @@ Row sparse_fourier(CV& cv, const Cell& cell, const LinearLayout& layout,
                     Row packed_v(size_t(tile.rows) * tile.cols);
                     distributed::download(packed_v.data(), tile.metric.data, packed_v.size());
                     size_t offset = 0;
-                    for (Row& part : (*v_out)[lg])
+                    for (int j : tile.order)
                     {
+                        Row& part = (*v_out)[lg][j];
                         std::copy_n(packed_v.data() + offset, part.size(), part.data());
                         offset += part.size();
                     }
