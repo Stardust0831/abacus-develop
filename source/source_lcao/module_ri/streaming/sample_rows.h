@@ -11,17 +11,21 @@
 namespace rirs
 {
 constexpr size_t direct_points = 4096;
-inline int sample_batch_count(size_t rows, int m, int p, size_t available)
+inline size_t sample_row_capacity(int m, int p, size_t available)
 {
-    if (!rows) return 0;
-    // The direct pass over displaced sites precedes the adaptive folded
-    // tiles. Allow for both directions and a packed copy of all AO columns.
+    // Allow for both directions and a packed copy of all AO columns.
     const size_t fixed = direct_points * (size_t(m) + p);
     const size_t per_row = size_t(3) * m + p + 2 * direct_points;
     const size_t margin = size_t(1) << 30;
     const size_t budget = available > margin ? (available - margin) / sizeof(double) : 0;
-    if (budget < fixed + per_row) throw std::bad_alloc();
-    const size_t limit = (budget - fixed) / per_row;
+    return budget > fixed ? (budget - fixed) / per_row : 0;
+}
+
+inline int sample_batch_count(size_t rows, int m, int p, size_t available)
+{
+    if (!rows) return 0;
+    const size_t limit = sample_row_capacity(m, p, available);
+    if (!limit) throw std::bad_alloc();
     return dimension(1 + (rows - 1) / limit);
 }
 

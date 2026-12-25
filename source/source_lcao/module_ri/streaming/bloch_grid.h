@@ -141,7 +141,7 @@ struct ImageGrid
         const TransferPanel& first=panels.front();
         const GridPass pass={samples,tile.transfers.front(),tile};
         Row unused;
-        fine_rhs<true>(basis,aux,orbitals,unused,n,0,1,unused,&points,reverse,gradient,&pass,first.field);
+        fine_rhs<true>(basis,aux,orbitals,unused,n,0,1,unused,&points,reverse,gradient,&pass,first.field,nullptr);
         for (size_t k=0;!reverse && k<panels.size();++k)
         {
             Row& values=panels[k].integral;

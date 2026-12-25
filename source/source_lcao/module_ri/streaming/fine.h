@@ -55,7 +55,7 @@ struct Samples
     std::vector<std::shared_ptr<Batch>> blocks;
     size_t cached=0;
 
-    Batch* lookup(size_t index,size_t elements)
+    Batch* lookup(size_t index,size_t elements,bool center)
     {
         if (index<blocks.size()) return blocks[index].get();
         size_t available=0;
@@ -64,7 +64,7 @@ struct Samples
             throw std::runtime_error("cannot query RI-RS sampling memory");
         const size_t bytes=checked_product(elements,sizeof(double));
         blocks.emplace_back();
-        const size_t cap = std::min(total/4, size_t(1)<<30);
+        const size_t cap = center ? total/2 : std::min(total/4, size_t(1)<<30);
         if (bytes<=cap && cached<=cap-bytes && available>bytes+total/3)
         {
             blocks.back()=std::make_shared<Batch>();
@@ -72,6 +72,15 @@ struct Samples
         }
         return blocks.back().get();
     }
+};
+
+struct DirectCenter
+{
+    int atom = -1;
+    int tile = 0;
+    Samples samples;
+    size_t projected = 0;
+    size_t reused = 0;
 };
 
 struct GridPass
@@ -84,15 +93,16 @@ struct GridPass
 template<bool bloch_samples,class Basis,class Aux>
 void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,int n,
               int rank,int size,Row& rhs,std::vector<Row>* cache,bool reverse,Row* forces,const GridPass* pass,
-              const PotentialData& field)
+              const PotentialData& field,DirectCenter* direct)
 {
     Samples* samples_gpu=pass?&pass->cache:nullptr;
+    if (direct) samples_gpu=&direct->samples;
     const size_t resident=pass ? sizeof(double)*n*pass->transfer.ao*pass->transfer.cells*pass->transfer.components : 0;
     constexpr int iterations=bloch_samples?2:3;
     const long long io_before=writes();
     const double tic=grid_seconds();
     GridWorkspace once;
-    GridWorkspace& work=bloch_samples?samples_gpu->workspace:once;
+    GridWorkspace& work=samples_gpu?samples_gpu->workspace:once;
     work.prepare();
     const std::vector<int>& columns=g.ao;
     const std::vector<int>& right=g.aux;
@@ -153,8 +163,7 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
     }
     size_t generated=0;
     size_t retained=0;
-    size_t direct=0;
-    if (!bloch_samples)
+    if (!bloch_samples && !direct)
     {
         Dl_info loaded{};
         if (!dladdr(reinterpret_cast<void*>(work.batch), &loaded))
@@ -167,13 +176,19 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
     if(forces && !bloch_samples)
     {
         const size_t pack_size=size_t(n)*m;
-        limit=sampling_tile_points(pack_size,size_t(m)+p+size_t(2)*n+5,2048);
-        std::printf("IONIC_DIRECT,%d,%d,%d\n", rank, n, limit);
+        if (direct && direct->tile) limit=direct->tile;
+        else
+        {
+            limit=sampling_tile_points(pack_size,size_t(m)+p+size_t(2)*n+5,2048);
+            if (direct) direct->tile=limit;
+        }
     }
     const int centers=bloch_samples?int(cache->size()):nat;
     BeckeSampling becke(work.lib.get(),plan,bloch_samples);
     size_t block=0;
-    for(int a=0;a<centers;++a)
+    const int first=direct ? direct->atom : 0;
+    const int end=direct ? first+1 : centers;
+    for(int a=first;a<end;++a)
     {
         const double start_weights=pass && pass->tile.profile ? grid_seconds() : 0.;
         Point center;
@@ -227,7 +242,6 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
         for(size_t start=0;start<pts.size()/4;start+=limit)
         {
             const int s=std::min<size_t>(limit,pts.size()/4-start);
-            direct+=s;
             dq.load(Row(pts.begin()+4*start,pts.begin()+4*(start+s)));
             Row mapping;
             Row batch_images;
@@ -271,7 +285,8 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
                 total_columns+=size_t(s)*m;
             }
             const size_t elements=size_t(s)*(size_t(m)+p);
-            Samples::Batch* saved=bloch_samples?samples_gpu->lookup(block,elements):nullptr;
+            const bool cacheable=samples_gpu && (!direct || !forces || split);
+            Samples::Batch* saved=cacheable?samples_gpu->lookup(block,elements,direct!=nullptr):nullptr;
             ++block;
             const bool sampled=saved && saved->phi.data;
             Buffer& orbitals=saved && !forces?saved->phi:phi;
@@ -302,6 +317,21 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
             if (split && !sampled)
                 split(work.handle,field,s,p,image_count,dq.data,di.data,dt.data,orbitals.data,auxiliary.data,
                       map.data,m,a,origin,nullptr,nat,site_projection);
+            if (direct)
+            {
+                if (sampled) direct->reused+=s;
+                else direct->projected+=s;
+                if (forces && saved && !sampled)
+                {
+                    saved->phi.reserve(size_t(s)*m);
+                    saved->psi.reserve(size_t(s)*p);
+                    const size_t ao_bytes=size_t(s)*m*sizeof(double);
+                    const size_t aux_bytes=size_t(s)*p*sizeof(double);
+                    if (cudaMemcpy(saved->phi.data,phi.data,ao_bytes,cudaMemcpyDeviceToDevice)!=cudaSuccess ||
+                        cudaMemcpy(saved->psi.data,psi.data,aux_bytes,cudaMemcpyDeviceToDevice)!=cudaSuccess)
+                        throw std::runtime_error("cannot cache ionic samples");
+                }
+            }
             const int count=sampled || split ? -image_count : image_count;
             if (profile)
             {
@@ -362,8 +392,9 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
     }
     if(!bloch_samples && !forces && cudaMemcpy(rhs.data(),dr.data,rhs.size()*8,cudaMemcpyDeviceToHost)!=cudaSuccess)
         throw std::runtime_error("fine grid failed");
+    if (direct) return;
     if (std::getenv("RIRS_PROFILE"))
-        std::printf("RIRS_POINTS,%d,%d,%zu,%zu,%zu,%zu\n",rank,forces?2:int(reverse),generated,retained,direct,size_t(0));
+        std::printf("RIRS_POINTS,%d,%d,%zu,%zu,%zu,%zu\n",rank,forces?2:int(reverse),generated,retained,retained,size_t(0));
     std::printf("SUPPORT,%d,%lld,%lld\n",rank,selected_columns,total_columns);
     std::printf("AUX_COVERAGE,%s,%d,%lld,%lld,%lld,%lld\n",
                           forces?"ionic_grid":reverse?"reverse_grid":"grid",rank,

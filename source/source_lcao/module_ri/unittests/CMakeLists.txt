@@ -65,6 +65,7 @@ if(ENABLE_LCAO)
         rirs_fit_check
         test_becke_grid.cpp
         test_bloch_sparse.cpp
+        test_direct_grid.cpp
         test_distributed_fit.cpp
         test_fourier_blocks.cpp
         test_linear_solver.cpp

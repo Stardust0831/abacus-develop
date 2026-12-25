@@ -256,7 +256,7 @@ void project(const Kernel& kernel, CV& cv, const Kernel::Basis& basis, Orbitals&
             if (!bloch)
             {
                 fine_rhs<false>(basis, aux, g, coefficients, count, 0, 1, rhs, &points, false, nullptr, nullptr,
-                                kernel.field);
+                                kernel.field, nullptr);
                 return Block(rhs.begin(), rhs.end());
             }
             Buffer density;

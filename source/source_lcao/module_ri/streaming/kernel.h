@@ -1,6 +1,7 @@
 #ifndef ABACUS_RIRS_KERNEL_H
 #define ABACUS_RIRS_KERNEL_H
 #include "fine.h"
+#include "direct_grid.h"
 #include "exchange_confirmation.h"
 #include "fourier.h"
 #include "distributed_linalg.h"
@@ -185,16 +186,37 @@ void prepare(CV& cv, const Cell& cell, const Orbitals& basis, int lp, double cut
         const Orbitals& bare=cv.raw_basis(false);
         build_potential(k.field,k.radial.split,g,gamma,false,k.reference.lattice,centers,bare,k.radial.radial,k.strain);
     }
-    k.integrate=[&auxiliary,&basis,&k,g,rank,size,points](const Row& a,Row& b,bool back,Row* forces) mutable {
+    k.integrate=[&auxiliary,&basis,&k,g,rank,size,points,n,m,p,nat,shape](const Row& a,Row& b,bool back,Row* forces) mutable {
         size_t available=0;
         size_t total=0;
         if (cudaMemGetInfo(&available,&total)!=cudaSuccess)
             throw std::runtime_error("RI-RS sampling memory");
-        const int batches=sample_batch_count(k.rows.size(),g.ao.back(),g.aux.back(),available);
-        sample_in_batches(a,k.rows,b,batches,[&](const Row& input,const std::vector<int>& rows,Row& output) {
-            const int local=rows.size();
-            fine_rhs<false>(basis,auxiliary,g,input,local,rank,size,output,&points,back,forces,nullptr,k.field);
+        const size_t capacity=sample_row_capacity(m,p,available);
+        const int width=std::min<size_t>(n,capacity);
+        const bool ionic=forces!=nullptr;
+        const double start=grid_seconds();
+        const long long before=writes();
+        const DirectGrid grid(shape,k.comm,n,m,p,width,back,ionic);
+        DirectCenter center;
+        const char* mode=ionic ? "ionic-direct" : "geometry-direct";
+        const char* phase=ionic ? "ionic_grid" : back ? "reverse_grid" : "grid";
+        const size_t elements=k.rows.size()*p;
+        const char* library=std::getenv("RIRS_LIB");
+        std::printf("RIRS_QUADRATURE,%d,%d,%zu,%s,%s\n",rank,int(back),elements,mode,library);
+        const double exchange=grid.integrate(nat,a,b,[&](int atom,int rows,const Row& input,Row& output) {
+            if (center.atom!=atom)
+            {
+                center.samples.blocks.clear();
+                center.samples.cached=0;
+                center.atom=atom;
+                center.tile=0;
+            }
+            fine_rhs<false>(basis,auxiliary,g,input,rows,rank,size,output,&points,back,forces,nullptr,k.field,&center);
         });
+        const double elapsed=grid_seconds()-start;
+        if (std::getenv("RIRS_PROFILE"))
+            std::printf("RIRS_DIRECT,%s,%d,%zu,%zu,%.9g\n",phase,rank,center.projected,center.reused,exchange);
+        std::printf("RIRS_IO,%s,%d,%.9g,%lld\n",phase,rank,elapsed,writes()-before);
     };
     const double elapsed=barrier(comm)-start;
     std::printf("RIRS_IO,prepare,%d,%.9g,%lld\n",rank,elapsed,writes()-before);
