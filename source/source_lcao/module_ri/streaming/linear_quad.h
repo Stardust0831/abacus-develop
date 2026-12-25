@@ -4,6 +4,7 @@
 #include "becke_sampling.h"
 #include "fine.h"
 #include "linear_sparse_x.h"
+#include "linear_coefficients.h"
 #include "orbital_tables.h"
 #include <dlfcn.h>
 
@@ -90,8 +91,8 @@ template<class Basis>
 void linear_quadrature_pass(const Geometry& g, const Geometry& aux_geom, const ImageCells& aux_cells,
                             const Basis& basis, const Basis& aux_screened, const Points& sample_points,
                             double ao_cutoff, const LinearLayout& layout, const SparseX& sx,
-                            const DensityBlocks& d, const Row* c_packed, Row* y_packed, FockBlocks* h_out,
-                            Row* forces, std::vector<Row>& quad_cache)
+                            const DensityBlocks& d, const NodeValues* c_packed, Row* y_packed, FockBlocks* h_out,
+                            Row* forces, const std::vector<Row>& quad_cache, MPI_Comm comm)
 {
     const double tic = grid_seconds();
     const GridPlan& plan = grid_plan();
@@ -144,10 +145,15 @@ void linear_quadrature_pass(const Geometry& g, const Geometry& aux_geom, const I
     Buffer c_dev;
     if (!reverse)
     {
-        y_packed->assign(layout.c_total, 0.0);
-        y_dev.load(*y_packed);
+        y_dev.reserve(layout.c_total);
+        const size_t bytes = layout.c_total * sizeof(double);
+        if (cudaMemset(y_dev.data, 0, bytes) != cudaSuccess) throw std::runtime_error("RI-RS linear clear Y");
     }
-    else c_dev.load(*c_packed);
+    else
+    {
+        c_dev.reserve(layout.c_total);
+        distributed::upload(c_dev.data, c_packed->data(), layout.c_total);
+    }
 
     Buffer d_u_dev;
     Buffer x_chunk_dev;
@@ -430,9 +436,10 @@ void linear_quadrature_pass(const Geometry& g, const Geometry& aux_geom, const I
 
     if (!reverse)
     {
-        if (cudaMemcpy(y_packed->data(), y_dev.data, y_packed->size() * sizeof(double),
-                       cudaMemcpyDeviceToHost) != cudaSuccess)
-            throw std::runtime_error("RI-RS linear Y download");
+        CoefficientPanels::reduce_y(layout, comm, [&](size_t first, size_t length, double* panel) {
+            const double* src = y_dev.data + first;
+            distributed::download(panel, src, length);
+        }, *y_packed);
     }
     if (do_ionic)
     {

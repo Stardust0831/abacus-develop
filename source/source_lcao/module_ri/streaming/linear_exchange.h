@@ -28,7 +28,7 @@ struct LinearState
     SparseX sx;
     BlockPCGSolver solver;
     std::vector<Row> quad_cache;
-    std::vector<Row> c_prev;
+    std::vector<NodeValues> c_prev;
     std::vector<Row> y_prev;
     std::vector<std::unique_ptr<DensityBlocks>> densities;
     AtomPairs local_products{0};
@@ -152,10 +152,9 @@ struct LinearState
         if (y_prev.size() <= spin) y_prev.resize(spin + 1);
 
         Row y_packed;
+        y_packed.swap(y_prev[spin]);
         linear_quadrature_pass(*base_geom, *aux_geom, *aux_cells, *ao_basis, aux_screened, points,
-                               ao_cutoff, layout, sx, d, nullptr, &y_packed, nullptr, nullptr, quad_cache);
-        sum_matrix(y_packed.data(), y_packed.size(), comm);
-        Row().swap(y_prev[spin]);
+                               ao_cutoff, layout, sx, d, nullptr, &y_packed, nullptr, nullptr, quad_cache, comm);
         const bool warm = (c_prev[spin].size() == layout.c_total);
         const double energy = solver.solve_and_differentiate(
             *base_geom, *ao_basis, points, ao_cutoff, layout, cfg, sx, d, y_packed,
@@ -164,7 +163,7 @@ struct LinearState
         if (keep_y) y_prev[spin].swap(y_packed);
         else Row().swap(y_packed);
         linear_quadrature_pass(*base_geom, *aux_geom, *aux_cells, *ao_basis, aux_screened, points,
-                               ao_cutoff, layout, sx, d, &c_prev[spin], nullptr, &h, nullptr, quad_cache);
+                               ao_cutoff, layout, sx, d, &c_prev[spin], nullptr, &h, nullptr, quad_cache, comm);
         if (keep_y) densities.push_back(std::move(density));
         else density.reset();
         h.finish(source, comm, output);
@@ -180,13 +179,7 @@ struct LinearState
         if (y_prev.size() <= spin) y_prev.resize(spin + 1);
 
         Row y_packed;
-        if (y_prev[spin].size() == layout.c_total) y_packed.swap(y_prev[spin]);
-        else
-        {
-            linear_quadrature_pass(*base_geom, *aux_geom, *aux_cells, *ao_basis, aux_screened, points,
-                                   ao_cutoff, layout, sx, d, nullptr, &y_packed, nullptr, nullptr, quad_cache);
-            sum_matrix(y_packed.data(), y_packed.size(), comm);
-        }
+        y_packed.swap(y_prev[spin]);
 
         Row forces(sum_forces.size(), 0.0);
         SparseBlocks m_blocks;
@@ -196,7 +189,7 @@ struct LinearState
             c_prev[spin], warm, cfg.force_tol, comm, nullptr, &m_blocks, &forces);
 
         linear_quadrature_pass(*base_geom, *aux_geom, *aux_cells, *ao_basis, aux_screened, points,
-                               ao_cutoff, layout, sx, d, &c_prev[spin], nullptr, nullptr, &forces, quad_cache);
+                               ao_cutoff, layout, sx, d, &c_prev[spin], nullptr, nullptr, &forces, quad_cache, comm);
 
         const Row dv = sparse_fourier(cv, cell, layout, nullptr, &m_blocks, strain, radial);
         for (size_t i = 0; i < sum_forces.size(); ++i)

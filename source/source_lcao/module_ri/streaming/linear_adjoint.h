@@ -60,7 +60,7 @@ template<class Basis>
 void compute_sparse_adjoints(QuadratureLibrary& work, const Geometry& g, const Basis& basis,
                              const Points& sample_points, double ao_cutoff,
                              const LinearLayout& layout, const LinearConfig& cfg,
-                             const SparseX& sx, const DensityBlocks& d, const Row& c_global,
+                             const SparseX& sx, const DensityBlocks& d, const NodeValues& c_global,
                              const SparseBlocks& v_blocks, const Buffer* v_pool,
                              const std::vector<std::vector<size_t>>& v_off,
                              const SparseBlocks& g_blocks, const Buffer* g_pool,

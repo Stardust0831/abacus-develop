@@ -103,20 +103,6 @@ struct BlockPCGSolver
         }
     }
 
-    static void pack_local_to_global(const LinearLayout& layout, const Row& local_vec,
-                                     Row& global_vec, MPI_Comm comm)
-    {
-        global_vec.assign(layout.c_total, 0.0);
-        size_t pos = 0;
-        for (int blk_g : layout.local_blocks)
-        {
-            const size_t area = layout.c_offsets[blk_g + 1] - layout.c_offsets[blk_g];
-            std::copy_n(local_vec.data() + pos, area, global_vec.data() + layout.c_offsets[blk_g]);
-            pos += area;
-        }
-        sum_matrix(global_vec.data(), global_vec.size(), comm);
-    }
-
     static double local_dot(const Row& a, const Row& b)
     {
         double sum = 0.0;
@@ -129,8 +115,8 @@ struct BlockPCGSolver
     template<class Basis>
     double solve_and_differentiate(const Geometry& g, const Basis& basis, const Points& sample_points,
                                    double ao_cutoff, const LinearLayout& layout, const LinearConfig& cfg,
-                                   const SparseX& sx, const DensityBlocks& d, const Row& y_global,
-                                   Row& c_global, bool warm_start, double target_tol,
+                                   const SparseX& sx, const DensityBlocks& d, const Row& y_loc,
+                                   NodeValues& c_global, bool warm_start, double target_tol,
                                    MPI_Comm comm, FockBlocks* h_out, SparseBlocks* m_blocks, Row* forces)
     {
         const double tic = grid_seconds();
@@ -299,14 +285,14 @@ struct BlockPCGSolver
         size_t local_c_elems = 0;
         for (int blk_g : layout.local_blocks)
             local_c_elems += layout.c_offsets[blk_g + 1] - layout.c_offsets[blk_g];
-        Row y_loc(local_c_elems, 0.0);
+
         Row c_loc(local_c_elems, 0.0);
         size_t loc_pos = 0;
         for (int blk_g : layout.local_blocks)
         {
             const size_t off = layout.c_offsets[blk_g];
             const size_t area = layout.c_offsets[blk_g + 1] - off;
-            std::copy_n(y_global.data() + off, area, y_loc.data() + loc_pos);
+
             if (warm_start && c_global.size() == layout.c_total)
                 std::copy_n(c_global.data() + off, area, c_loc.data() + loc_pos);
             loc_pos += area;
@@ -317,10 +303,10 @@ struct BlockPCGSolver
         Buffer tmp_dev;
         Buffer v_tmp;
 
-        const std::function<void(const Row&, Row&)> apply_action = [&](const Row& vec_global, Row& out_local) {
+        p_global_dev.reserve(layout.c_total);
+        const std::function<void(Row&)> apply_action = [&](Row& out_local) {
             const double one = 1.0;
             const double zero = 0.0;
-            p_global_dev.load(vec_global);
             size_t pos = 0;
             for (int lg = 0; lg < nlocal; ++lg)
             {
@@ -374,7 +360,8 @@ struct BlockPCGSolver
         Row ac_loc(local_c_elems, 0.0);
         if (warm_start && c_global.size() == layout.c_total)
         {
-            apply_action(c_global, ac_loc);
+            distributed::upload(p_global_dev.data, c_global.data(), layout.c_total);
+            apply_action(ac_loc);
             #pragma omp parallel for
             for (size_t i = 0; i < local_c_elems; ++i) r_loc[i] = y_loc[i] - ac_loc[i];
         }
@@ -387,14 +374,16 @@ struct BlockPCGSolver
             apply_preconditioner(blas, solver, layout, lq_pool.data, lq_off, lv_pool.data, lv_off,
                                  r_loc, z_loc, ap_dev, tmp_dev);
             Row p_loc = z_loc;
-            Row p_global;
             Row ap_loc(local_c_elems, 0.0);
             double rz = local_dot(r_loc, z_loc);
 
             for (int it = 1; it <= cfg.max_iter; ++it)
             {
-                pack_local_to_global(layout, p_loc, p_global, comm);
-                apply_action(p_global, ap_loc);
+                CoefficientPanels::gather(layout, comm, p_loc, [&](size_t start, size_t length, const double* panel) {
+                    double* dst = p_global_dev.data + start;
+                    distributed::upload(dst, panel, length);
+                });
+                apply_action(ap_loc);
                 const double curv = local_dot(p_loc, ap_loc);
                 if (!(curv > 0.0) || !(rz > 0.0))
                 {
@@ -424,7 +413,7 @@ struct BlockPCGSolver
             }
         }
 
-        pack_local_to_global(layout, c_loc, c_global, comm);
+        CoefficientPanels::publish(layout, comm, c_loc, c_global);
         const double yc = local_dot(y_loc, c_loc);
         const double cac = local_dot(c_loc, ac_loc);
         const double energy = 2.0 * yc - cac;
@@ -433,7 +422,6 @@ struct BlockPCGSolver
                         layout.nblocks, layout.c_total, int(resident), iters_done, rel_res, energy,
                         grid_seconds() - tic);
 
-        Row().swap(y_loc);
         Row().swap(c_loc);
         Row().swap(r_loc);
         Row().swap(ac_loc);
