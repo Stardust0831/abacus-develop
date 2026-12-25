@@ -112,13 +112,11 @@ __global__ void gamma_strain(int rows, int stride, const double* waves, const do
             }
 }
 
-extern "C" void gamma_block(cublasHandle_t h, int rows, int cols, int count, int stride,
-                              const double* waves, const double* rowmap, const double* colmap,
-                              double* left, double* right, double* metric, double* back,
-                              double* gradient, bool first, int stress_offset)
+inline void gamma_contract(cublasHandle_t h, int rows, int cols, int count, int stride,
+                           const double* waves, const double* rowmap, const double* left,
+                           const double* right, double* metric, double* back, double* gradient,
+                           bool first, int stress_offset)
 {
-    fourier_sample<false><<<dim3((size_t(rows) + 255) / 256, count), 256>>>(rows, stride, waves, rowmap, left);
-    fourier_sample<false><<<dim3((size_t(cols) + 255) / 256, count), 256>>>(cols, stride, waves, colmap, right);
     const double one = 1.;
     const double beta = first || back ? 0. : 1.;
     if (back)
@@ -140,6 +138,55 @@ extern "C" void gamma_block(cublasHandle_t h, int rows, int cols, int count, int
     }
     if (cudaGetLastError() != cudaSuccess) throw std::runtime_error("Fourier sampling");
 }
+extern "C" void gamma_block(cublasHandle_t h, int rows, int cols, int count, int stride,
+                             const double* waves, const double* rowmap, const double* colmap,
+                             double* left, double* right, double* metric, double* back,
+                             double* gradient, bool first, int stress_offset)
+{
+    const dim3 row_grid((size_t(rows) + 255) / 256, count);
+    fourier_sample<false><<<row_grid, 256>>>(rows, stride, waves, rowmap, left);
+    if (rowmap == colmap) right = left;
+    else
+    {
+        const dim3 col_grid((size_t(cols) + 255) / 256, count);
+        fourier_sample<false><<<col_grid, 256>>>(cols, stride, waves, colmap, right);
+    }
+    gamma_contract(h, rows, cols, count, stride, waves, rowmap, left, right, metric,
+                   back, gradient, first, stress_offset);
+}
+
+extern "C" void gamma_samples(int columns, int count, int stride, const double* waves,
+                               const double* orbitals, double* chi)
+{
+    const dim3 grid((size_t(columns) + 255) / 256, count);
+    fourier_sample<false><<<grid, 256>>>(columns, stride, waves, orbitals, chi);
+    if (cudaGetLastError() != cudaSuccess) throw std::runtime_error("RI-RS auxiliary Fourier samples");
+}
+
+// Gather both sides in the original neighbour order. The two real columns
+// of each complex wave use the same physical auxiliary index.
+__global__ void gather_chi(int rows, int cols, int columns, const double* indices,
+                           const double* chi, double* left, double* right)
+{
+    const size_t j = blockIdx.x * blockDim.x + threadIdx.x;
+    if (j >= size_t(rows) + cols) return;
+    const size_t k = blockIdx.y;
+    const double value = chi[size_t(indices[j]) + k * columns];
+    if (j < rows) left[j + k * rows] = value;
+    else right[j - rows + k * cols] = value;
+}
+
+extern "C" void gamma_neighbors(cublasHandle_t h, int rows, int cols, int count, int stride,
+                                  const double* waves, const double* rowmap, int columns, const double* indices,
+                                  const double* chi, double* left, double* right, double* metric,
+                                  double* back, double* gradient, bool first, int stress_offset)
+{
+    const dim3 grid((size_t(rows) + cols + 255) / 256, 2 * count);
+    gather_chi<<<grid, 256>>>(rows, cols, columns, indices, chi, left, right);
+    gamma_contract(h, rows, cols, count, stride, waves, rowmap, left, right, metric,
+                   back, gradient, first, stress_offset);
+}
+
 extern "C" void transfer_block(cublasHandle_t h, int rows, int cols, int count, int stride,
                                const double* waves, const double* rowmap, const double* colmap,
                                double* left, double* right, double* metric, double* back,

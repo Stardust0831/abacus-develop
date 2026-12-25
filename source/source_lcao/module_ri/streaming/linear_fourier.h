@@ -3,6 +3,7 @@
 
 #include "fourier.h"
 #include "linear_plan.h"
+#include <deque>
 #include <dlfcn.h>
 
 namespace rirs
@@ -67,89 +68,143 @@ Row sparse_fourier(CV& cv, const Cell& cell, const LinearLayout& layout,
 
     Row result;
     {
-        typedef void (*BlockFn)(cublasHandle_t, int, int, int, int, const double*, const double*,
-                                const double*, double*, double*, double*, double*, double*, bool, int);
-        BlockFn run = reinterpret_cast<BlockFn>(dlsym(library, "gamma_block"));
-        if (!run) throw std::runtime_error(dlerror());
-        const Points& dirs = pack.waves.vectors;
-        const int chunk = 1024;
-        Buffer rowmap;
-        Buffer colmap;
-        Buffer left;
-        Buffer right;
-        Buffer metric;
-        Buffer waves_dev;
-        Buffer back;
+        using Sample = void (*)(int, int, int, const double*, const double*, double*);
+        using Contract = void (*)(cublasHandle_t, int, int, int, int, const double*, const double*, int,
+                                  const double*, const double*, double*, double*, double*, double*, double*, bool, int);
+        Sample sample = reinterpret_cast<Sample>(dlsym(library, "gamma_samples"));
+        Contract contract = reinterpret_cast<Contract>(dlsym(library, "gamma_neighbors"));
+        if (!sample || !contract) throw std::runtime_error("RI-RS requires updated gamma quadrature kernels");
+        struct NeighborMetric
+        {
+            int rows = 0;
+            int cols = 0;
+            Buffer indices;
+            Buffer orbitals;
+            Buffer metric;
+        };
         Buffer gradient;
         if (adjoint)
         {
             result.assign(size_t(nf) + (strain ? 9 : 0), 0.0);
             gradient.load(result);
         }
-        Row packet;
-        for (int lg = 0; lg < nlocal; ++lg)
+        const int stress_offset = strain ? nf : 0;
+        const int chunk = 1024;
+        size_t free_bytes = 0;
+        size_t total = 0;
+        if (cudaMemGetInfo(&free_bytes, &total) != cudaSuccess)
+            throw std::runtime_error("RI-RS sparse metric memory query");
+        const size_t budget = free_bytes / (2 * sizeof(double));
+        for (int start = 0; start < nlocal;)
         {
-            const int blk_g = layout.local_blocks[lg];
-            const BlockInfo& info_g = layout.blocks[blk_g];
-            const std::vector<int>& nbrs = layout.q_nbrs[blk_g];
-            Row rdesc;
-            for (int a : info_g.atoms)
-                for (int l = 0; l < g.naux(a); ++l) describe(rdesc, g.centers[a], a, l);
-            Row cdesc;
-            int total_cols = 0;
-            for (int blk_h : nbrs)
+            // Keep the sum of resident sparse tiles bounded. The orbital
+            // union is indexed by physical column, never by species alone.
+            std::vector<int> slots(g.aux.back(), -1);
+            Row descriptors;
+            std::deque<NeighborMetric> tiles;
+            size_t resident = 0;
+            int max_rows = 0;
+            int max_cols = 0;
+            for (int lg = start; lg < nlocal; ++lg)
             {
-                const BlockInfo& info_h = layout.blocks[blk_h];
-                total_cols += info_h.ncols;
-                for (int b : info_h.atoms)
-                    for (int l = 0; l < g.naux(b); ++l) describe(cdesc, g.centers[b], b, l);
-            }
-            const int rows = info_g.ncols;
-            rowmap.load(rdesc);
-            colmap.load(cdesc);
-            left.reserve(size_t(2) * chunk * rows);
-            right.reserve(size_t(2) * chunk * total_cols);
-            if (adjoint)
-            {
-                back.reserve(size_t(2) * chunk * rows);
-                Row packed_adj(size_t(rows) * total_cols);
-                size_t col_pos = 0;
-                for (size_t k = 0; k < nbrs.size(); ++k)
+                const int block = layout.local_blocks[lg];
+                const BlockInfo& left_block = layout.blocks[block];
+                const std::vector<int>& neighbors = layout.q_nbrs[block];
+                const int rows = left_block.ncols;
+                int cols = 0;
+                for (int neighbor : neighbors) cols += layout.blocks[neighbor].ncols;
+                const size_t elements = size_t(rows) * cols;
+                const size_t next = resident + elements + size_t(7) * rows + cols;
+                const int row_cap = std::max(max_rows, rows);
+                const int col_cap = std::max(max_cols, cols);
+                const size_t bound = descriptors.size() / 6 + rows + cols;
+                const size_t orbitals = std::min(bound, slots.size());
+                const size_t scratch = 2 * chunk * (orbitals + 2 * row_cap + col_cap);
+                if (!tiles.empty() && next + scratch + 6 * orbitals > budget) break;
+                resident = next;
+                max_rows = row_cap;
+                max_cols = col_cap;
+                Row indices;
+                Row rowmap;
+                for (int side = -1; side < int(neighbors.size()); ++side)
                 {
-                    const Row& blk = (*adjoint)[lg][k];
-                    std::copy(blk.begin(), blk.end(), packed_adj.data() + size_t(rows) * col_pos);
-                    col_pos += layout.blocks[nbrs[k]].ncols;
+                    const int id = side < 0 ? block : neighbors[side];
+                    for (int atom : layout.blocks[id].atoms)
+                        for (int j = 0; j < g.naux(atom); ++j)
+                        {
+                            int& slot = slots[g.aux[atom] + j];
+                            if (slot < 0)
+                            {
+                                slot = descriptors.size() / 6;
+                                describe(descriptors, g.centers[atom], atom, j);
+                            }
+                            indices.push_back(slot);
+                            if (side < 0) describe(rowmap, g.centers[atom], atom, j);
+                        }
                 }
-                metric.load(packed_adj);
+                tiles.emplace_back();
+                NeighborMetric& tile = tiles.back();
+                tile.rows = rows;
+                tile.cols = cols;
+                tile.orbitals.load(rowmap);
+                tile.indices.load(indices);
+                if (adjoint)
+                {
+                    Row packed;
+                    packed.reserve(elements);
+                    for (const Row& part : (*adjoint)[lg])
+                        packed.insert(packed.end(), part.begin(), part.end());
+                    tile.metric.load(packed);
+                }
+                else tile.metric.reserve(elements);
             }
-            else metric.reserve(size_t(rows) * total_cols);
-
-            for (size_t first = 0; first < dirs.size(); first += chunk)
+            const int columns = descriptors.size() / 6;
+            const size_t memory = 2 * size_t(chunk);
+            Buffer maps;
+            Buffer chi;
+            Buffer left;
+            Buffer right;
+            Buffer back;
+            Buffer waves_dev;
+            maps.load(descriptors);
+            chi.reserve(memory * columns);
+            left.reserve(memory * max_rows);
+            right.reserve(memory * max_cols);
+            if (adjoint) back.reserve(memory * max_rows);
+            Row packet;
+            const size_t wave_count = waves.vectors.size();
+            for (size_t first = 0; first < wave_count; first += chunk)
             {
-                const int count = std::min<size_t>(chunk, dirs.size() - first);
+                const int count = std::min<size_t>(chunk, wave_count - first);
                 packet.resize(size_t(count) * stride);
                 #pragma omp parallel for
                 for (int k = 0; k < count; ++k)
                     pack(packet.data() + size_t(k) * stride, first + k);
                 waves_dev.load(packet);
-                const int stress_offset = strain ? nf : 0;
-                run(h, rows, total_cols, count, stride, waves_dev.data, rowmap.data, colmap.data,
-                    left.data, right.data, metric.data, adjoint ? back.data : nullptr,
-                    adjoint ? gradient.data : nullptr, first == 0, stress_offset);
+                sample(columns, count, stride, waves_dev.data, maps.data, chi.data);
+                const bool init = first == 0;
+                for (NeighborMetric& tile : tiles)
+                    contract(h, tile.rows, tile.cols, count, stride, waves_dev.data, tile.orbitals.data,
+                             columns, tile.indices.data, chi.data, left.data, right.data, tile.metric.data,
+                             back.data, gradient.data, init, stress_offset);
             }
             if (!adjoint)
             {
-                Row packed_v(size_t(rows) * total_cols);
-                distributed::download(packed_v.data(), metric.data, packed_v.size());
-                size_t col_pos = 0;
-                for (size_t k = 0; k < nbrs.size(); ++k)
+                int lg = start;
+                for (const NeighborMetric& tile : tiles)
                 {
-                    const int ncols = layout.blocks[nbrs[k]].ncols;
-                    Row& dst = (*v_out)[lg][k];
-                    std::copy_n(packed_v.data() + size_t(rows) * col_pos, size_t(rows) * ncols, dst.data());
-                    col_pos += ncols;
+                    Row packed_v(size_t(tile.rows) * tile.cols);
+                    distributed::download(packed_v.data(), tile.metric.data, packed_v.size());
+                    size_t offset = 0;
+                    for (Row& part : (*v_out)[lg])
+                    {
+                        std::copy_n(packed_v.data() + offset, part.size(), part.data());
+                        offset += part.size();
+                    }
+                    ++lg;
                 }
             }
+            start += tiles.size();
         }
         if (adjoint) distributed::download(result.data(), gradient.data, result.size());
     }

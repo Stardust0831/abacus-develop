@@ -324,6 +324,12 @@ extern "C" void linear_quad_batch(cublasHandle_t handle, int n_act, int m_act, i
         sampling_clear(grad_out, size_t(s) + size_t(3) * img_count);
         ionic_pairs<<<dim3((size_t(n_act) + 255) / 256, s), 256>>>(o_buf, a_buf, points, n_act, grad_out);
         sampling_check("RI-RS linear ionic pairs");
+        // ionic_pairs multiplies the AO response by four. Accumulate the
+        // matching sampling-point derivative before phi is overwritten.
+        const double quarter = 0.25;
+        if (back_dev && cublasDgemm(handle, CUBLAS_OP_N, CUBLAS_OP_N, n_act, m_act, s, &quarter,
+                                   o_buf, n_act, phi, s, &one, back_dev, n_act) != CUBLAS_STATUS_SUCCESS)
+            throw std::runtime_error("RI-RS linear sampling-point adjoint");
         if (cublasDgemm(handle, CUBLAS_OP_T, CUBLAS_OP_N, s, m_act, n_act, &one, o_buf, n_act,
                         xd_act, n_act, &zero, phi, s) != CUBLAS_STATUS_SUCCESS)
             throw std::runtime_error("RI-RS linear phi_bar GEMM");

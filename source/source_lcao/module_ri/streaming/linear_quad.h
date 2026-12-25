@@ -270,21 +270,14 @@ void linear_quadrature_pass(const Geometry& g, const Geometry& aux_geom, const I
             if (reverse) a_buf.reserve(size_t(s) * n_act);
             if (do_ionic) grad_dev.reserve(size_t(s) + size_t(3) * img_count);
 
-            // Reverse pass (for H_exx during SCF, or for 4 * back * D during Force).
+            double* a = reverse ? a_buf.data : nullptr;
+            double* bars_dev = do_ionic ? grad_dev.data : nullptr;
             quad_fn(work.handle, n_act, m_act, p_act, s, img_count, dq.data, di.data, dt.data,
                     ao_map_dev.data, aux_map_dev.data, phi.data, psi.data, xd_act_dev.data,
-                    o_buf.data, reverse ? a_buf.data : nullptr, nblk, blk_rows.data(), blk_cols.data(),
-                    row_off.data(), col_off.data(), blk_off.data(), reverse ? c_dev.data : nullptr,
-                    reverse ? nullptr : y_dev.data, reverse ? back_dev.data : nullptr, nullptr,
-                    reverse, false);
-
+                    o_buf.data, a, nblk, blk_rows.data(), blk_cols.data(), row_off.data(), col_off.data(),
+                    blk_off.data(), c_dev.data, y_dev.data, back_dev.data, bars_dev, reverse, do_ionic);
             if (do_ionic)
             {
-                quad_fn(work.handle, n_act, m_act, p_act, s, img_count, dq.data, di.data, dt.data,
-                        ao_map_dev.data, aux_map_dev.data, phi.data, psi.data, xd_act_dev.data,
-                        o_buf.data, a_buf.data, nblk, blk_rows.data(), blk_cols.data(),
-                        row_off.data(), col_off.data(), blk_off.data(), c_dev.data, nullptr, nullptr,
-                        grad_dev.data, true, true);
                 const int skip = dev_becke ? s : 0;
                 if (dev_becke) becke.accumulate(s, nat, dq.data, grad_dev.data, *forces);
                 Row bars(size_t(s) + size_t(3) * img_count - skip);

@@ -41,7 +41,9 @@ Row project_blocks(const Geometry& g, const Points& centers, const GammaProjecto
     cublasHandle_t h = workspace.handle;
     Buffer rowmap;
     Buffer colmap;
-    for (int axis = 0; axis < 2; ++axis)
+    const bool diagonal = std::is_same<T, double>::value && shape.nr == shape.nc && shape.ir == shape.ic;
+    const int maps = diagonal ? 1 : 2;
+    for (int axis = 0; axis < maps; ++axis)
     {
         Row descriptors;
         const int count = axis ? cols : rows;
@@ -68,7 +70,8 @@ Row project_blocks(const Geometry& g, const Points& centers, const GammaProjecto
     Buffer back;
     Buffer gradient;
     left.reserve(size_t(2) * chunk * rows);
-    right.reserve(size_t(2) * chunk * cols);
+    if (!diagonal) right.reserve(size_t(2) * chunk * cols);
+    const double* column_map = diagonal ? rowmap.data : colmap.data;
     Row result;
     const size_t elements = size_t(rows) * cols;
     const size_t words = elements * (sizeof(T) / sizeof(double));
@@ -94,7 +97,7 @@ Row project_blocks(const Geometry& g, const Points& centers, const GammaProjecto
         waves.load(packet);
         const bool first_block=first==0;
         const int strain_offset=pack.strain ? nf : 0;
-        run(h, rows, cols, count, stride, waves.data, rowmap.data, colmap.data, left.data, right.data,
+        run(h, rows, cols, count, stride, waves.data, rowmap.data, column_map, left.data, right.data,
             metric.data, back.data, gradient.data, first_block, strain_offset);
     }
     std::printf("FOURIER_DIRECT,%d,%d,%d,%d,%d,%.9g\n",rank,rows,cols,int(adjoint!=nullptr),
