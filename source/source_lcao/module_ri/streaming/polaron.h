@@ -107,8 +107,16 @@ void update(Kernel& k, const D& ds, Ex& ex)
     ex.Eexx=0;
     k.densities.clear();
     k.differentiated=false;
+    if (k.linear) k.linear->densities.clear();
     for (size_t s=0;s<ds.size();++s)
     {
+        if (k.linear)
+        {
+            const double value = k.linear->exchange_spin(s, k.points, ds[s], ex.Hexxs[s], k.keep_density, k.comm);
+            if (!std::isfinite(value)) throw std::runtime_error("nonfinite RI-RS exchange energy");
+            ex.Eexx -= (ds.size() == 1 ? 2. : 1.) * value;
+            continue;
+        }
         Row d(size_t(m)*m);
         for (const typename D::value_type::value_type& left:ds[s])
             for (const typename D::value_type::mapped_type::value_type& right:left.second)
@@ -121,35 +129,9 @@ void update(Kernel& k, const D& ds, Ex& ex)
             }
         sum_matrix(d.data(),d.size(),k.comm);
         Row h;
-        const double value = k.linear ? k.linear->exchange_spin(s, k.points, d, h, k.keep_density, k.comm)
-                                      : adaptive(k, gpu, d, &h, nullptr);
+        const double value = adaptive(k, gpu, d, &h, nullptr);
         if (!std::isfinite(value)) throw std::runtime_error("nonfinite RI-RS exchange energy");
         ex.Eexx-=(ds.size()==1?2.:1.)*value;
-        if (k.linear)
-        {
-            for (const typename D::value_type::value_type& left : ds[s])
-            {
-                const int a = left.first;
-                const size_t na = k.ao[a + 1] - k.ao[a];
-                for (const typename D::value_type::mapped_type::value_type& right : left.second)
-                {
-                    const int b = right.first.first;
-                    const size_t nb = k.ao[b + 1] - k.ao[b];
-                    RI::Tensor<double> block({na, nb});
-                    for (size_t i = 0; i < na; ++i)
-                        for (size_t j = 0; j < nb; ++j)
-                        {
-                            const double element = -h[k.ao[a] + i + size_t(m) * (k.ao[b] + j)]
-                                                   - h[k.ao[b] + j + size_t(m) * (k.ao[a] + i)];
-                            if (!std::isfinite(element))
-                                throw std::runtime_error("nonfinite RI-RS exchange matrix");
-                            block(i, j) = element;
-                        }
-                    ex.Hexxs[s][a][{b, {0, 0, 0}}] = std::move(block);
-                }
-            }
-        }
-        else
         {
             for (int a=0;a+1<int(k.ao.size());++a)
                 for (int b=0;b+1<int(k.ao.size());++b)
@@ -167,7 +149,7 @@ void update(Kernel& k, const D& ds, Ex& ex)
                     ex.Hexxs[s][a][{b,{0,0,0}}]=std::move(block);
                 }
         }
-        if (k.keep_density || !k.linear) k.densities.push_back(std::move(d));
+        k.densities.push_back(std::move(d));
     }
     if (std::getenv("RIRS_MIX_OPERATOR")) mix_exchange(k,ex,k.rank);
     const double elapsed=barrier(k.comm)-start;

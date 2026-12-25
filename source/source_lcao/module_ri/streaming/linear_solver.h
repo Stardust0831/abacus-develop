@@ -129,9 +129,9 @@ struct BlockPCGSolver
     template<class Basis>
     double solve_and_differentiate(const Geometry& g, const Basis& basis, const Points& sample_points,
                                    double ao_cutoff, const LinearLayout& layout, const LinearConfig& cfg,
-                                   const SparseX& sx, const Row& d, const Row& y_global,
+                                   const SparseX& sx, const DensityBlocks& d, const Row& y_global,
                                    Row& c_global, bool warm_start, double target_tol,
-                                   MPI_Comm comm, Row* h_out, SparseBlocks* m_blocks, Row* forces)
+                                   MPI_Comm comm, FockBlocks* h_out, SparseBlocks* m_blocks, Row* forces)
     {
         const double tic = grid_seconds();
         const int nlocal = static_cast<int>(layout.local_blocks.size());
@@ -177,11 +177,18 @@ struct BlockPCGSolver
         size_t free_mem = 0;
         size_t total_mem = 0;
         cudaMemGetInfo(&free_mem, &total_mem);
-        const size_t extra_v = v_on_gpu ? 0 : v_total_elems;
-        const size_t pool_bytes =
-            (2 * g_total_elems + extra_v + lq_total_elems + lv_total_elems + layout.c_total) * sizeof(double);
+        const size_t fixed = (lq_total_elems + lv_total_elems + layout.c_total) * sizeof(double);
         const size_t reserve_margin = size_t(1536) << 20;
-        const bool resident = (free_mem > reserve_margin && pool_bytes < free_mem - reserve_margin);
+        const size_t budget = free_mem > fixed + reserve_margin ? free_mem - fixed - reserve_margin : 0;
+        const size_t gram_bytes = g_total_elems * sizeof(double);
+        const bool keep_g = gram_bytes < budget;
+        const bool resident = keep_g && gram_bytes < budget - gram_bytes;
+        const bool stage_v = !v_on_gpu && resident && v_total_elems * sizeof(double) < budget - 2 * gram_bytes;
+        if (std::getenv("RIRS_PROFILE"))
+            std::printf("RIRS_POOLS,%d,G=%zu,Q=%zu,V=%zu,Lq=%zu,Lv=%zu,C=%zu,keep_g=%d,keep_v=%d\n",
+                        layout.rank, gram_bytes, resident ? gram_bytes : 0, v_total_elems * sizeof(double),
+                        lq_total_elems * sizeof(double), lv_total_elems * sizeof(double),
+                        layout.c_total * sizeof(double), int(keep_g), int(v_on_gpu || stage_v));
 
         Buffer g_pool;
         Buffer q_pool;
@@ -195,23 +202,18 @@ struct BlockPCGSolver
             distributed::upload(lv_pool.data + lv_off[lg], lv_host[lg].data(), lv_host[lg].size());
 
         const Buffer* active_v_pool = v_on_gpu ? &v_pool_persistent : nullptr;
-        if (resident)
-        {
-            g_pool.reserve(g_total_elems);
-            q_pool.reserve(g_total_elems);
-            if (!v_on_gpu)
-            {
-                v_pool_temp.reserve(v_total_elems);
-                for (int lg = 0; lg < nlocal; ++lg)
-                {
-                    for (size_t k = 0; k < v_blocks[lg].size(); ++k)
-                        distributed::upload(v_pool_temp.data + v_off[lg][k], v_blocks[lg][k].data(),
-                                            v_blocks[lg][k].size());
-                }
-                active_v_pool = &v_pool_temp;
-            }
-        }
+        if (keep_g) g_pool.reserve(g_total_elems);
         else g_blocks_host.resize(nlocal);
+        if (resident) q_pool.reserve(g_total_elems);
+        if (stage_v)
+        {
+            v_pool_temp.reserve(v_total_elems);
+            for (int lg = 0; lg < nlocal; ++lg)
+                for (size_t k = 0; k < v_blocks[lg].size(); ++k)
+                    distributed::upload(v_pool_temp.data + v_off[lg][k], v_blocks[lg][k].data(),
+                                        v_blocks[lg][k].size());
+            active_v_pool = &v_pool_temp;
+        }
 
         // 2. Build sparse G and Q directly into GPU pools (0 host RAM when resident!) + factor Lq.
         Buffer d_sub_dev;
@@ -236,21 +238,24 @@ struct BlockPCGSolver
             int m_uh = 0;
             collect_block_ao_union(layout, sx, nbrs, g.ao, uh_atoms, uh_off, uh_map, m_uh);
 
-            Row d_sub;
-            pack_d_submatrix(d, layout.m, g.ao, ug_atoms, ug_off, uh_atoms, uh_off, m_ug, m_uh, d_sub);
-            d_sub_dev.load(d_sub);
             Row xg_host;
             pack_block_x(sx, info_g, ug_map, m_ug, xg_host);
             xg_dev.load(xg_host);
             xd_g_dev.reserve(size_t(info_g.nrows) * m_uh);
             const double one = 1.0;
             const double zero = 0.0;
-            if (cublasDgemm(blas, CUBLAS_OP_N, CUBLAS_OP_N, info_g.nrows, m_uh, m_ug, &one,
-                            xg_dev.data, info_g.nrows, d_sub_dev.data, m_ug, &zero,
-                            xd_g_dev.data, info_g.nrows) != CUBLAS_STATUS_SUCCESS)
-                throw std::runtime_error("RI-RS linear XD_g GEMM");
+            ao_panels(uh_off, [&](size_t first, size_t last, int width) {
+                Row panel;
+                d.pack(ug_atoms, ug_off, uh_atoms, uh_off, first, last, panel);
+                d_sub_dev.load(panel);
+                double* xd = xd_g_dev.data + size_t(info_g.nrows) * uh_off[first];
+                if (cublasDgemm(blas, CUBLAS_OP_N, CUBLAS_OP_N, info_g.nrows, width, m_ug, &one,
+                                xg_dev.data, info_g.nrows, d_sub_dev.data, m_ug, &zero,
+                                xd, info_g.nrows) != CUBLAS_STATUS_SUCCESS)
+                    throw std::runtime_error("RI-RS linear XD_g GEMM");
+            });
 
-            if (!resident) g_blocks_host[lg].resize(nbrs.size());
+            if (!keep_g) g_blocks_host[lg].resize(nbrs.size());
             Row xh_host;
             for (size_t k = 0; k < nbrs.size(); ++k)
             {
@@ -259,27 +264,19 @@ struct BlockPCGSolver
                 pack_block_x(sx, info_h, uh_map, m_uh, xh_host);
                 xh_dev.load(xh_host);
                 const size_t area = size_t(info_g.nrows) * info_h.nrows;
-                double* g_ptr = nullptr;
-                double* q_ptr = nullptr;
-                if (resident)
-                {
-                    g_ptr = g_pool.data + g_off[lg][k];
-                    q_ptr = q_pool.data + g_off[lg][k];
-                }
-                else
-                {
-                    g_tmp.reserve(area);
-                    q_tmp.reserve(area);
-                    g_ptr = g_tmp.data;
-                    q_ptr = q_tmp.data;
-                }
+                if (!keep_g) g_tmp.reserve(area);
+                double* g_ptr = keep_g ? g_pool.data + g_off[lg][k] : g_tmp.data;
                 if (cublasDgemm(blas, CUBLAS_OP_N, CUBLAS_OP_T, info_g.nrows, info_h.nrows, m_uh, &one,
                                 xd_g_dev.data, info_g.nrows, xh_dev.data, info_h.nrows, &zero,
                                 g_ptr, info_g.nrows) != CUBLAS_STATUS_SUCCESS)
                     throw std::runtime_error("RI-RS linear G_gh GEMM");
                 const bool is_diag = (blk_h == blk_g);
-                sq_fn(info_g.nrows, info_h.nrows, is_diag, cfg.ridge, g_ptr, q_ptr);
-                if (!resident)
+                if (resident)
+                {
+                    double* q_ptr = q_pool.data + g_off[lg][k];
+                    sq_fn(info_g.nrows, info_h.nrows, is_diag, cfg.ridge, g_ptr, q_ptr);
+                }
+                if (!keep_g)
                 {
                     g_blocks_host[lg][k].resize(area);
                     distributed::download(g_blocks_host[lg][k].data(), g_ptr, area);
@@ -287,8 +284,7 @@ struct BlockPCGSolver
                 if (is_diag)
                 {
                     double* lq_dst = lq_pool.data + lq_off[lg];
-                    if (cudaMemcpy(lq_dst, q_ptr, area * sizeof(double), cudaMemcpyDeviceToDevice) != cudaSuccess)
-                        throw std::runtime_error("RI-RS linear Lq copy");
+                    sq_fn(info_g.nrows, info_h.nrows, true, cfg.ridge, g_ptr, lq_dst);
                     solver.factor(CUBLAS_FILL_MODE_LOWER, info_g.nrows, lq_dst,
                                   "RI-RS linear Q diagonal Cholesky");
                 }
@@ -347,9 +343,12 @@ struct BlockPCGSolver
                     if (resident) q_ptr = q_pool.data + g_off[lg][k];
                     else
                     {
-                        g_tmp.load(g_blocks_host[lg][k]);
-                        q_tmp.reserve(size_t(ng) * nh);
-                        sq_fn(ng, nh, blk_h == blk_g, cfg.ridge, g_tmp.data, q_tmp.data);
+                        if (!keep_g) g_tmp.load(g_blocks_host[lg][k]);
+                        const double* gram = keep_g ? g_pool.data + g_off[lg][k] : g_tmp.data;
+                        const size_t area = size_t(ng) * nh;
+                        q_tmp.reserve(area);
+                        const bool diagonal = blk_h == blk_g;
+                        sq_fn(ng, nh, diagonal, cfg.ridge, gram, q_tmp.data);
                         q_ptr = q_tmp.data;
                     }
                     if (active_v_pool && active_v_pool->data) v_ptr = active_v_pool->data + v_off[lg][k];
@@ -434,6 +433,10 @@ struct BlockPCGSolver
                         layout.nblocks, layout.c_total, int(resident), iters_done, rel_res, energy,
                         grid_seconds() - tic);
 
+        Row().swap(y_loc);
+        Row().swap(c_loc);
+        Row().swap(r_loc);
+        Row().swap(ac_loc);
         q_pool.clear();
         lq_pool.clear();
         lv_pool.clear();
@@ -444,9 +447,10 @@ struct BlockPCGSolver
         q_tmp.clear();
         v_tmp.clear();
 
+        const Buffer* gram = keep_g ? &g_pool : nullptr;
         compute_sparse_adjoints(work, g, basis, sample_points, ao_cutoff, layout, cfg, sx, d, c_global,
                                 v_blocks, active_v_pool, v_off,
-                                g_blocks_host, resident ? &g_pool : nullptr, g_off,
+                                g_blocks_host, gram, g_off,
                                 h_out, m_blocks, forces);
         return energy;
     }

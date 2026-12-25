@@ -60,11 +60,11 @@ template<class Basis>
 void compute_sparse_adjoints(QuadratureLibrary& work, const Geometry& g, const Basis& basis,
                              const Points& sample_points, double ao_cutoff,
                              const LinearLayout& layout, const LinearConfig& cfg,
-                             const SparseX& sx, const Row& d, const Row& c_global,
+                             const SparseX& sx, const DensityBlocks& d, const Row& c_global,
                              const SparseBlocks& v_blocks, const Buffer* v_pool,
                              const std::vector<std::vector<size_t>>& v_off,
                              const SparseBlocks& g_blocks, const Buffer* g_pool,
-                             const std::vector<std::vector<size_t>>& g_off, Row* h_out,
+                             const std::vector<std::vector<size_t>>& g_off, FockBlocks* h_out,
                              SparseBlocks* m_blocks, Row* forces)
 {
     if (!h_out && !m_blocks && !forces) return;
@@ -204,42 +204,31 @@ void compute_sparse_adjoints(QuadratureLibrary& work, const Geometry& g, const B
             Row xg_host;
             pack_block_x(sx, info_g, ug_map, m_ug, xg_host);
             xg_dev.load(xg_host);
-            h_sub_dev.reserve(size_t(m_ug) * m_uh);
-            if (cublasDgemm(blas, CUBLAS_OP_T, CUBLAS_OP_N, m_ug, m_uh, ng, &one,
-                            xg_dev.data, ng, ug_dev.data, ng, &zero, h_sub_dev.data, m_ug) != CUBLAS_STATUS_SUCCESS)
-                throw std::runtime_error("RI-RS linear adj XtU GEMM");
-            Row h_sub(size_t(m_ug) * m_uh);
-            distributed::download(h_sub.data(), h_sub_dev.data, h_sub.size());
-            #pragma omp parallel for schedule(static)
-            for (size_t jc = 0; jc < uh_atoms.size(); ++jc)
-            {
-                const int b = uh_atoms[jc];
-                const int wb = g.width(b);
-                const int c0 = uh_off[jc];
-                for (int j = 0; j < wb; ++j)
-                {
-                    const double* src = h_sub.data() + size_t(c0 + j) * m_ug;
-                    double* dst = h_out->data() + size_t(g.ao[b] + j) * layout.m;
-                    for (size_t ir = 0; ir < ug_atoms.size(); ++ir)
-                    {
-                        const int a = ug_atoms[ir];
-                        const int wa = g.width(a);
-                        const int r0 = ug_off[ir];
-                        for (int i = 0; i < wa; ++i) dst[g.ao[a] + i] += src[r0 + i];
-                    }
-                }
-            }
+            ao_panels(uh_off, [&](size_t first, size_t last, int width) {
+                const size_t extent = size_t(m_ug) * width;
+                const double* u = ug_dev.data + size_t(ng) * uh_off[first];
+                h_sub_dev.reserve(extent);
+                if (cublasDgemm(blas, CUBLAS_OP_T, CUBLAS_OP_N, m_ug, width, ng, &one,
+                                xg_dev.data, ng, u, ng, &zero, h_sub_dev.data, m_ug) != CUBLAS_STATUS_SUCCESS)
+                    throw std::runtime_error("RI-RS linear adj XtU GEMM");
+                Row panel(extent);
+                distributed::download(panel.data(), h_sub_dev.data, extent);
+                h_out->accumulate(ug_atoms, ug_off, uh_atoms, uh_off, first, last, panel.data());
+            });
         }
         if (forces)
         {
-            Row d_sub;
-            pack_d_submatrix(d, layout.m, g.ao, uh_atoms, uh_off, ug_atoms, ug_off, m_uh, m_ug, d_sub);
-            d_sub_dev.load(d_sub);
             h_sub_dev.reserve(size_t(ng) * m_ug);
             const double four = 4.0;
-            if (cublasDgemm(blas, CUBLAS_OP_N, CUBLAS_OP_N, ng, m_ug, m_uh, &four,
-                            ug_dev.data, ng, d_sub_dev.data, m_uh, &zero, h_sub_dev.data, ng) != CUBLAS_STATUS_SUCCESS)
-                throw std::runtime_error("RI-RS linear adj 4uD GEMM");
+            ao_panels(ug_off, [&](size_t first, size_t last, int width) {
+                Row panel;
+                d.pack(uh_atoms, uh_off, ug_atoms, ug_off, first, last, panel);
+                d_sub_dev.load(panel);
+                double* gradient = h_sub_dev.data + size_t(ng) * ug_off[first];
+                if (cublasDgemm(blas, CUBLAS_OP_N, CUBLAS_OP_N, ng, width, m_uh, &four,
+                                ug_dev.data, ng, d_sub_dev.data, m_uh, &zero, gradient, ng) != CUBLAS_STATUS_SUCCESS)
+                    throw std::runtime_error("RI-RS linear adj 4uD GEMM");
+            });
             std::vector<int> ug_ao_map(layout.m, -1);
             for (size_t k = 0; k < ug_atoms.size(); ++k)
             {

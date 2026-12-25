@@ -17,22 +17,23 @@ void differentiate(Kernel& k, CV& cv, const Cell& cell, const Basis& basis, doub
     const long long before = writes();
     const double tic = barrier(k.comm);
     release_ks_solver();
-    const Basis& auxiliary=k.screened(cv);
-    const Geometry g(cell,cv,basis,auxiliary,k.tail_width);
-    GPU gpu;
     const size_t nf = size_t(3) * cell.nat;
-    const double spin_factor = k.densities.size() == 1 ? -2. : -1.;
+    const size_t spins = k.linear ? k.linear->densities.size() : k.densities.size();
+    const double spin_factor = spins == 1 ? -2. : -1.;
     Row sum(nf + (k.strain ? 9 : 0));
     if (k.linear)
     {
-        for (size_t s = 0; s < k.densities.size(); ++s)
+        for (size_t s = 0; s < spins; ++s)
         {
-            k.linear->differentiate_spin(s, cv, cell, k.points, k.densities[s],
+            k.linear->differentiate_spin(s, cv, cell, k.points, *k.linear->densities[s],
                                          k.strain, k.radial, k.comm, spin_factor, sum);
         }
     }
     else
     {
+        const Basis& auxiliary=k.screened(cv);
+        const Geometry g(cell,cv,basis,auxiliary,k.tail_width);
+        GPU gpu;
         for (const Row& d : k.densities)
         {
             IonicBars bars;

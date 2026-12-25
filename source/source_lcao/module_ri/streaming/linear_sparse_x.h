@@ -3,6 +3,7 @@
 
 #include "gpu.h"
 #include "linear_plan.h"
+#include "linear_fock.h"
 #include <algorithm>
 #include <stdexcept>
 #include <vector>
@@ -125,29 +126,19 @@ struct SparseX
     }
 };
 
-inline void pack_d_submatrix(const Row& d, int m, const std::vector<int>& ao,
-                             const std::vector<int>& row_atoms, const std::vector<int>& row_off,
-                             const std::vector<int>& col_atoms, const std::vector<int>& col_off,
-                             int m_row, int m_col, Row& out)
+// Panels split the free index of each GEMM. Never split its summation
+// dimension, including the transposed contraction in the ionic pass.
+template<class Multiply>
+void ao_panels(const std::vector<int>& offsets, Multiply multiply)
 {
-    out.resize(size_t(m_row) * m_col);
-    #pragma omp parallel for schedule(static)
-    for (size_t jc = 0; jc < col_atoms.size(); ++jc)
+    const int limit = std::min(2048, std::max(1, (offsets.back() + 1) / 2));
+    for (size_t first = 0; first + 1 < offsets.size();)
     {
-        const int b = col_atoms[jc];
-        const int wb = ao[b + 1] - ao[b];
-        const int c0 = col_off[jc];
-        for (int j = 0; j < wb; ++j)
-        {
-            const double* dcol = d.data() + size_t(ao[b] + j) * m;
-            double* dst = out.data() + size_t(c0 + j) * m_row;
-            for (size_t ir = 0; ir < row_atoms.size(); ++ir)
-            {
-                const int a = row_atoms[ir];
-                const int wa = ao[a + 1] - ao[a];
-                std::copy_n(dcol + ao[a], wa, dst + row_off[ir]);
-            }
-        }
+        size_t last = first + 1;
+        while (last + 1 < offsets.size() && offsets[last + 1] - offsets[first] <= limit) ++last;
+        const int width = offsets[last] - offsets[first];
+        multiply(first, last, width);
+        first = last;
     }
 }
 
@@ -204,8 +195,8 @@ inline void contract_back_to_h(cublasHandle_t handle, const SparseX& sx,
                                int n_act, const std::vector<int>& u_atoms, const std::vector<int>& u_off,
                                const std::vector<int>& u_map, int m_u,
                                const std::vector<int>& ao_atoms, const std::vector<int>& ao_off,
-                               int m_act, const std::vector<int>& ao, int m,
-                               const double* back_dev, Buffer& x_chunk_dev, Buffer& h_sub_dev, Row& h_out)
+                               size_t first_col, size_t last_col, int m_act,
+                               const double* back_dev, Buffer& x_chunk_dev, Buffer& h_sub_dev, FockBlocks& h_out)
 {
     const double two = 2.0;
     const double one = 1.0;
@@ -257,25 +248,7 @@ inline void contract_back_to_h(cublasHandle_t handle, const SparseX& sx,
     Row h_sub(size_t(m_u) * m_act);
     if (cudaMemcpy(h_sub.data(), h_sub_dev.data, h_sub.size() * sizeof(double), cudaMemcpyDeviceToHost) != cudaSuccess)
         throw std::runtime_error("RI-RS linear H submatrix download");
-    #pragma omp parallel for schedule(static)
-    for (size_t jc = 0; jc < ao_atoms.size(); ++jc)
-    {
-        const int b = ao_atoms[jc];
-        const int wb = ao[b + 1] - ao[b];
-        const int c0 = ao_off[jc];
-        for (int j = 0; j < wb; ++j)
-        {
-            const double* src = h_sub.data() + size_t(c0 + j) * m_u;
-            double* dst = h_out.data() + size_t(ao[b] + j) * m;
-            for (size_t ir = 0; ir < u_atoms.size(); ++ir)
-            {
-                const int a = u_atoms[ir];
-                const int wa = ao[a + 1] - ao[a];
-                const int r0 = u_off[ir];
-                for (int i = 0; i < wa; ++i) dst[ao[a] + i] += src[r0 + i];
-            }
-        }
-    }
+    h_out.accumulate(u_atoms, u_off, ao_atoms, ao_off, first_col, last_col, h_sub.data());
 }
 } // namespace linear
 } // namespace rirs

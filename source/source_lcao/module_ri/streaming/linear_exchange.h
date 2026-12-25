@@ -30,6 +30,36 @@ struct LinearState
     std::vector<Row> quad_cache;
     std::vector<Row> c_prev;
     std::vector<Row> y_prev;
+    std::vector<std::unique_ptr<DensityBlocks>> densities;
+    AtomPairs local_products{0};
+    AtomPairs global_products{0};
+    AtomPairs density_support{0};
+
+    void prepare_pairs(bool derivatives, MPI_Comm comm)
+    {
+        if (!local_products.rows.empty()) return;
+        local_products.rows.resize(layout.nat);
+        AtomPairs transpose(layout.nat);
+        for (int blk : layout.local_blocks)
+        {
+            std::vector<int> left;
+            std::vector<int> right;
+            std::vector<int> offsets;
+            std::vector<int> map;
+            int width = 0;
+            collect_block_ao_union(layout, sx, {blk}, base_geom->ao, left, offsets, map, width);
+            collect_block_ao_union(layout, sx, layout.q_nbrs[blk], base_geom->ao, right, offsets, map, width);
+            local_products.include(left, right);
+            if (derivatives) transpose.include(right, left);
+        }
+        prepare_grid(*base_geom, ao_cutoff, layout, sx, quad_cache, local_products);
+        global_products = local_products.collective(comm);
+        if (derivatives)
+        {
+            for (int b = 0; b < layout.nat; ++b) transpose.include(local_products.rows[b], {b});
+            density_support = transpose.collective(comm);
+        }
+    }
 
     explicit LinearState(const LinearConfig& config) : cfg(config) {}
 
@@ -105,9 +135,19 @@ struct LinearState
         }
     }
 
-    double exchange_spin(size_t spin, const Points& points, const Row& d, Row& h,
+    double exchange_spin(size_t spin, const Points& points, const SpinBlocks& source, SpinBlocks& output,
                          bool keep_y, MPI_Comm comm)
     {
+        prepare_pairs(keep_y, comm);
+        const AtomPairs present = density_pairs(source, layout.nat, comm);
+        const AtomPairs& needed = keep_y ? density_support : global_products;
+        std::unique_ptr<DensityBlocks> density(new DensityBlocks(base_geom->ao, source, present, needed, comm));
+        const DensityBlocks& d = *density;
+        const AtomPairs requested = fock_pairs(present, global_products);
+        FockBlocks h(base_geom->ao, requested, local_products);
+        if (std::getenv("RIRS_PROFILE"))
+            std::printf("RIRS_BLOCKS,%d,spin=%zu,D=%zu,H=%zu,shared=%d\n", layout.rank, spin,
+                        d.values.size(), h.elements(), d.values.sharing_ranks());
         if (c_prev.size() <= spin) c_prev.resize(spin + 1);
         if (y_prev.size() <= spin) y_prev.resize(spin + 1);
 
@@ -115,31 +155,32 @@ struct LinearState
         linear_quadrature_pass(*base_geom, *aux_geom, *aux_cells, *ao_basis, aux_screened, points,
                                ao_cutoff, layout, sx, d, nullptr, &y_packed, nullptr, nullptr, quad_cache);
         sum_matrix(y_packed.data(), y_packed.size(), comm);
-        if (keep_y) y_prev[spin] = y_packed;
-        else Row().swap(y_prev[spin]);
-
-        h.assign(size_t(layout.m) * layout.m, 0.0);
+        Row().swap(y_prev[spin]);
         const bool warm = (c_prev[spin].size() == layout.c_total);
         const double energy = solver.solve_and_differentiate(
             *base_geom, *ao_basis, points, ao_cutoff, layout, cfg, sx, d, y_packed,
             c_prev[spin], warm, cfg.tol, comm, &h, nullptr, nullptr);
 
+        if (keep_y) y_prev[spin].swap(y_packed);
+        else Row().swap(y_packed);
         linear_quadrature_pass(*base_geom, *aux_geom, *aux_cells, *ao_basis, aux_screened, points,
                                ao_cutoff, layout, sx, d, &c_prev[spin], nullptr, &h, nullptr, quad_cache);
-        sum_matrix(h.data(), h.size(), comm);
+        if (keep_y) densities.push_back(std::move(density));
+        else density.reset();
+        h.finish(source, comm, output);
         return energy;
     }
 
     template<class CV, class Cell>
     void differentiate_spin(size_t spin, CV& cv, const Cell& cell, const Points& points,
-                            const Row& d, bool strain, RadialTable& radial, MPI_Comm comm,
+                            const DensityBlocks& d, bool strain, RadialTable& radial, MPI_Comm comm,
                             double spin_factor, Row& sum_forces)
     {
         if (c_prev.size() <= spin) c_prev.resize(spin + 1);
         if (y_prev.size() <= spin) y_prev.resize(spin + 1);
 
         Row y_packed;
-        if (y_prev[spin].size() == layout.c_total) y_packed = y_prev[spin];
+        if (y_prev[spin].size() == layout.c_total) y_packed.swap(y_prev[spin]);
         else
         {
             linear_quadrature_pass(*base_geom, *aux_geom, *aux_cells, *ao_basis, aux_screened, points,
