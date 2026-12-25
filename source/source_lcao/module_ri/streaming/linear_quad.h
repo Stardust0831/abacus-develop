@@ -3,8 +3,8 @@
 
 #include "becke_sampling.h"
 #include "fine.h"
-#include "linear_sparse_x.h"
 #include "linear_coefficients.h"
+#include "linear_grid.h"
 #include "orbital_tables.h"
 #include <dlfcn.h>
 
@@ -12,90 +12,67 @@ namespace rirs
 {
 namespace linear
 {
-typedef void (*LinearQuadBatchFn)(cublasHandle_t, int, int, int, int, int, const double*, const double*,
-                                  const double*, const int*, const int*, double*, double*, const double*,
-                                  double*, double*, int, const int*, const int*, const int*, const int*,
-                                  const size_t*, const double*, double*, double*, double*, bool, bool);
-typedef void (*LinearPointRespFn)(int, int, int, const double*, const double*, const double*,
-                                  const int*, const double*, double*);
+typedef void (*LinearQuadBatchFn)(
+    cublasHandle_t,
+    int,
+    int,
+    int,
+    int,
+    int,
+    const double *,
+    const double *,
+    const double *,
+    const int *,
+    const int *,
+    double *,
+    double *,
+    const double *,
+    double *,
+    double *,
+    int,
+    const int *,
+    const int *,
+    const int *,
+    const int *,
+    const size_t *,
+    const double *,
+    double *,
+    double *,
+    double *,
+    bool,
+    bool);
+typedef void (*LinearPointRespFn)(
+    int,
+    int,
+    int,
+    const double *,
+    const double *,
+    const double *,
+    const int *,
+    const double *,
+    double *);
 
-inline void prepare_grid(const Geometry& g, double cutoff, const LinearLayout& layout, const SparseX& sx,
-                         std::vector<Row>& quad_cache, AtomPairs& products)
-{
-    const GridPlan& plan = grid_plan();
-    QuadratureLibrary work;
-    work.open(std::getenv("RIRS_LIB"));
-    BeckeSampling becke(work.lib.get(), plan, false);
-    std::vector<RadialShells> quadrature;
-    for (const std::string& element : g.species)
-    {
-        const bool scaled = plan.pruned || plan.map >= GridPlan::m4;
-        const double bragg = scaled ? bragg_bohr(element) : 0.0;
-        quadrature.emplace_back(plan, g.grid_radius, bragg);
-    }
-    const Points centers = LinearLayout::unit_centers(g);
-    const double bin = std::max(cutoff, 4.0);
-    const ImageCells cells(g.centers, bin);
-    quad_cache.resize(layout.nat);
-    for (int c : layout.local_atoms)
-    {
-        Row& pts = quad_cache[c];
-        const Point& center = centers[c];
-        const PartitionSites sites(g, c, center, plan);
-        const RadialShells& shells = quadrature[g.type[c]];
-        if (becke.prepare(sites)) becke.weights(plan, shells, center, false, pts);
-        else
-        {
-            std::vector<Row> rings(plan.nr);
-#pragma omp parallel for schedule(dynamic)
-            for (int j = 0; j < plan.nr; ++j)
-            {
-                const RadialShell& shell = shells[j];
-                const double r = shell.radius;
-                PartitionPoint sample;
-                for (int k = 0; k < shell.count; ++k)
-                {
-                    const Point q = center + r * shell.rule->get_grid_coor()[k];
-                    const double part = sample.weight<3>(sites, q, layout.nat, 0.0, nullptr);
-                    const double w = part * shell.dr * r * r * shell.rule->get_weight()[k];
-                    if (!(std::abs(w) > plan.cut)) continue;
-                    rings[j].insert(rings[j].end(), {q.x, q.y, q.z, w});
-                }
-            }
-            for (const Row& ring : rings) pts.insert(pts.end(), ring.begin(), ring.end());
-        }
-        if (pts.empty()) continue;
-        double radius = 0.0;
-        for (size_t q = 0; q < pts.size(); q += 4)
-        {
-            const Point sample(pts[q], pts[q+1], pts[q+2]);
-            const double distance = (sample - center).norm();
-            radius = std::max(radius, distance);
-        }
-        const double reach = radius + cutoff + 1e-9;
-        const std::vector<int> columns = LinearLayout::unique_atoms_within(g, cells, center, reach);
-        std::vector<int> rows;
-        for (int blk : layout.quad_nbrs[c])
-            for (int a : layout.blocks[blk].atoms)
-            {
-                const std::vector<int>& neighbors = sx.atoms[a].nbr_atoms;
-                rows.insert(rows.end(), neighbors.begin(), neighbors.end());
-            }
-        std::sort(rows.begin(), rows.end());
-        rows.erase(std::unique(rows.begin(), rows.end()), rows.end());
-        products.include(rows, columns);
-    }
-}
-
-template<class Basis>
-void linear_quadrature_pass(const Geometry& g, const Geometry& aux_geom, const ImageCells& aux_cells,
-                            const Basis& basis, const Basis& aux_screened, const Points& sample_points,
-                            double ao_cutoff, const LinearLayout& layout, const SparseX& sx,
-                            const DensityBlocks& d, const NodeValues* c_packed, Row* y_packed, FockBlocks* h_out,
-                            Row* forces, const std::vector<Row>& quad_cache, MPI_Comm comm)
+template <class Basis>
+void linear_quadrature_pass(
+    const Geometry &g,
+    const Geometry &aux_geom,
+    const ImageCells &aux_cells,
+    const Basis &basis,
+    const Basis &aux_screened,
+    const Points &sample_points,
+    double ao_cutoff,
+    const LinearLayout &layout,
+    const SparseX &sx,
+    const DensityBlocks &d,
+    const NodeValues *c_packed,
+    Row *y_packed,
+    FockBlocks *h_out,
+    Row *forces,
+    const std::vector<GridSupport> &quad_cache,
+    MPI_Comm comm)
 {
     const double tic = grid_seconds();
-    const GridPlan& plan = grid_plan();
+    const GridPlan &plan = grid_plan();
     const int nat = layout.nat;
     const int m = layout.m;
     const int p = layout.p;
@@ -106,12 +83,18 @@ void linear_quadrature_pass(const Geometry& g, const Geometry& aux_geom, const I
     QuadratureLibrary work;
     work.open(std::getenv("RIRS_LIB"));
     LinearQuadBatchFn quad_fn = reinterpret_cast<LinearQuadBatchFn>(dlsym(work.lib.get(), "linear_quad_batch"));
-    if (!quad_fn) throw std::runtime_error("Missing linear_quad_batch in RIRS_LIB");
+    if (!quad_fn)
+    {
+        throw std::runtime_error("Missing linear_quad_batch in RIRS_LIB");
+    }
     LinearPointRespFn pt_fn = nullptr;
     if (do_ionic)
     {
         pt_fn = reinterpret_cast<LinearPointRespFn>(dlsym(work.lib.get(), "linear_point_response"));
-        if (!pt_fn) throw std::runtime_error("Missing linear_point_response in RIRS_LIB");
+        if (!pt_fn)
+        {
+            throw std::runtime_error("Missing linear_point_response in RIRS_LIB");
+        }
     }
 
     Row tables;
@@ -134,7 +117,7 @@ void linear_quadrature_pass(const Geometry& g, const Geometry& aux_geom, const I
     Buffer force_dev;
     if (do_ionic)
     {
-        const Basis* no_aux = nullptr;
+        const Basis *no_aux = nullptr;
         orbital_tables(basis, no_aux, g, plan, ao_tables, ao_tab_off, ao_tab_cnt);
         ao_dt.load(ao_tables);
         Row zero_f(forces->size(), 0.0);
@@ -147,7 +130,10 @@ void linear_quadrature_pass(const Geometry& g, const Geometry& aux_geom, const I
     {
         y_dev.reserve(layout.c_total);
         const size_t bytes = layout.c_total * sizeof(double);
-        if (cudaMemset(y_dev.data, 0, bytes) != cudaSuccess) throw std::runtime_error("RI-RS linear clear Y");
+        if (cudaMemset(y_dev.data, 0, bytes) != cudaSuccess)
+        {
+            throw std::runtime_error("RI-RS linear clear Y");
+        }
     }
     else
     {
@@ -175,21 +161,28 @@ void linear_quadrature_pass(const Geometry& g, const Geometry& aux_geom, const I
 
     for (int c : layout.local_atoms)
     {
-        const Point& center_c = unit_centers[c];
-        const Row& pts = quad_cache[c];
+        const Point &center_c = unit_centers[c];
+        const GridSupport &support = quad_cache[c];
+        const Row &pts = support.points;
         std::unique_ptr<PartitionSites> sites;
-        if (do_ionic) sites.reset(new PartitionSites(g, c, center_c, plan));
+        if (do_ionic)
+        {
+            sites.reset(new PartitionSites(g, c, center_c, plan));
+        }
         const bool dev_becke = sites && becke.prepare(*sites);
         const size_t npts = pts.size() / 4;
-        if (!npts) continue;
+        if (!npts)
+        {
+            continue;
+        }
 
-        double r_max = 0.0;
-        for (size_t q = 0; q < npts; ++q)
-            r_max = std::max(r_max, (Point(pts[4 * q], pts[4 * q + 1], pts[4 * q + 2]) - center_c).norm());
-
+        const double r_max = support.radius;
         // Active blocks for Becke atom c.
-        const std::vector<int>& blks = layout.quad_nbrs[c];
-        if (blks.empty()) continue;
+        const std::vector<int> &blks = layout.quad_nbrs[c];
+        if (blks.empty())
+        {
+            continue;
+        }
         const int nblk = static_cast<int>(blks.size());
         std::vector<int> blk_rows(nblk);
         std::vector<int> blk_cols(nblk);
@@ -205,7 +198,7 @@ void linear_quadrature_pass(const Geometry& g, const Geometry& aux_geom, const I
         for (int k = 0; k < nblk; ++k)
         {
             const int blk = blks[k];
-            const BlockInfo& info = layout.blocks[blk];
+            const BlockInfo &info = layout.blocks[blk];
             blk_rows[k] = info.nrows;
             blk_cols[k] = info.ncols;
             row_off[k] = n_act;
@@ -218,54 +211,46 @@ void linear_quadrature_pass(const Geometry& g, const Geometry& aux_geom, const I
                 act_row_off.push_back(n_act + info.row_off[ia]);
                 active_aux_atom[a] = true;
                 for (int l = 0; l < g.naux(a); ++l)
+                {
                     aux_map[g.aux[a] + l] = p_act + info.col_off[ia] + l;
+                }
             }
             n_act += info.nrows;
             p_act += info.ncols;
         }
 
         // Active AO atoms for Becke atom c (within r_max + ao_cutoff).
-        const std::vector<int> ao_atoms =
-            LinearLayout::unique_atoms_within(g, ao_cells, center_c, r_max + ao_cutoff + 1e-9);
-        if (ao_atoms.empty()) continue;
-        std::vector<int> ao_off(ao_atoms.size() + 1, 0);
+        const std::vector<int> &ao_atoms = support.columns;
+        if (ao_atoms.empty())
+        {
+            continue;
+        }
+        const std::vector<int> &ao_off = support.column_offsets;
         std::vector<int> ao_map(m, -1);
         std::vector<bool> active_ao_atom(nat, false);
-        for (size_t k = 0; k < ao_atoms.size(); ++k)
-        {
-            const int b = ao_atoms[k];
-            active_ao_atom[b] = true;
-            ao_off[k + 1] = ao_off[k] + g.width(b);
-            for (int l = 0; l < g.width(b); ++l) ao_map[g.ao[b] + l] = ao_off[k] + l;
-        }
+        support.map_columns(g, ao_map, active_ao_atom);
         const int m_act = ao_off.back();
         ao_map_dev.load(ao_map);
         aux_map_dev.load(aux_map);
 
         // Union U of ao_nbrs of all active interpolation atoms.
-        std::vector<int> u_atoms;
-        for (int a : act_atoms)
-            u_atoms.insert(u_atoms.end(), sx.atoms[a].nbr_atoms.begin(), sx.atoms[a].nbr_atoms.end());
-        std::sort(u_atoms.begin(), u_atoms.end());
-        u_atoms.erase(std::unique(u_atoms.begin(), u_atoms.end()), u_atoms.end());
-        std::vector<int> u_off(u_atoms.size() + 1, 0);
-        std::vector<int> u_map(nat, -1);
-        for (size_t k = 0; k < u_atoms.size(); ++k)
-        {
-            u_map[u_atoms[k]] = u_off[k];
-            u_off[k + 1] = u_off[k] + g.width(u_atoms[k]);
-        }
+        const std::vector<int> &u_atoms = support.rows;
+        const std::vector<int> &u_off = support.row_offsets;
+        const std::vector<int> u_map = support.map_rows(nat);
         const int m_u = u_off.back();
 
         xd_act_dev.reserve(size_t(n_act) * m_act);
-        ao_panels(ao_off, [&](size_t first, size_t last, int width) {
-            Row panel;
-            d.pack(u_atoms, u_off, ao_atoms, ao_off, first, last, panel);
-            d_u_dev.load(panel);
-            double* xd = xd_act_dev.data + size_t(n_act) * ao_off[first];
-            build_xd_act(work.handle, sx, act_atoms, act_row_off, n_act, u_map, m_u, width,
-                         d_u_dev.data, x_chunk_dev, xd);
-        });
+        ao_panels(
+            ao_off,
+            [&](size_t first, size_t last, int width)
+            {
+                Row panel;
+                d.pack(u_atoms, u_off, ao_atoms, ao_off, first, last, panel);
+                d_u_dev.load(panel);
+                double *xd = xd_act_dev.data + size_t(n_act) * ao_off[first];
+                build_xd_act(
+                    work.handle, sx, act_atoms, act_row_off, n_act, u_map, m_u, width, d_u_dev.data, x_chunk_dev, xd);
+            });
 
         // Active images (AO images within r_max + R_AO, Aux images of active blocks within r_max + R_aux).
         const double img_reach = r_max + std::max(ao_cutoff, max_aux_r) + 1e-9;
@@ -279,13 +264,16 @@ void linear_quadrature_pass(const Geometry& g, const Geometry& aux_geom, const I
             const double dist = (aux_geom.centers[j] - center_c).norm();
             const bool need_ao = active_ao_atom[b] && dist <= r_max + aux_geom.ao_radius[t] + 1e-9;
             const bool need_aux = active_aux_atom[b] && dist <= r_max + aux_geom.aux_radius[t] + 1e-9;
-            if (!need_ao && !need_aux) continue;
-            const double rad = std::max(need_ao ? aux_geom.ao_radius[t] : 0.0,
-                                        need_aux ? aux_geom.aux_radius[t] : 0.0);
-            const Point& rc = aux_geom.centers[j];
+            if (!need_ao && !need_aux)
+            {
+                continue;
+            }
+            const double rad = std::max(need_ao ? aux_geom.ao_radius[t] : 0.0, need_aux ? aux_geom.aux_radius[t] : 0.0);
+            const Point &rc = aux_geom.centers[j];
             img_atoms.push_back(b);
-            img_data.insert(img_data.end(), {rc.x, rc.y, rc.z, double(offsets[b]), double(counts[b]),
-                                             double(std::max(basis[t].size(), aux_screened[t].size()) - 1), rad});
+            img_data.insert(
+                img_data.end(), {rc.x, rc.y, rc.z, double(offsets[b]), double(counts[b]),
+                                    double(std::max(basis[t].size(), aux_screened[t].size()) - 1), rad});
         }
         const int img_count = static_cast<int>(img_atoms.size());
         di.load(img_data);
@@ -294,7 +282,9 @@ void linear_quadrature_pass(const Geometry& g, const Geometry& aux_geom, const I
         {
             back_dev.reserve(size_t(n_act) * m_act);
             if (cudaMemset(back_dev.data, 0, size_t(n_act) * m_act * sizeof(double)) != cudaSuccess)
+            {
                 throw std::runtime_error("RI-RS linear clear back_dev");
+            }
         }
 
         const size_t per_pt = size_t(m_act) + p_act + size_t(reverse ? 2 : 1) * n_act + 5;
@@ -304,55 +294,77 @@ void linear_quadrature_pass(const Geometry& g, const Geometry& aux_geom, const I
         {
             const int s = std::min<size_t>(tile_limit, npts - start);
             dq.reserve(size_t(4) * s);
-            if (cudaMemcpy(dq.data, pts.data() + size_t(4) * start, size_t(4) * s * sizeof(double),
-                           cudaMemcpyHostToDevice) != cudaSuccess)
+            if (cudaMemcpy(
+                    dq.data, pts.data() + size_t(4) * start, size_t(4) * s * sizeof(double), cudaMemcpyHostToDevice) !=
+                cudaSuccess)
+            {
                 throw std::runtime_error("RI-RS linear point tile upload");
+            }
             phi.reserve(size_t(s) * m_act);
             psi.reserve(size_t(s) * p_act);
             o_buf.reserve(size_t(s) * n_act);
-            if (reverse) a_buf.reserve(size_t(s) * n_act);
-            if (do_ionic) grad_dev.reserve(size_t(s) + size_t(3) * img_count);
+            if (reverse)
+            {
+                a_buf.reserve(size_t(s) * n_act);
+            }
+            if (do_ionic)
+            {
+                grad_dev.reserve(size_t(s) + size_t(3) * img_count);
+            }
 
             // Reverse pass (for H_exx during SCF, or for 4 * back * D during Force).
-            quad_fn(work.handle, n_act, m_act, p_act, s, img_count, dq.data, di.data, dt.data,
-                    ao_map_dev.data, aux_map_dev.data, phi.data, psi.data, xd_act_dev.data,
-                    o_buf.data, reverse ? a_buf.data : nullptr, nblk, blk_rows.data(), blk_cols.data(),
-                    row_off.data(), col_off.data(), blk_off.data(), reverse ? c_dev.data : nullptr,
-                    reverse ? nullptr : y_dev.data, reverse ? back_dev.data : nullptr, nullptr,
-                    reverse, false);
+            quad_fn(
+                work.handle, n_act, m_act, p_act, s, img_count, dq.data, di.data, dt.data, ao_map_dev.data,
+                aux_map_dev.data, phi.data, psi.data, xd_act_dev.data, o_buf.data, reverse ? a_buf.data : nullptr, nblk,
+                blk_rows.data(), blk_cols.data(), row_off.data(), col_off.data(), blk_off.data(),
+                reverse ? c_dev.data : nullptr, reverse ? nullptr : y_dev.data, reverse ? back_dev.data : nullptr,
+                nullptr, reverse, false);
 
             if (do_ionic)
             {
-                quad_fn(work.handle, n_act, m_act, p_act, s, img_count, dq.data, di.data, dt.data,
-                        ao_map_dev.data, aux_map_dev.data, phi.data, psi.data, xd_act_dev.data,
-                        o_buf.data, a_buf.data, nblk, blk_rows.data(), blk_cols.data(),
-                        row_off.data(), col_off.data(), blk_off.data(), c_dev.data, nullptr, nullptr,
-                        grad_dev.data, true, true);
+                quad_fn(
+                    work.handle, n_act, m_act, p_act, s, img_count, dq.data, di.data, dt.data, ao_map_dev.data,
+                    aux_map_dev.data, phi.data, psi.data, xd_act_dev.data, o_buf.data, a_buf.data, nblk,
+                    blk_rows.data(), blk_cols.data(), row_off.data(), col_off.data(), blk_off.data(), c_dev.data,
+                    nullptr, nullptr, grad_dev.data, true, true);
                 const int skip = dev_becke ? s : 0;
-                if (dev_becke) becke.accumulate(s, nat, dq.data, grad_dev.data, *forces);
+                if (dev_becke)
+                {
+                    becke.accumulate(s, nat, dq.data, grad_dev.data, *forces);
+                }
                 Row bars(size_t(s) + size_t(3) * img_count - skip);
-                if (cudaMemcpy(bars.data(), grad_dev.data + skip, bars.size() * sizeof(double),
-                               cudaMemcpyDeviceToHost) != cudaSuccess)
+                if (cudaMemcpy(
+                        bars.data(), grad_dev.data + skip, bars.size() * sizeof(double), cudaMemcpyDeviceToHost) !=
+                    cudaSuccess)
+                {
                     throw std::runtime_error("RI-RS linear ionic download");
+                }
                 for (int i = 0; i < img_count; ++i)
                 {
-                    const double* ic = img_data.data() + size_t(7) * i;
+                    const double *ic = img_data.data() + size_t(7) * i;
                     const Point sep = Point(ic[0], ic[1], ic[2]) - center_c;
                     const size_t base = size_t(s - skip) + size_t(3) * i;
-                    add_image_force(*forces, nat, c, img_atoms[i], sep,
-                                    Point(bars[base], bars[base + 1], bars[base + 2]));
+                    add_image_force(
+                        *forces, nat, c, img_atoms[i], sep, Point(bars[base], bars[base + 1], bars[base + 2]));
                 }
-                if (!dev_becke) partition_force<3>(nat, *sites, s, pts.data() + 4 * start, bars.data(), *forces);
+                if (!dev_becke)
+                {
+                    partition_force<3>(nat, *sites, s, pts.data() + 4 * start, bars.data(), *forces);
+                }
             }
         }
 
         if (reverse && h_out)
         {
-            ao_panels(ao_off, [&](size_t first, size_t last, int width) {
-                const double* back = back_dev.data + size_t(n_act) * ao_off[first];
-                contract_back_to_h(work.handle, sx, act_atoms, act_row_off, n_act, u_atoms, u_off, u_map, m_u,
-                                   ao_atoms, ao_off, first, last, width, back, x_chunk_dev, h_sub_dev, *h_out);
-            });
+            ao_panels(
+                ao_off,
+                [&](size_t first, size_t last, int width)
+                {
+                    const double *back = back_dev.data + size_t(n_act) * ao_off[first];
+                    contract_back_to_h(
+                        work.handle, sx, act_atoms, act_row_off, n_act, u_atoms, u_off, u_map, m_u, ao_atoms, ao_off,
+                        first, last, width, back, x_chunk_dev, h_sub_dev, *h_out);
+                });
         }
         if (do_ionic)
         {
@@ -361,7 +373,10 @@ void linear_quadrature_pass(const Geometry& g, const Geometry& aux_geom, const I
             for (size_t k = 0; k < u_atoms.size(); ++k)
             {
                 const int b = u_atoms[k];
-                for (int l = 0; l < g.width(b); ++l) u_ao_map[g.ao[b] + l] = u_off[k] + l;
+                for (int l = 0; l < g.width(b); ++l)
+                {
+                    u_ao_map[g.ao[b] + l] = u_off[k] + l;
+                }
             }
             ao_map_dev.load(u_ao_map);
             const int strain_off = forces->size() > size_t(3) * nat ? 3 * nat : 0;
@@ -376,22 +391,31 @@ void linear_quadrature_pass(const Geometry& g, const Geometry& aux_geom, const I
                 while (a_end < act_atoms.size())
                 {
                     const int na = sx.atoms[act_atoms[a_end]].nrows;
-                    if (rows > 0 && rows + na > chunk_cap) break;
+                    if (rows > 0 && rows + na > chunk_cap)
+                    {
+                        break;
+                    }
                     rows += na;
                     ++a_end;
                 }
                 const int base_row = act_row_off[a_begin];
                 x_chunk_dev.reserve(size_t(rows) * m_u);
-                ao_panels(u_off, [&](size_t first, size_t last, int width) {
-                    Row panel;
-                    d.pack_rows(u_atoms, u_off, ao_atoms, ao_off, first, last, panel);
-                    d_u_dev.load(panel);
-                    double* gradient = x_chunk_dev.data + size_t(rows) * u_off[first];
-                    if (cublasDgemm(work.handle, CUBLAS_OP_N, CUBLAS_OP_T, rows, width, m_act, &four,
-                                    back_dev.data + base_row, n_act, d_u_dev.data, width, &zero,
-                                    gradient, rows) != CUBLAS_STATUS_SUCCESS)
-                        throw std::runtime_error("RI-RS linear back*D GEMM");
-                });
+                ao_panels(
+                    u_off,
+                    [&](size_t first, size_t last, int width)
+                    {
+                        Row panel;
+                        d.pack_rows(u_atoms, u_off, ao_atoms, ao_off, first, last, panel);
+                        d_u_dev.load(panel);
+                        double *gradient = x_chunk_dev.data + size_t(rows) * u_off[first];
+                        if (cublasDgemm(
+                                work.handle, CUBLAS_OP_N, CUBLAS_OP_T, rows, width, m_act, &four,
+                                back_dev.data + base_row, n_act, d_u_dev.data, width, &zero, gradient,
+                                rows) != CUBLAS_STATUS_SUCCESS)
+                        {
+                            throw std::runtime_error("RI-RS linear back*D GEMM");
+                        }
+                    });
                 std::vector<size_t> chunk_imgs;
                 xyz.clear();
                 xyz.reserve(size_t(7) * rows);
@@ -403,10 +427,10 @@ void linear_quadrature_pass(const Geometry& g, const Geometry& aux_geom, const I
                     chunk_imgs.insert(chunk_imgs.end(), near_imgs.begin(), near_imgs.end());
                     const int r0 = alpha * g.ao[a];
                     const int na = alpha * g.width(a);
-                    const Point& ca = unit_centers[a];
+                    const Point &ca = unit_centers[a];
                     for (int r = 0; r < na; ++r)
                     {
-                        const Point& q = sample_points[r0 + r];
+                        const Point &q = sample_points[r0 + r];
                         xyz.insert(xyz.end(), {q.x, q.y, q.z, double(a), ca.x, ca.y, ca.z});
                     }
                 }
@@ -416,19 +440,24 @@ void linear_quadrature_pass(const Geometry& g, const Geometry& aux_geom, const I
                 for (size_t j : chunk_imgs)
                 {
                     const int b = g.images[j].first;
-                    if (u_map[b] < 0) continue;
+                    if (u_map[b] < 0)
+                    {
+                        continue;
+                    }
                     const int t = g.type[b];
-                    const Point& r = g.centers[j];
+                    const Point &r = g.centers[j];
                     const double lmax = double(basis[t].size() - 1);
                     const double reach = std::min(ao_cutoff, g.ao_radius[t]);
-                    pt_imgs.insert(pt_imgs.end(), {r.x, r.y, r.z, double(ao_tab_off[b]), double(ao_tab_cnt[b]),
-                                                   lmax, reach, double(b)});
+                    pt_imgs.insert(
+                        pt_imgs.end(),
+                        {r.x, r.y, r.z, double(ao_tab_off[b]), double(ao_tab_cnt[b]), lmax, reach, double(b)});
                 }
                 const int pt_img_cnt = static_cast<int>(pt_imgs.size() / 8);
                 pt_img_dev.load(pt_imgs);
                 pt_xyz_dev.load(xyz);
-                pt_fn(rows, pt_img_cnt, strain_off, pt_xyz_dev.data, pt_img_dev.data, ao_dt.data,
-                      ao_map_dev.data, x_chunk_dev.data, force_dev.data);
+                pt_fn(
+                    rows, pt_img_cnt, strain_off, pt_xyz_dev.data, pt_img_dev.data, ao_dt.data, ao_map_dev.data,
+                    x_chunk_dev.data, force_dev.data);
                 a_begin = a_end;
             }
         }
@@ -436,21 +465,30 @@ void linear_quadrature_pass(const Geometry& g, const Geometry& aux_geom, const I
 
     if (!reverse)
     {
-        CoefficientPanels::reduce_y(layout, comm, [&](size_t first, size_t length, double* panel) {
-            const double* src = y_dev.data + first;
-            distributed::download(panel, src, length);
-        }, *y_packed);
+        CoefficientPanels::reduce_y(
+            layout, comm,
+            [&](size_t first, size_t length, double *panel)
+            {
+                const double *src = y_dev.data + first;
+                distributed::download(panel, src, length);
+            },
+            *y_packed);
     }
     if (do_ionic)
     {
         Row pt_partial(forces->size(), 0.0);
-        if (cudaMemcpy(pt_partial.data(), force_dev.data, pt_partial.size() * sizeof(double),
-                       cudaMemcpyDeviceToHost) != cudaSuccess)
+        if (cudaMemcpy(pt_partial.data(), force_dev.data, pt_partial.size() * sizeof(double), cudaMemcpyDeviceToHost) !=
+            cudaSuccess)
+        {
             throw std::runtime_error("RI-RS linear point response download");
-        for (size_t i = 0; i < forces->size(); ++i) (*forces)[i] += pt_partial[i];
+        }
+        for (size_t i = 0; i < forces->size(); ++i)
+        {
+            (*forces)[i] += pt_partial[i];
+        }
     }
 
-    const char* tag = do_ionic ? "linear_ionic_grid" : (reverse ? "linear_reverse_grid" : "linear_grid");
+    const char *tag = do_ionic ? "linear_ionic_grid" : (reverse ? "linear_reverse_grid" : "linear_grid");
     std::printf("RIRS_IO,%s,%d,%.9g,0\n", tag, layout.rank, grid_seconds() - tic);
 }
 } // namespace linear

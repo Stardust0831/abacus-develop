@@ -9,15 +9,25 @@ namespace rirs
 {
 namespace linear
 {
-typedef void (*LinearGramOpFn)(int, int, bool, double, const double*, double*);
+typedef void (*LinearGramOpFn)(
+    int,
+    int,
+    bool,
+    double,
+    const double *,
+    double *);
 
-inline void pack_block_x(const SparseX& sx, const BlockInfo& info, const std::vector<int>& u_map,
-                         int m_u, Row& out)
+inline void pack_block_x(
+    const SparseX &sx,
+    const BlockInfo &info,
+    const std::vector<int> &u_map,
+    int m_u,
+    Row &out)
 {
     out.assign(size_t(info.nrows) * m_u, 0.0);
     for (size_t ia = 0; ia < info.atoms.size(); ++ia)
     {
-        const AtomX& ax = sx.atoms[info.atoms[ia]];
+        const AtomX &ax = sx.atoms[info.atoms[ia]];
         const int r0 = info.row_off[ia];
         for (size_t k = 0; k < ax.nbr_atoms.size(); ++k)
         {
@@ -25,24 +35,31 @@ inline void pack_block_x(const SparseX& sx, const BlockInfo& info, const std::ve
             const int w = ax.col_off[k + 1] - ax.col_off[k];
             for (int j = 0; j < w; ++j)
             {
-                const double* src = ax.values.data() + size_t(ax.col_off[k] + j) * ax.nrows;
-                double* dst = out.data() + r0 + size_t(u_col0 + j) * info.nrows;
+                const double *src = ax.values.data() + size_t(ax.col_off[k] + j) * ax.nrows;
+                double *dst = out.data() + r0 + size_t(u_col0 + j) * info.nrows;
                 std::copy_n(src, ax.nrows, dst);
             }
         }
     }
 }
 
-inline void collect_block_ao_union(const LinearLayout& layout, const SparseX& sx,
-                                   const std::vector<int>& blk_list, const std::vector<int>& ao,
-                                   std::vector<int>& u_atoms, std::vector<int>& u_off,
-                                   std::vector<int>& u_map, int& m_u)
+inline void collect_block_ao_union(
+    const LinearLayout &layout,
+    const SparseX &sx,
+    const std::vector<int> &blk_list,
+    const std::vector<int> &ao,
+    std::vector<int> &u_atoms,
+    std::vector<int> &u_off,
+    std::vector<int> &u_map,
+    int &m_u)
 {
     u_atoms.clear();
     for (int blk : blk_list)
     {
         for (int a : layout.blocks[blk].atoms)
+        {
             u_atoms.insert(u_atoms.end(), sx.atoms[a].nbr_atoms.begin(), sx.atoms[a].nbr_atoms.end());
+        }
     }
     std::sort(u_atoms.begin(), u_atoms.end());
     u_atoms.erase(std::unique(u_atoms.begin(), u_atoms.end()), u_atoms.end());
@@ -56,29 +73,48 @@ inline void collect_block_ao_union(const LinearLayout& layout, const SparseX& sx
     m_u = u_off.back();
 }
 
-template<class Basis>
-void compute_sparse_adjoints(QuadratureLibrary& work, const Geometry& g, const Basis& basis,
-                             const Points& sample_points, double ao_cutoff,
-                             const LinearLayout& layout, const LinearConfig& cfg,
-                             const SparseX& sx, const DensityBlocks& d, const NodeValues& c_global,
-                             const SparseBlocks& v_blocks, const Buffer* v_pool,
-                             const std::vector<std::vector<size_t>>& v_off,
-                             const SparseBlocks& g_blocks, const Buffer* g_pool,
-                             const std::vector<std::vector<size_t>>& g_off, FockBlocks* h_out,
-                             SparseBlocks* m_blocks, Row* forces)
+template <class Basis>
+void compute_sparse_adjoints(
+    QuadratureLibrary &work,
+    const Geometry &g,
+    const Basis &basis,
+    const Points &sample_points,
+    double ao_cutoff,
+    const LinearLayout &layout,
+    const LinearConfig &cfg,
+    const SparseX &sx,
+    const DensityBlocks &d,
+    const NodeValues &c_global,
+    const SparseBlocks &v_blocks,
+    const Buffer *v_pool,
+    const std::vector<std::vector<size_t>> &v_off,
+    const SparseBlocks &g_blocks,
+    const Buffer *g_pool,
+    const std::vector<std::vector<size_t>> &g_off,
+    FockBlocks *h_out,
+    SparseBlocks *m_blocks,
+    Row *forces)
 {
-    if (!h_out && !m_blocks && !forces) return;
+    if (!h_out && !m_blocks && !forces)
+    {
+        return;
+    }
     cublasHandle_t blas = work.handle;
     LinearGramOpFn sq_fn = reinterpret_cast<LinearGramOpFn>(dlsym(work.lib.get(), "linear_square_gram"));
     LinearGramOpFn adj_fn = reinterpret_cast<LinearGramOpFn>(dlsym(work.lib.get(), "linear_gram_adjoint"));
-    if (!sq_fn || !adj_fn) throw std::runtime_error("Missing linear gram kernels in RIRS_LIB");
+    if (!sq_fn || !adj_fn)
+    {
+        throw std::runtime_error("Missing linear gram kernels in RIRS_LIB");
+    }
 
     const int nlocal = static_cast<int>(layout.local_blocks.size());
     if (m_blocks)
     {
         m_blocks->resize(nlocal);
         for (int lg = 0; lg < nlocal; ++lg)
+        {
             (*m_blocks)[lg].resize(layout.q_nbrs[layout.local_blocks[lg]].size());
+        }
     }
 
     Row ao_tables;
@@ -95,9 +131,12 @@ void compute_sparse_adjoints(QuadratureLibrary& work, const Geometry& g, const B
     if (forces)
     {
         pt_fn = reinterpret_cast<LinearPointRespFn>(dlsym(work.lib.get(), "linear_point_response"));
-        if (!pt_fn) throw std::runtime_error("Missing linear_point_response in RIRS_LIB");
-        const Basis* no_aux = nullptr;
-        const GridPlan& plan = grid_plan();
+        if (!pt_fn)
+        {
+            throw std::runtime_error("Missing linear_point_response in RIRS_LIB");
+        }
+        const Basis *no_aux = nullptr;
+        const GridPlan &plan = grid_plan();
         orbital_tables(basis, no_aux, g, plan, ao_tables, ao_tab_off, ao_tab_cnt);
         ao_dt.load(ao_tables);
         unit_centers = LinearLayout::unit_centers(g);
@@ -125,8 +164,8 @@ void compute_sparse_adjoints(QuadratureLibrary& work, const Geometry& g, const B
     for (int lg = 0; lg < nlocal; ++lg)
     {
         const int blk_g = layout.local_blocks[lg];
-        const BlockInfo& info_g = layout.blocks[blk_g];
-        const std::vector<int>& nbrs = layout.q_nbrs[blk_g];
+        const BlockInfo &info_g = layout.blocks[blk_g];
+        const std::vector<int> &nbrs = layout.q_nbrs[blk_g];
         std::vector<int> ug_atoms;
         std::vector<int> ug_off;
         std::vector<int> ug_map;
@@ -144,34 +183,48 @@ void compute_sparse_adjoints(QuadratureLibrary& work, const Geometry& g, const B
         distributed::upload(cg_dev.data, c_global.data() + layout.c_offsets[blk_g], size_t(ng) * pg);
         ug_dev.reserve(size_t(ng) * m_uh);
         if (cudaMemset(ug_dev.data, 0, size_t(ng) * m_uh * sizeof(double)) != cudaSuccess)
+        {
             throw std::runtime_error("RI-RS linear clear ug_dev");
+        }
 
         Row xh_host;
         for (size_t k = 0; k < nbrs.size(); ++k)
         {
             const int blk_h = nbrs[k];
-            const BlockInfo& info_h = layout.blocks[blk_h];
+            const BlockInfo &info_h = layout.blocks[blk_h];
             const int nh = info_h.nrows;
             const int ph = info_h.ncols;
             ch_dev.reserve(size_t(nh) * ph);
             distributed::upload(ch_dev.data, c_global.data() + layout.c_offsets[blk_h], size_t(nh) * ph);
-            const double* v_ptr = nullptr;
-            if (v_pool && v_pool->data) v_ptr = v_pool->data + v_off[lg][k];
+            const double *v_ptr = nullptr;
+            if (v_pool && v_pool->data)
+            {
+                v_ptr = v_pool->data + v_off[lg][k];
+            }
             else
             {
                 v_dev.load(v_blocks[lg][k]);
                 v_ptr = v_dev.data;
             }
             tmp_dev.reserve(size_t(ng) * ph);
-            if (cublasDgemm(blas, CUBLAS_OP_N, CUBLAS_OP_N, ng, ph, pg, &one,
-                            cg_dev.data, ng, v_ptr, pg, &zero, tmp_dev.data, ng) != CUBLAS_STATUS_SUCCESS)
+            if (cublasDgemm(
+                    blas, CUBLAS_OP_N, CUBLAS_OP_N, ng, ph, pg, &one, cg_dev.data, ng, v_ptr, pg, &zero, tmp_dev.data,
+                    ng) != CUBLAS_STATUS_SUCCESS)
+            {
                 throw std::runtime_error("RI-RS linear adj CV GEMM");
+            }
             w_dev.reserve(size_t(ng) * nh);
-            if (cublasDgemm(blas, CUBLAS_OP_N, CUBLAS_OP_T, ng, nh, ph, &one,
-                            tmp_dev.data, ng, ch_dev.data, nh, &zero, w_dev.data, ng) != CUBLAS_STATUS_SUCCESS)
+            if (cublasDgemm(
+                    blas, CUBLAS_OP_N, CUBLAS_OP_T, ng, nh, ph, &one, tmp_dev.data, ng, ch_dev.data, nh, &zero,
+                    w_dev.data, ng) != CUBLAS_STATUS_SUCCESS)
+            {
                 throw std::runtime_error("RI-RS linear adj CVCt GEMM");
-            const double* g_ptr = nullptr;
-            if (g_pool && g_pool->data) g_ptr = g_pool->data + g_off[lg][k];
+            }
+            const double *g_ptr = nullptr;
+            if (g_pool && g_pool->data)
+            {
+                g_ptr = g_pool->data + g_off[lg][k];
+            }
             else
             {
                 g_dev.load(g_blocks[lg][k]);
@@ -180,20 +233,29 @@ void compute_sparse_adjoints(QuadratureLibrary& work, const Geometry& g, const B
             adj_fn(ng, nh, blk_h == blk_g, cfg.ridge, g_ptr, w_dev.data);
             pack_block_x(sx, info_h, uh_map, m_uh, xh_host);
             xh_dev.load(xh_host);
-            if (cublasDgemm(blas, CUBLAS_OP_N, CUBLAS_OP_N, ng, m_uh, nh, &one,
-                            w_dev.data, ng, xh_dev.data, nh, &one, ug_dev.data, ng) != CUBLAS_STATUS_SUCCESS)
+            if (cublasDgemm(
+                    blas, CUBLAS_OP_N, CUBLAS_OP_N, ng, m_uh, nh, &one, w_dev.data, ng, xh_dev.data, nh, &one,
+                    ug_dev.data, ng) != CUBLAS_STATUS_SUCCESS)
+            {
                 throw std::runtime_error("RI-RS linear adj WX GEMM");
+            }
             if (m_blocks)
             {
                 q_dev.reserve(size_t(ng) * nh);
                 sq_fn(ng, nh, blk_h == blk_g, cfg.ridge, g_ptr, q_dev.data);
-                if (cublasDgemm(blas, CUBLAS_OP_N, CUBLAS_OP_N, ng, ph, nh, &one,
-                                q_dev.data, ng, ch_dev.data, nh, &zero, tmp_dev.data, ng) != CUBLAS_STATUS_SUCCESS)
+                if (cublasDgemm(
+                        blas, CUBLAS_OP_N, CUBLAS_OP_N, ng, ph, nh, &one, q_dev.data, ng, ch_dev.data, nh, &zero,
+                        tmp_dev.data, ng) != CUBLAS_STATUS_SUCCESS)
+                {
                     throw std::runtime_error("RI-RS linear adj QC GEMM");
+                }
                 v_dev.reserve(size_t(pg) * ph);
-                if (cublasDgemm(blas, CUBLAS_OP_T, CUBLAS_OP_N, pg, ph, ng, &minus_one,
-                                cg_dev.data, ng, tmp_dev.data, ng, &zero, v_dev.data, pg) != CUBLAS_STATUS_SUCCESS)
+                if (cublasDgemm(
+                        blas, CUBLAS_OP_T, CUBLAS_OP_N, pg, ph, ng, &minus_one, cg_dev.data, ng, tmp_dev.data, ng,
+                        &zero, v_dev.data, pg) != CUBLAS_STATUS_SUCCESS)
+                {
                     throw std::runtime_error("RI-RS linear adj CtQC GEMM");
+                }
                 (*m_blocks)[lg][k].resize(size_t(pg) * ph);
                 distributed::download((*m_blocks)[lg][k].data(), v_dev.data, size_t(pg) * ph);
             }
@@ -204,36 +266,51 @@ void compute_sparse_adjoints(QuadratureLibrary& work, const Geometry& g, const B
             Row xg_host;
             pack_block_x(sx, info_g, ug_map, m_ug, xg_host);
             xg_dev.load(xg_host);
-            ao_panels(uh_off, [&](size_t first, size_t last, int width) {
-                const size_t extent = size_t(m_ug) * width;
-                const double* u = ug_dev.data + size_t(ng) * uh_off[first];
-                h_sub_dev.reserve(extent);
-                if (cublasDgemm(blas, CUBLAS_OP_T, CUBLAS_OP_N, m_ug, width, ng, &one,
-                                xg_dev.data, ng, u, ng, &zero, h_sub_dev.data, m_ug) != CUBLAS_STATUS_SUCCESS)
-                    throw std::runtime_error("RI-RS linear adj XtU GEMM");
-                Row panel(extent);
-                distributed::download(panel.data(), h_sub_dev.data, extent);
-                h_out->accumulate(ug_atoms, ug_off, uh_atoms, uh_off, first, last, panel.data());
-            });
+            ao_panels(
+                uh_off,
+                [&](size_t first, size_t last, int width)
+                {
+                    const size_t extent = size_t(m_ug) * width;
+                    const double *u = ug_dev.data + size_t(ng) * uh_off[first];
+                    h_sub_dev.reserve(extent);
+                    if (cublasDgemm(
+                            blas, CUBLAS_OP_T, CUBLAS_OP_N, m_ug, width, ng, &one, xg_dev.data, ng, u, ng, &zero,
+                            h_sub_dev.data, m_ug) != CUBLAS_STATUS_SUCCESS)
+                    {
+                        throw std::runtime_error("RI-RS linear adj XtU GEMM");
+                    }
+                    Row panel(extent);
+                    distributed::download(panel.data(), h_sub_dev.data, extent);
+                    h_out->accumulate(ug_atoms, ug_off, uh_atoms, uh_off, first, last, panel.data());
+                });
         }
         if (forces)
         {
             h_sub_dev.reserve(size_t(ng) * m_ug);
             const double four = 4.0;
-            ao_panels(ug_off, [&](size_t first, size_t last, int width) {
-                Row panel;
-                d.pack(uh_atoms, uh_off, ug_atoms, ug_off, first, last, panel);
-                d_sub_dev.load(panel);
-                double* gradient = h_sub_dev.data + size_t(ng) * ug_off[first];
-                if (cublasDgemm(blas, CUBLAS_OP_N, CUBLAS_OP_N, ng, width, m_uh, &four,
-                                ug_dev.data, ng, d_sub_dev.data, m_uh, &zero, gradient, ng) != CUBLAS_STATUS_SUCCESS)
-                    throw std::runtime_error("RI-RS linear adj 4uD GEMM");
-            });
+            ao_panels(
+                ug_off,
+                [&](size_t first, size_t last, int width)
+                {
+                    Row panel;
+                    d.pack(uh_atoms, uh_off, ug_atoms, ug_off, first, last, panel);
+                    d_sub_dev.load(panel);
+                    double *gradient = h_sub_dev.data + size_t(ng) * ug_off[first];
+                    if (cublasDgemm(
+                            blas, CUBLAS_OP_N, CUBLAS_OP_N, ng, width, m_uh, &four, ug_dev.data, ng, d_sub_dev.data,
+                            m_uh, &zero, gradient, ng) != CUBLAS_STATUS_SUCCESS)
+                    {
+                        throw std::runtime_error("RI-RS linear adj 4uD GEMM");
+                    }
+                });
             std::vector<int> ug_ao_map(layout.m, -1);
             for (size_t k = 0; k < ug_atoms.size(); ++k)
             {
                 const int b = ug_atoms[k];
-                for (int l = 0; l < g.width(b); ++l) ug_ao_map[g.ao[b] + l] = ug_off[k] + l;
+                for (int l = 0; l < g.width(b); ++l)
+                {
+                    ug_ao_map[g.ao[b] + l] = ug_off[k] + l;
+                }
             }
             ao_map_dev.load(ug_ao_map);
             std::vector<size_t> blk_imgs;
@@ -246,10 +323,10 @@ void compute_sparse_adjoints(QuadratureLibrary& work, const Geometry& g, const B
                 blk_imgs.insert(blk_imgs.end(), near_imgs.begin(), near_imgs.end());
                 const int r0 = layout.alpha * g.ao[a];
                 const int na = layout.alpha * g.width(a);
-                const Point& ca = unit_centers[a];
+                const Point &ca = unit_centers[a];
                 for (int r = 0; r < na; ++r)
                 {
-                    const Point& q = sample_points[r0 + r];
+                    const Point &q = sample_points[r0 + r];
                     xyz.insert(xyz.end(), {q.x, q.y, q.z, double(a), ca.x, ca.y, ca.z});
                 }
             }
@@ -259,20 +336,25 @@ void compute_sparse_adjoints(QuadratureLibrary& work, const Geometry& g, const B
             for (size_t j : blk_imgs)
             {
                 const int b = g.images[j].first;
-                if (ug_map[b] < 0) continue;
+                if (ug_map[b] < 0)
+                {
+                    continue;
+                }
                 const int t = g.type[b];
-                const Point& r = g.centers[j];
+                const Point &r = g.centers[j];
                 const double lmax = double(basis[t].size() - 1);
                 const double reach = std::min(ao_cutoff, g.ao_radius[t]);
-                pt_imgs.insert(pt_imgs.end(), {r.x, r.y, r.z, double(ao_tab_off[b]), double(ao_tab_cnt[b]),
-                                               lmax, reach, double(b)});
+                pt_imgs.insert(
+                    pt_imgs.end(),
+                    {r.x, r.y, r.z, double(ao_tab_off[b]), double(ao_tab_cnt[b]), lmax, reach, double(b)});
             }
             const int pt_img_cnt = static_cast<int>(pt_imgs.size() / 8);
             const int strain_off = forces->size() > size_t(3) * layout.nat ? 3 * layout.nat : 0;
             pt_img_dev.load(pt_imgs);
             pt_xyz_dev.load(xyz);
-            pt_fn(ng, pt_img_cnt, strain_off, pt_xyz_dev.data, pt_img_dev.data, ao_dt.data,
-                  ao_map_dev.data, h_sub_dev.data, force_dev.data);
+            pt_fn(
+                ng, pt_img_cnt, strain_off, pt_xyz_dev.data, pt_img_dev.data, ao_dt.data, ao_map_dev.data,
+                h_sub_dev.data, force_dev.data);
         }
     }
 
@@ -280,7 +362,10 @@ void compute_sparse_adjoints(QuadratureLibrary& work, const Geometry& g, const B
     {
         Row pt_partial(forces->size(), 0.0);
         distributed::download(pt_partial.data(), force_dev.data, pt_partial.size());
-        for (size_t i = 0; i < forces->size(); ++i) (*forces)[i] += pt_partial[i];
+        for (size_t i = 0; i < forces->size(); ++i)
+        {
+            (*forces)[i] += pt_partial[i];
+        }
     }
 }
 } // namespace linear

@@ -1,5 +1,6 @@
 #include "../streaming/linear_blocks.h"
 #include "../streaming/linear_fock.h"
+#include "../streaming/linear_mixing.h"
 #include <gtest/gtest.h>
 
 namespace
@@ -71,27 +72,56 @@ TEST(LinearBlocks, DirectedGammaImagesAndRemoteFock)
         density.pack(atoms, ao, atoms, ao, 1, 2, panel);
         const std::vector<double> column(dense.begin() + 10, dense.begin() + 15);
         EXPECT_EQ(panel, column);
+        density.pack_rows(atoms, ao, atoms, ao, 1, 2, panel);
+        const std::vector<double> row = {dense[2], dense[7], dense[12], dense[17], dense[22]};
+        EXPECT_EQ(panel, row);
 
         const AtomPairs requested = fock_pairs(present, needed);
         FockBlocks fock(ao, requested, products);
         fock.accumulate(atoms, ao, atoms, ao, 0, 3, h.data());
         SpinBlocks out;
-        fock.finish(spin, MPI_COMM_WORLD, out);
+        OperatorSlice history(ao, rank, size);
+        history.spins.push_back(fock.support());
+        fock.finish(
+            spin, MPI_COMM_WORLD, out,
+            [&](const AtomBlock &ab, size_t k, const double *block) { history.record(ab, k, block); });
         rirs::sum_matrix(h.data(), h.size(), MPI_COMM_WORLD);
+        double norm = 0.;
+        for (int i = 0; i < 5; ++i)
+        {
+            for (int j = 0; j < 5; ++j)
+            {
+                const double element = -h[i + 5 * j] - h[j + 5 * i];
+                norm += element * element;
+            }
+        }
+        const double dot = history.inner_product(history.values.data(), history.values.data(), MPI_COMM_WORLD);
+        EXPECT_DOUBLE_EQ(dot, norm);
+        for (double &x : history.values)
+        {
+            x *= 2.;
+        }
+        std::vector<SpinBlocks> mixed(1);
+        fock.finish(spin, MPI_COMM_WORLD, mixed.front());
+        history.distribute(mixed, MPI_COMM_WORLD);
         EXPECT_EQ(out.size(), spin.size());
-        for (const SpinBlocks::value_type& left : spin)
+        for (const SpinBlocks::value_type &left : spin)
         {
             const int a = left.first;
-            for (const SpinBlocks::mapped_type::value_type& right : left.second)
+            for (const SpinBlocks::mapped_type::value_type &right : left.second)
             {
                 const int b = right.first.first;
-                const RI::Tensor<double>& block = out.at(a).at({b, {0, 0, 0}});
+                const RI::Tensor<double> &block = out.at(a).at({b, {0, 0, 0}});
                 for (int i = ao[a]; i < ao[a + 1]; ++i)
+                {
                     for (int j = ao[b]; j < ao[b + 1]; ++j)
                     {
                         const double expected = -h[i + 5 * j] - h[j + 5 * i];
                         EXPECT_DOUBLE_EQ(block(i - ao[a], j - ao[b]), expected);
+                        const double extrapolated = mixed.front().at(a).at({b, {0, 0, 0}})(i - ao[a], j - ao[b]);
+                        EXPECT_DOUBLE_EQ(extrapolated, 2. * expected);
                     }
+                }
             }
         }
     }
@@ -103,9 +133,15 @@ TEST(LinearBlocks, EmptyAndRemoteOnlySupport)
     const std::vector<int> ao = {0, 1, 2};
     const int last = world.size() - 1;
     SpinBlocks spin;
-    if (!world.rank()) spin[1][{0, {0, 0, 0}}] = RI::Tensor<double>({1, 1});
+    if (!world.rank())
+    {
+        spin[1][{0, {0, 0, 0}}] = RI::Tensor<double>({1, 1});
+    }
     AtomPairs products(2);
-    if (world.rank() == last) products.include({0}, {1});
+    if (world.rank() == last)
+    {
+        products.include({0}, {1});
+    }
     const AtomPairs all = products.collective(MPI_COMM_WORLD);
     const AtomPairs present = density_pairs(spin, 2, MPI_COMM_WORLD);
     const DensityBlocks density(ao, spin, present, all, MPI_COMM_WORLD);
@@ -119,7 +155,13 @@ TEST(LinearBlocks, EmptyAndRemoteOnlySupport)
     }
     SpinBlocks out;
     fock.finish(spin, MPI_COMM_WORLD, out);
-    if (!world.rank()) EXPECT_DOUBLE_EQ(out.at(1).begin()->second(0, 0), -2.75);
-    else EXPECT_TRUE(out.empty());
+    if (!world.rank())
+    {
+        EXPECT_DOUBLE_EQ(out.at(1).begin()->second(0, 0), -2.75);
+    }
+    else
+    {
+        EXPECT_TRUE(out.empty());
+    }
 }
 } // namespace

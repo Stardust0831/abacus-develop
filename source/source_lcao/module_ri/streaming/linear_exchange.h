@@ -2,6 +2,7 @@
 #define ABACUS_RIRS_LINEAR_EXCHANGE_H
 
 #include "gamma_kernel.h"
+#include "linear_mixing.h"
 #include "linear_solver.h"
 #include "source_base/sph_bessel_recursive.h"
 #include "source_lcao/module_ri/conv_coulomb_pot_k.h"
@@ -20,14 +21,14 @@ struct LinearState
     LinearConfig cfg;
     LinearLayout layout;
     Basis aux_screened;
-    const Basis* ao_basis = nullptr;
+    const Basis *ao_basis = nullptr;
     double ao_cutoff = 0.0;
     std::unique_ptr<Geometry> base_geom;
     std::unique_ptr<Geometry> aux_geom;
     std::unique_ptr<ImageCells> aux_cells;
     SparseX sx;
     BlockPCGSolver solver;
-    std::vector<Row> quad_cache;
+    std::vector<GridSupport> quad_cache;
     std::vector<NodeValues> c_prev;
     std::vector<Row> y_prev;
     std::vector<std::unique_ptr<DensityBlocks>> densities;
@@ -37,7 +38,10 @@ struct LinearState
 
     void prepare_pairs(bool derivatives, MPI_Comm comm)
     {
-        if (!local_products.rows.empty()) return;
+        if (!local_products.rows.empty())
+        {
+            return;
+        }
         local_products.rows.resize(layout.nat);
         AtomPairs transpose(layout.nat);
         for (int blk : layout.local_blocks)
@@ -50,20 +54,26 @@ struct LinearState
             collect_block_ao_union(layout, sx, {blk}, base_geom->ao, left, offsets, map, width);
             collect_block_ao_union(layout, sx, layout.q_nbrs[blk], base_geom->ao, right, offsets, map, width);
             local_products.include(left, right);
-            if (derivatives) transpose.include(right, left);
+            if (derivatives)
+            {
+                transpose.include(right, left);
+            }
         }
         prepare_grid(*base_geom, ao_cutoff, layout, sx, quad_cache, local_products);
         global_products = local_products.collective(comm);
         if (derivatives)
         {
-            for (int b = 0; b < layout.nat; ++b) transpose.include(local_products.rows[b], {b});
+            for (int b = 0; b < layout.nat; ++b)
+            {
+                transpose.include(local_products.rows[b], {b});
+            }
             density_support = transpose.collective(comm);
         }
     }
 
-    explicit LinearState(const LinearConfig& config) : cfg(config) {}
+    explicit LinearState(const LinearConfig &config) : cfg(config) {}
 
-    void build_screened_aux(const Basis& bare, double omega)
+    void build_screened_aux(const Basis &bare, double omega)
     {
         const CoulombParam terms = short_range_terms(omega);
         aux_screened.resize(bare.size());
@@ -72,7 +82,7 @@ struct LinearState
             aux_screened[t].resize(bare[t].size());
             for (size_t l = 0; l < bare[t].size(); ++l)
             {
-                for (const Numerical_Orbital_Lm& f : bare[t][l])
+                for (const Numerical_Orbital_Lm &f : bare[t][l])
                 {
                     const int nr = f.getNr();
                     const double dr = f.get_rab().back();
@@ -81,20 +91,34 @@ struct LinearState
                 }
             }
         }
-        for (ModuleBase::Sph_Bessel_Recursive::D2& table : ModuleBase::Sph_Bessel_Recursive_Pool::D2::sb_pool)
+        for (ModuleBase::Sph_Bessel_Recursive::D2 &table : ModuleBase::Sph_Bessel_Recursive_Pool::D2::sb_pool)
+        {
             table.release_workspace();
+        }
     }
 
-    template<class CV, class Cell>
-    void initialize(CV& cv, const Cell& cell, const Basis& basis, const Points& points,
-                    int alpha, double cutoff, double omega, double base_tail_width,
-                    const Basis& base_aux, RadialTable& radial, int rank, int size)
+    template <class CV, class Cell>
+    void initialize(
+        CV &cv,
+        const Cell &cell,
+        const Basis &basis,
+        const Points &points,
+        int alpha,
+        double cutoff,
+        double omega,
+        double base_tail_width,
+        const Basis &base_aux,
+        RadialTable &radial,
+        int rank,
+        int size)
     {
         if (!(omega > 0.0))
+        {
             throw std::invalid_argument("RIRS_LINEAR requires screened exchange (omega > 0)");
+        }
         ao_basis = &basis;
         ao_cutoff = cutoff;
-        const Basis& bare = cv.raw_basis(false);
+        const Basis &bare = cv.raw_basis(false);
         build_screened_aux(bare, omega);
 
         base_geom.reset(new Geometry(cell, cv, basis, base_aux, base_tail_width));
@@ -102,23 +126,32 @@ struct LinearState
         aux_geom.reset(new Geometry(cell, cv, basis, aux_screened, full_tail));
         aux_cells.reset(new ImageCells(aux_geom->centers, std::max(cutoff, 8.0)));
 
-        const GridPlan& plan = grid_plan();
+        const GridPlan &plan = grid_plan();
         layout = LinearLayout::build(*base_geom, alpha, cutoff, cfg, plan.anchored, rank, size);
 
         std::vector<bool> needed(layout.nat, false);
         for (int blk_g : layout.local_blocks)
         {
-            for (int a : layout.blocks[blk_g].atoms) needed[a] = true;
+            for (int a : layout.blocks[blk_g].atoms)
+            {
+                needed[a] = true;
+            }
             for (int blk_h : layout.q_nbrs[blk_g])
             {
-                for (int b : layout.blocks[blk_h].atoms) needed[b] = true;
+                for (int b : layout.blocks[blk_h].atoms)
+                {
+                    needed[b] = true;
+                }
             }
         }
         for (int c : layout.local_atoms)
         {
             for (int blk_g : layout.quad_nbrs[c])
             {
-                for (int a : layout.blocks[blk_g].atoms) needed[a] = true;
+                for (int a : layout.blocks[blk_g].atoms)
+                {
+                    needed[a] = true;
+                }
             }
         }
         sx.build(*base_geom, points, cutoff, basis, layout, needed);
@@ -129,54 +162,107 @@ struct LinearState
         if (!rank)
         {
             const double frac = double(layout.c_total) / (double(layout.n) * double(layout.p));
-            std::printf("RIRS_LINEAR_PREP,mode=%s,nblocks=%d,active=%zu,frac=%.6f,rq=%.4g,ro=%.4g,tail=%.4g\n",
-                        layout.clustered ? "cell" : "atom", layout.nblocks, layout.c_total,
-                        frac, cfg.rq, cfg.ro, cfg.tail);
+            std::printf(
+                "RIRS_LINEAR_PREP,mode=%s,nblocks=%d,active=%zu,frac=%.6f,rq=%.4g,ro=%.4g,tail=%.4g\n",
+                layout.clustered ? "cell" : "atom", layout.nblocks, layout.c_total, frac, cfg.rq, cfg.ro, cfg.tail);
         }
     }
 
-    double exchange_spin(size_t spin, const Points& points, const SpinBlocks& source, SpinBlocks& output,
-                         bool keep_y, MPI_Comm comm)
+    double exchange_spin(
+        size_t spin,
+        const Points &points,
+        const SpinBlocks &source,
+        SpinBlocks &output,
+        bool keep_y,
+        MPI_Comm comm,
+        OperatorSlice *mixing)
     {
         prepare_pairs(keep_y, comm);
         const AtomPairs present = density_pairs(source, layout.nat, comm);
-        const AtomPairs& needed = keep_y ? density_support : global_products;
+        const AtomPairs &needed = keep_y ? density_support : global_products;
         std::unique_ptr<DensityBlocks> density(new DensityBlocks(base_geom->ao, source, present, needed, comm));
-        const DensityBlocks& d = *density;
+        const DensityBlocks &d = *density;
         const AtomPairs requested = fock_pairs(present, global_products);
         FockBlocks h(base_geom->ao, requested, local_products);
         if (std::getenv("RIRS_PROFILE"))
-            std::printf("RIRS_BLOCKS,%d,spin=%zu,D=%zu,H=%zu,shared=%d\n", layout.rank, spin,
-                        d.values.size(), h.elements(), d.values.sharing_ranks());
-        if (c_prev.size() <= spin) c_prev.resize(spin + 1);
-        if (y_prev.size() <= spin) y_prev.resize(spin + 1);
+        {
+            std::printf(
+                "RIRS_BLOCKS,%d,spin=%zu,D=%zu,H=%zu,shared=%d\n", layout.rank, spin, d.values.size(), h.elements(),
+                d.values.sharing_ranks());
+        }
+        if (c_prev.size() <= spin)
+        {
+            c_prev.resize(spin + 1);
+        }
+        if (y_prev.size() <= spin)
+        {
+            y_prev.resize(spin + 1);
+        }
 
         Row y_packed;
         y_packed.swap(y_prev[spin]);
-        linear_quadrature_pass(*base_geom, *aux_geom, *aux_cells, *ao_basis, aux_screened, points,
-                               ao_cutoff, layout, sx, d, nullptr, &y_packed, nullptr, nullptr, quad_cache, comm);
+        linear_quadrature_pass(
+            *base_geom, *aux_geom, *aux_cells, *ao_basis, aux_screened, points, ao_cutoff, layout, sx, d, nullptr,
+            &y_packed, nullptr, nullptr, quad_cache, comm);
         const bool warm = (c_prev[spin].size() == layout.c_total);
         const double energy = solver.solve_and_differentiate(
-            *base_geom, *ao_basis, points, ao_cutoff, layout, cfg, sx, d, y_packed,
-            c_prev[spin], warm, cfg.tol, comm, &h, nullptr, nullptr);
+            *base_geom, *ao_basis, points, ao_cutoff, layout, cfg, sx, d, y_packed, c_prev[spin], warm, cfg.tol, comm,
+            &h, nullptr, nullptr);
 
-        if (keep_y) y_prev[spin].swap(y_packed);
-        else Row().swap(y_packed);
-        linear_quadrature_pass(*base_geom, *aux_geom, *aux_cells, *ao_basis, aux_screened, points,
-                               ao_cutoff, layout, sx, d, &c_prev[spin], nullptr, &h, nullptr, quad_cache, comm);
-        if (keep_y) densities.push_back(std::move(density));
-        else density.reset();
-        h.finish(source, comm, output);
+        if (keep_y)
+        {
+            y_prev[spin].swap(y_packed);
+        }
+        else
+        {
+            Row().swap(y_packed);
+        }
+        linear_quadrature_pass(
+            *base_geom, *aux_geom, *aux_cells, *ao_basis, aux_screened, points, ao_cutoff, layout, sx, d, &c_prev[spin],
+            nullptr, &h, nullptr, quad_cache, comm);
+        if (keep_y)
+        {
+            densities.push_back(std::move(density));
+        }
+        else
+        {
+            density.reset();
+        }
+        if (mixing)
+        {
+            mixing->spins.push_back(h.support());
+            h.finish(
+                source, comm, output,
+                [&](const AtomBlock &ab, size_t k, const double *block) { mixing->record(ab, k, block); });
+        }
+        else
+        {
+            h.finish(source, comm, output);
+        }
         return energy;
     }
 
-    template<class CV, class Cell>
-    void differentiate_spin(size_t spin, CV& cv, const Cell& cell, const Points& points,
-                            const DensityBlocks& d, bool strain, RadialTable& radial, MPI_Comm comm,
-                            double spin_factor, Row& sum_forces)
+    template <class CV, class Cell>
+    void differentiate_spin(
+        size_t spin,
+        CV &cv,
+        const Cell &cell,
+        const Points &points,
+        const DensityBlocks &d,
+        bool strain,
+        RadialTable &radial,
+        MPI_Comm comm,
+        double spin_factor,
+        Row &sum_forces)
     {
-        if (c_prev.size() <= spin) c_prev.resize(spin + 1);
-        if (y_prev.size() <= spin) y_prev.resize(spin + 1);
+        if (c_prev.size() <= spin)
+        {
+            c_prev.resize(spin + 1);
+        }
+        if (y_prev.size() <= spin)
+        {
+            y_prev.resize(spin + 1);
+        }
 
         Row y_packed;
         y_packed.swap(y_prev[spin]);
@@ -185,15 +271,18 @@ struct LinearState
         SparseBlocks m_blocks;
         const bool warm = (c_prev[spin].size() == layout.c_total);
         solver.solve_and_differentiate(
-            *base_geom, *ao_basis, points, ao_cutoff, layout, cfg, sx, d, y_packed,
-            c_prev[spin], warm, cfg.force_tol, comm, nullptr, &m_blocks, &forces);
+            *base_geom, *ao_basis, points, ao_cutoff, layout, cfg, sx, d, y_packed, c_prev[spin], warm, cfg.force_tol,
+            comm, nullptr, &m_blocks, &forces);
 
-        linear_quadrature_pass(*base_geom, *aux_geom, *aux_cells, *ao_basis, aux_screened, points,
-                               ao_cutoff, layout, sx, d, &c_prev[spin], nullptr, nullptr, &forces, quad_cache, comm);
+        linear_quadrature_pass(
+            *base_geom, *aux_geom, *aux_cells, *ao_basis, aux_screened, points, ao_cutoff, layout, sx, d, &c_prev[spin],
+            nullptr, nullptr, &forces, quad_cache, comm);
 
         const Row dv = sparse_fourier(cv, cell, layout, nullptr, &m_blocks, strain, radial);
         for (size_t i = 0; i < sum_forces.size(); ++i)
+        {
             sum_forces[i] += spin_factor * (forces[i] - dv[i]);
+        }
     }
 };
 } // namespace linear

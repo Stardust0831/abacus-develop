@@ -2,8 +2,8 @@
 #define ABACUS_RIRS_LINEAR_SPARSE_X_H
 
 #include "gpu.h"
-#include "linear_plan.h"
 #include "linear_fock.h"
+#include "linear_plan.h"
 #include <algorithm>
 #include <stdexcept>
 #include <vector>
@@ -14,28 +14,39 @@ namespace linear
 {
 struct IntBuffer
 {
-    int* data = nullptr;
+    int *data = nullptr;
     size_t capacity = 0;
     IntBuffer() = default;
-    IntBuffer(const IntBuffer&) = delete;
-    IntBuffer& operator=(const IntBuffer&) = delete;
+    IntBuffer(const IntBuffer &) = delete;
+    IntBuffer &operator=(const IntBuffer &) = delete;
     ~IntBuffer() { cudaFree(data); }
     void reserve(size_t count)
     {
-        if (capacity >= count) return;
+        if (capacity >= count)
+        {
+            return;
+        }
         cudaFree(data);
         data = nullptr;
         capacity = 0;
         const size_t bytes = checked_product(count, sizeof(int));
-        if (cudaMalloc(&data, bytes) != cudaSuccess) throw std::bad_alloc();
+        if (cudaMalloc(&data, bytes) != cudaSuccess)
+        {
+            throw std::bad_alloc();
+        }
         capacity = count;
     }
-    void load(const std::vector<int>& values)
+    void load(const std::vector<int> &values)
     {
-        if (values.empty()) return;
+        if (values.empty())
+        {
+            return;
+        }
         reserve(values.size());
         if (cudaMemcpy(data, values.data(), values.size() * sizeof(int), cudaMemcpyHostToDevice) != cudaSuccess)
+        {
             throw std::runtime_error("RI-RS linear int upload failed");
+        }
     }
 };
 
@@ -52,9 +63,14 @@ struct SparseX
 {
     std::vector<AtomX> atoms;
 
-    template<class Basis>
-    void build(const Geometry& g, const Points& points, double cutoff, const Basis& basis,
-               const LinearLayout& layout, const std::vector<bool>& needed)
+    template <class Basis>
+    void build(
+        const Geometry &g,
+        const Points &points,
+        double cutoff,
+        const Basis &basis,
+        const LinearLayout &layout,
+        const std::vector<bool> &needed)
     {
         const int nat = layout.nat;
         const int alpha = layout.alpha;
@@ -64,25 +80,29 @@ struct SparseX
         const ImageCells cells(g.centers, std::max(cutoff, 4.0));
         const double reach = 2.0 * cutoff + 1e-9;
 
-        #pragma omp parallel for schedule(dynamic)
+#pragma omp parallel for schedule(dynamic)
         for (int a = 0; a < nat; ++a)
         {
-            if (!needed[a]) continue;
-            AtomX& ax = atoms[a];
+            if (!needed[a])
+            {
+                continue;
+            }
+            AtomX &ax = atoms[a];
             ax.nrows = alpha * g.width(a);
             const int row0 = alpha * g.ao[a];
             double r_pt_max = 0.0;
             for (int r = 0; r < ax.nrows; ++r)
+            {
                 r_pt_max = std::max(r_pt_max, (points[row0 + r] - centers[a]).norm());
-            const std::vector<size_t> img_ids =
-                cells.within(g.centers, centers[a], r_pt_max + cutoff + 1e-9);
+            }
+            const std::vector<size_t> img_ids = cells.within(g.centers, centers[a], r_pt_max + cutoff + 1e-9);
             std::vector<size_t> active_imgs;
             active_imgs.reserve(img_ids.size());
             std::vector<int> active_atoms;
             active_atoms.reserve(img_ids.size());
             for (size_t img : img_ids)
             {
-                const Point& center_b = g.centers[img];
+                const Point &center_b = g.centers[img];
                 bool hit = false;
                 for (int r = 0; r < ax.nrows; ++r)
                 {
@@ -103,7 +123,9 @@ struct SparseX
             ax.nbr_atoms.swap(active_atoms);
             ax.col_off.resize(ax.nbr_atoms.size() + 1, 0);
             for (size_t k = 0; k < ax.nbr_atoms.size(); ++k)
+            {
                 ax.col_off[k + 1] = ax.col_off[k] + g.width(ax.nbr_atoms[k]);
+            }
             ax.ncols = ax.col_off.back();
             ax.values.assign(size_t(ax.nrows) * ax.ncols, 0.0);
 
@@ -113,13 +135,14 @@ struct SparseX
                 const std::vector<int>::const_iterator it =
                     std::lower_bound(ax.nbr_atoms.begin(), ax.nbr_atoms.end(), b);
                 const int col0 = ax.col_off[static_cast<size_t>(it - ax.nbr_atoms.begin())];
-                const Point& center_b = g.centers[img];
+                const Point &center_b = g.centers[img];
                 for (int r = 0; r < ax.nrows; ++r)
                 {
                     const Point delta = points[row0 + r] - center_b;
                     if (delta.norm() < cutoff)
-                        evaluate(basis[g.type[b]], delta,
-                                 ax.values.data() + r + size_t(col0) * ax.nrows, ax.nrows);
+                    {
+                        evaluate(basis[g.type[b]], delta, ax.values.data() + r + size_t(col0) * ax.nrows, ax.nrows);
+                    }
                 }
             }
         }
@@ -128,24 +151,35 @@ struct SparseX
 
 // Panels split the free index of each GEMM. Never split its summation
 // dimension, including the transposed contraction in the ionic pass.
-template<class Multiply>
-void ao_panels(const std::vector<int>& offsets, Multiply multiply)
+template <class Multiply>
+void ao_panels(const std::vector<int> &offsets, Multiply multiply)
 {
     const int limit = std::min(2048, std::max(1, (offsets.back() + 1) / 2));
     for (size_t first = 0; first + 1 < offsets.size();)
     {
         size_t last = first + 1;
-        while (last + 1 < offsets.size() && offsets[last + 1] - offsets[first] <= limit) ++last;
+        while (last + 1 < offsets.size() && offsets[last + 1] - offsets[first] <= limit)
+        {
+            ++last;
+        }
         const int width = offsets[last] - offsets[first];
         multiply(first, last, width);
         first = last;
     }
 }
 
-inline void build_xd_act(cublasHandle_t handle, const SparseX& sx, const std::vector<int>& act_atoms,
-                         const std::vector<int>& act_row_off, int n_act,
-                         const std::vector<int>& u_map, int m_u, int m_act,
-                         const double* d_u_dev, Buffer& x_chunk_dev, double* xd_act_dev)
+inline void build_xd_act(
+    cublasHandle_t handle,
+    const SparseX &sx,
+    const std::vector<int> &act_atoms,
+    const std::vector<int> &act_row_off,
+    int n_act,
+    const std::vector<int> &u_map,
+    int m_u,
+    int m_act,
+    const double *d_u_dev,
+    Buffer &x_chunk_dev,
+    double *xd_act_dev)
 {
     const double one = 1.0;
     const double zero = 0.0;
@@ -158,16 +192,19 @@ inline void build_xd_act(cublasHandle_t handle, const SparseX& sx, const std::ve
         while (a_end < act_atoms.size())
         {
             const int na = sx.atoms[act_atoms[a_end]].nrows;
-            if (rows > 0 && rows + na > chunk_cap) break;
+            if (rows > 0 && rows + na > chunk_cap)
+            {
+                break;
+            }
             rows += na;
             ++a_end;
         }
         x_chunk.assign(size_t(rows) * m_u, 0.0);
         const int base_row = act_row_off[a_begin];
-        #pragma omp parallel for schedule(dynamic)
+#pragma omp parallel for schedule(dynamic)
         for (size_t idx = a_begin; idx < a_end; ++idx)
         {
-            const AtomX& ax = sx.atoms[act_atoms[idx]];
+            const AtomX &ax = sx.atoms[act_atoms[idx]];
             const int r0 = act_row_off[idx] - base_row;
             for (size_t k = 0; k < ax.nbr_atoms.size(); ++k)
             {
@@ -175,28 +212,42 @@ inline void build_xd_act(cublasHandle_t handle, const SparseX& sx, const std::ve
                 const int w = ax.col_off[k + 1] - ax.col_off[k];
                 for (int j = 0; j < w; ++j)
                 {
-                    const double* src = ax.values.data() + size_t(ax.col_off[k] + j) * ax.nrows;
-                    double* dst = x_chunk.data() + r0 + size_t(u_col0 + j) * rows;
+                    const double *src = ax.values.data() + size_t(ax.col_off[k] + j) * ax.nrows;
+                    double *dst = x_chunk.data() + r0 + size_t(u_col0 + j) * rows;
                     std::copy_n(src, ax.nrows, dst);
                 }
             }
         }
         x_chunk_dev.load(x_chunk);
-        if (cublasDgemm(handle, CUBLAS_OP_N, CUBLAS_OP_N, rows, m_act, m_u, &one,
-                        x_chunk_dev.data, rows, d_u_dev, m_u, &zero,
-                        xd_act_dev + base_row, n_act) != CUBLAS_STATUS_SUCCESS)
+        if (cublasDgemm(
+                handle, CUBLAS_OP_N, CUBLAS_OP_N, rows, m_act, m_u, &one, x_chunk_dev.data, rows, d_u_dev, m_u, &zero,
+                xd_act_dev + base_row, n_act) != CUBLAS_STATUS_SUCCESS)
+        {
             throw std::runtime_error("RI-RS linear xd_act GEMM");
+        }
         a_begin = a_end;
     }
 }
 
-inline void contract_back_to_h(cublasHandle_t handle, const SparseX& sx,
-                               const std::vector<int>& act_atoms, const std::vector<int>& act_row_off,
-                               int n_act, const std::vector<int>& u_atoms, const std::vector<int>& u_off,
-                               const std::vector<int>& u_map, int m_u,
-                               const std::vector<int>& ao_atoms, const std::vector<int>& ao_off,
-                               size_t first_col, size_t last_col, int m_act,
-                               const double* back_dev, Buffer& x_chunk_dev, Buffer& h_sub_dev, FockBlocks& h_out)
+inline void contract_back_to_h(
+    cublasHandle_t handle,
+    const SparseX &sx,
+    const std::vector<int> &act_atoms,
+    const std::vector<int> &act_row_off,
+    int n_act,
+    const std::vector<int> &u_atoms,
+    const std::vector<int> &u_off,
+    const std::vector<int> &u_map,
+    int m_u,
+    const std::vector<int> &ao_atoms,
+    const std::vector<int> &ao_off,
+    size_t first_col,
+    size_t last_col,
+    int m_act,
+    const double *back_dev,
+    Buffer &x_chunk_dev,
+    Buffer &h_sub_dev,
+    FockBlocks &h_out)
 {
     const double two = 2.0;
     const double one = 1.0;
@@ -212,16 +263,19 @@ inline void contract_back_to_h(cublasHandle_t handle, const SparseX& sx,
         while (a_end < act_atoms.size())
         {
             const int na = sx.atoms[act_atoms[a_end]].nrows;
-            if (rows > 0 && rows + na > chunk_cap) break;
+            if (rows > 0 && rows + na > chunk_cap)
+            {
+                break;
+            }
             rows += na;
             ++a_end;
         }
         x_chunk.assign(size_t(rows) * m_u, 0.0);
         const int base_row = act_row_off[a_begin];
-        #pragma omp parallel for schedule(dynamic)
+#pragma omp parallel for schedule(dynamic)
         for (size_t idx = a_begin; idx < a_end; ++idx)
         {
-            const AtomX& ax = sx.atoms[act_atoms[idx]];
+            const AtomX &ax = sx.atoms[act_atoms[idx]];
             const int r0 = act_row_off[idx] - base_row;
             for (size_t k = 0; k < ax.nbr_atoms.size(); ++k)
             {
@@ -229,25 +283,32 @@ inline void contract_back_to_h(cublasHandle_t handle, const SparseX& sx,
                 const int w = ax.col_off[k + 1] - ax.col_off[k];
                 for (int j = 0; j < w; ++j)
                 {
-                    const double* src = ax.values.data() + size_t(ax.col_off[k] + j) * ax.nrows;
-                    double* dst = x_chunk.data() + r0 + size_t(u_col0 + j) * rows;
+                    const double *src = ax.values.data() + size_t(ax.col_off[k] + j) * ax.nrows;
+                    double *dst = x_chunk.data() + r0 + size_t(u_col0 + j) * rows;
                     std::copy_n(src, ax.nrows, dst);
                 }
             }
         }
         x_chunk_dev.load(x_chunk);
         const double beta = first ? zero : one;
-        if (cublasDgemm(handle, CUBLAS_OP_T, CUBLAS_OP_N, m_u, m_act, rows, &two,
-                        x_chunk_dev.data, rows, back_dev + base_row, n_act, &beta,
-                        h_sub_dev.data, m_u) != CUBLAS_STATUS_SUCCESS)
+        if (cublasDgemm(
+                handle, CUBLAS_OP_T, CUBLAS_OP_N, m_u, m_act, rows, &two, x_chunk_dev.data, rows, back_dev + base_row,
+                n_act, &beta, h_sub_dev.data, m_u) != CUBLAS_STATUS_SUCCESS)
+        {
             throw std::runtime_error("RI-RS linear back-to-H GEMM");
+        }
         first = false;
         a_begin = a_end;
     }
-    if (first) return;
+    if (first)
+    {
+        return;
+    }
     Row h_sub(size_t(m_u) * m_act);
     if (cudaMemcpy(h_sub.data(), h_sub_dev.data, h_sub.size() * sizeof(double), cudaMemcpyDeviceToHost) != cudaSuccess)
+    {
         throw std::runtime_error("RI-RS linear H submatrix download");
+    }
     h_out.accumulate(u_atoms, u_off, ao_atoms, ao_off, first_col, last_col, h_sub.data());
 }
 } // namespace linear
