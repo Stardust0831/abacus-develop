@@ -109,7 +109,7 @@ TEST(LinearPlan, BuildsSymmetricDisjointBlocksAndNeighbors)
 {
     const rirs::Geometry g = make_cubic_geometry(2, 2, 2, 6.0, true);
     const rirs::LinearConfig cell_cfg("cell:rq=7.0:ro=7.0");
-    const rirs::LinearLayout cell_layout = rirs::LinearLayout::build(g, 4, 5.0, cell_cfg, false, 0, 2);
+    const rirs::LinearLayout cell_layout = rirs::LinearLayout::build(g, 4, 5.0, cell_cfg, 0, 2);
     EXPECT_TRUE(cell_layout.clustered);
     EXPECT_EQ(cell_layout.nblocks, 8);
     EXPECT_EQ(cell_layout.nat, 16);
@@ -133,7 +133,7 @@ TEST(LinearPlan, BuildsSymmetricDisjointBlocksAndNeighbors)
     }
 
     const rirs::LinearConfig atom_cfg("atom:rq=7.0:ro=7.0");
-    const rirs::LinearLayout atom_layout = rirs::LinearLayout::build(g, 4, 5.0, atom_cfg, false, 1, 2);
+    const rirs::LinearLayout atom_layout = rirs::LinearLayout::build(g, 4, 5.0, atom_cfg, 1, 2);
     EXPECT_FALSE(atom_layout.clustered);
     EXPECT_EQ(atom_layout.nblocks, 16);
     EXPECT_EQ(atom_layout.local_blocks.size(), 8u);

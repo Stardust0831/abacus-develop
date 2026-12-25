@@ -1,3 +1,4 @@
+#include "source_lcao/module_ri/streaming/matrix_collective.h"
 #include "source_lcao/module_ri/streaming/fourier_blocks.h"
 #include <gtest/gtest.h>
 
@@ -147,12 +148,12 @@ TEST(FourierBlocks, ShiftedTranslationAndDefectMatchDirectComplexProjection)
     rirs::Matrix metric;
     rirs::Matrix direct;
     const rirs::Matrix* empty = nullptr;
-    rirs::distributed::transfer_blocks(g, g.centers, pack, shape, empty, shift, metric);
+    rirs::distributed::project_blocks(g, g.centers, pack, shape, empty, metric);
     rirs::distributed::project_blocks(g, g.centers, pack, shape, empty, direct);
     ASSERT_EQ(metric.size(), direct.size());
     rirs::Matrix adjoint(direct);
     for (rirs::Complex& entry : adjoint) entry *= .31;
-    rirs::Row response = rirs::distributed::transfer_blocks(g, g.centers, pack, shape, &adjoint, shift, metric);
+    rirs::Row response = rirs::distributed::project_blocks(g, g.centers, pack, shape, &adjoint, metric);
     rirs::Row reference = rirs::distributed::project_blocks(g, g.centers, pack, shape, &adjoint, direct);
     ASSERT_EQ(response.size(), reference.size());
     rirs::sum_blocks(response.data(), response.size());

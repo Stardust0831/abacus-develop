@@ -4,7 +4,7 @@
 #include "becke_grid.h"
 #include "gpu.h"
 #include "partition.h"
-#include "translation_data.h"
+#include "sampling_memory.h"
 #include <dlfcn.h>
 
 namespace rirs
@@ -18,29 +18,6 @@ inline void append_becke_images(Row& images, int cell, const PartitionSites& sit
         const Point& p = sites.centers[i];
         images.insert(images.end(), {p.x, p.y, p.z, double(sites.owners[i])});
     }
-}
-
-inline bool becke_families(const Geometry& g, const GridPlan& plan, const TranslationGrid& grid,
-                           bool strain, BeckeGrid& becke)
-{
-    becke.radius = g.grid_radius;
-    becke.atoms = g.type.size();
-    becke.strain = strain;
-    for (const Sublattice& group : grid.sublattices)
-    {
-        Row images(2 * grid.cells);
-        for (int cell = 0; cell < grid.cells; ++cell)
-        {
-            const SiteSamples& site = group.sites[cell];
-            if (site.atom < 0) continue;
-            const Point center(site.center[0], site.center[1], site.center[2]);
-            const PartitionSites sites(g, site.atom, center, plan);
-            if (sites.centers.size() > becke_image_limit) return false;
-            append_becke_images(images, cell, sites);
-        }
-        becke.families.emplace_back(std::move(images));
-    }
-    return true;
 }
 
 class BeckeSampling
@@ -60,8 +37,6 @@ class BeckeSampling
         if (!batch) throw std::runtime_error("Missing becke_batch in RIRS_LIB");
     }
 
-    bool enabled() const { return batch != nullptr; }
-
     bool prepare(const PartitionSites& sites)
     {
         if (!batch || sites.centers.size() > becke_image_limit) return false;
@@ -74,7 +49,7 @@ class BeckeSampling
 
     // Preserve the host quadrature order, multiplication order and pruning.
     void weights(const GridPlan& plan, const RadialShells& shells, const Point& center,
-                 bool periodic, Row& retained)
+                 Row& retained)
     {
         if (!limit) limit = sampling_tile_points(0, 5, 16384);
         Row xyz;
@@ -113,8 +88,7 @@ class BeckeSampling
                 const double w = weight[i] * shell.dr * r * r * shell.rule->get_weight()[k];
                 if (!(std::abs(w) > plan.cut)) continue;
                 const double* q = xyz.data() + size_t(4) * i;
-                if (periodic) retained.insert(retained.end(), {double(i), w});
-                else retained.insert(retained.end(), {q[0], q[1], q[2], w});
+                retained.insert(retained.end(), {q[0], q[1], q[2], w});
             }
         }
     }

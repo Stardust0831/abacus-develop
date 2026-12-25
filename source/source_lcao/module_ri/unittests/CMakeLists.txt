@@ -39,19 +39,14 @@ if(ENABLE_LCAO)
 
   if(TARGET rirs_quadrature)
     addtest(
-      TARGET rirs_translations
-      LIBS base parameter device CUDA::cudart
-      SOURCES test_translations.cpp
-      KEEP_FEATURE_DEFINITIONS __CUDA)
-    addtest(
       TARGET rirs_linear_plan
       LIBS base parameter device CUDA::cudart
       SOURCES test_linear_plan.cpp
       KEEP_FEATURE_DEFINITIONS __CUDA)
     addtest(
-      TARGET rirs_translation_data
+      TARGET rirs_sampling_memory
       LIBS CUDA::cudart
-      SOURCES test_translation_data.cpp
+      SOURCES test_sampling_memory.cpp
       KEEP_FEATURE_DEFINITIONS __CUDA)
     addtest(
       TARGET rirs_sampling_grid
@@ -75,7 +70,7 @@ if(ENABLE_LCAO)
         test_linear_solver.cpp
         test_potential.cpp
         test_transfer_fit.cpp
-        test_transfer_sites.cpp
+        test_transfer_batch.cpp
         test_transfer_solve.cpp
         test_transfer_tile.cpp
         test_virtual_pairs.cpp

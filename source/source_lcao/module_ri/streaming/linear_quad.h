@@ -118,7 +118,7 @@ void linear_quadrature_pass(const Geometry& g, const Geometry& aux_geom, const I
         if (pts.empty())
         {
             const RadialShells& shells = quadrature[g.type[c]];
-            if (dev_becke) becke.weights(plan, shells, center_c, false, pts);
+            if (dev_becke) becke.weights(plan, shells, center_c, pts);
             else
             {
                 std::vector<Row> rings(plan.nr);

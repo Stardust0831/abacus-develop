@@ -4,7 +4,7 @@
 #include "gpu.h"
 #include "orbital_tables.h"
 #include "quadrature_library.h"
-#include "translation_data.h"
+#include "sampling_memory.h"
 #include <dlfcn.h>
 
 namespace rirs

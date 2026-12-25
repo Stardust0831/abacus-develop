@@ -194,17 +194,6 @@ __global__ void becke_points(double radius, int stride, int strain_offset, const
     }
 }
 
-inline void finish_becke(const BeckeGrid& becke, const double* derivative, double* forces, double* strain)
-{
-    const size_t nf = 3 * becke.atoms;
-    std::vector<double> folded(nf + (strain ? 9 : 0));
-    const size_t bytes = folded.size() * sizeof(double);
-    if (cudaMemcpy(folded.data(), derivative, bytes, cudaMemcpyDeviceToHost) != cudaSuccess)
-        throw std::runtime_error("RI-RS partition derivative");
-    for (size_t i = 0; i < nf; ++i) forces[i] += folded[i];
-    if (strain) for (size_t i = 0; i < 9; ++i) strain[i] += folded[nf + i];
-}
-
 extern "C" void becke_batch(double radius, int count, int strain_offset, const double* centers,
                             const double* points, const double* bars, double* output)
 {

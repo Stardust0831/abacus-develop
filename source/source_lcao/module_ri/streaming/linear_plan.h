@@ -3,10 +3,10 @@
 
 #include "image_cells.h"
 #include "sample.h"
-#include "translations.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
+#include <functional>
 #include <limits>
 #include <stdexcept>
 #include <string>
@@ -143,7 +143,7 @@ struct LinearLayout
 
     // Assign every atom (including off-lattice defect atoms) to a disjoint block.
     static std::vector<int> partition_atoms(const Geometry& g, const Points& centers,
-                                            bool want_cluster, bool anchored, bool& used_cluster)
+                                            bool want_cluster, bool& used_cluster)
     {
         const int nat = static_cast<int>(g.type.size());
         std::vector<int> mapping(nat, 0);
@@ -153,36 +153,38 @@ struct LinearLayout
             for (int a = 0; a < nat; ++a) mapping[a] = a;
             return mapping;
         }
-        TranslationGrid folded;
-        if (translation_sites(g, folded, anchored) && folded.cells > 1)
+        // Spatial bins only group nearby atoms. Every centre keeps its own samples.
+        if (g.rectangular && nat)
         {
-            used_cluster = true;
-            const int ncells = folded.cells;
-            const double hx = folded.lx / (2.0 * folded.nx);
-            const double hy = folded.ly / (2.0 * folded.ny);
-            const double hz = folded.lz / (2.0 * folded.nz);
-            Point origin;
-            if (anchored && !centers.empty())
+            const Point length(g.lattice.e11, g.lattice.e22, g.lattice.e33);
+            std::vector<int> populations(g.species.size());
+            for (int type : g.type) ++populations[type];
+            int cells = nat;
+            for (int count : populations) if (count) cells = std::min(count, cells);
+            const double volume = length.x * length.y * length.z / cells;
+            const double edge = std::cbrt(volume);
+            const int nx = std::lround(length.x / edge);
+            const int ny = std::lround(length.y / edge);
+            const int nz = std::lround(length.z / edge);
+            const int ncells = nx * ny * nz;
+            if (nx <= 0 || ny <= 0 || nz <= 0 || ncells != cells || cells < 2)
             {
-                origin.x = anchored_origin(centers.front().x, hx);
-                origin.y = anchored_origin(centers.front().y, hy);
-                origin.z = anchored_origin(centers.front().z, hz);
+                for (int a = 0; a < nat; ++a) mapping[a] = a;
+                return mapping;
             }
+            used_cluster = true;
+            const std::function<int(double, double, int)> bin = [](double x, double side, int n) {
+                const double u = x * n / side + 0.25;
+                const int i = std::floor(u);
+                return (i % n + n) % n;
+            };
             for (int a = 0; a < nat; ++a)
             {
-                if (folded.cell[a] >= 0)
-                {
-                    mapping[a] = folded.cell[a];
-                    continue;
-                }
-                const Point rel = centers[a] - origin;
-                const long ax = std::lround(rel.x / hx);
-                const long ay = std::lround(rel.y / hy);
-                const long az = std::lround(rel.z / hz);
-                const int wx = wrapped_site(ax, folded.nx) / 2;
-                const int wy = wrapped_site(ay, folded.ny) / 2;
-                const int wz = wrapped_site(az, folded.nz) / 2;
-                mapping[a] = wx + folded.nx * (wy + folded.ny * wz);
+                const Point& c = centers[a];
+                const int wx = bin(c.x, length.x, nx);
+                const int wy = bin(c.y, length.y, ny);
+                const int wz = bin(c.z, length.z, nz);
+                mapping[a] = wx + nx * (wy + ny * wz);
             }
             // Compact non-empty block ids while preserving order.
             std::vector<int> remap(ncells, -1);
@@ -240,7 +242,7 @@ struct LinearLayout
     }
 
     static LinearLayout build(const Geometry& g, int alpha_in, double cutoff,
-                              const LinearConfig& cfg, bool anchored, int rank_in, int ranks_in)
+                              const LinearConfig& cfg, int rank_in, int ranks_in)
     {
         LinearLayout layout;
         layout.nat = static_cast<int>(g.type.size());
@@ -253,7 +255,7 @@ struct LinearLayout
         layout.ro = cfg.ro;
 
         const Points centers = unit_centers(g);
-        layout.atom_block = partition_atoms(g, centers, cfg.cluster, anchored, layout.clustered);
+        layout.atom_block = partition_atoms(g, centers, cfg.cluster, layout.clustered);
         int max_b = -1;
         for (int b : layout.atom_block) max_b = std::max(max_b, b);
         layout.nblocks = max_b + 1;

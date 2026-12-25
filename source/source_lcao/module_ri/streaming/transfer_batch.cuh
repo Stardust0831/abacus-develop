@@ -129,9 +129,9 @@ inline void project_pairs(cublasHandle_t h, int n, int s, int p, int parts, doub
 inline void transfer_potential(const TransferPotential& split, cublasHandle_t h, int s, int cols,
                                const double* points, double* y, std::vector<double>* forces)
 {
-    if (!split.workspace) split.workspace=std::make_shared<SitePotential>();
+    if (!split.workspace) split.workspace=std::make_shared<Potential>();
     const double3 center=make_double3(split.center[0],split.center[1],split.center[2]);
-    split.workspace->direct.project(h,split.field,s,points,cols,y,split.owner,center,forces,split.atoms);
+    split.workspace->project(h,split.field,s,points,cols,y,split.owner,center,forces,split.atoms);
 }
 
 // Device synchronization is confined to opt-in profiling runs.

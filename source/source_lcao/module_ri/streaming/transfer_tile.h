@@ -26,7 +26,7 @@ struct TransferTile
 {
     std::vector<TransferBatch> transfers;
     std::vector<TransferPanel>& panels;
-    std::vector<std::shared_ptr<SitePotential>> sites;
+    std::vector<std::shared_ptr<Potential>> sites;
     IntegrateTransfers integrate;
     TransferProfile counters;
     TransferProfile* profile=nullptr;

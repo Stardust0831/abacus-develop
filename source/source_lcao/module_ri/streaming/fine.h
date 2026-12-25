@@ -14,12 +14,10 @@
 #include "orbital_tables.h"
 #include "radial_shells.h"
 #include "sample_rows.h"
-#include "translations.h"
-#include "transfer_sites.h"
 #include "potential.h"
 namespace rirs {
 
-// Share allocations across translations of one grid, not across geometries.
+// Share allocations across passes over one grid, not across geometries.
 struct GridWorkspace : QuadratureLibrary
 {
     using Batch=void(*)(cublasHandle_t,int,int,int,int,int,double*,double*,double*,double*,double*,double*,double*,
@@ -56,7 +54,6 @@ struct Samples
 
     std::vector<std::shared_ptr<Batch>> blocks;
     size_t cached=0;
-    std::vector<Row> vertices;
 
     Batch* lookup(size_t index,size_t elements)
     {
@@ -82,8 +79,6 @@ struct GridPass
     Samples& cache;
     TransferBatch& transfer;
     TransferTile& tile;
-    const Geometry& primitive;
-    const Points& shifts;
 };
 
 template<bool bloch_samples,class Basis,class Aux>
@@ -122,7 +117,6 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
     Buffer& o=work.o;
     Buffer& map=work.map;
     Buffer& packed=work.packed;
-    const bool local=bloch_samples || std::getenv("RIRS_COMPACT");
     const bool profile=bloch_samples && std::getenv("RIRS_PROFILE");
     size_t peak=0;
     long long selected_columns=0;
@@ -140,61 +134,39 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
     const int ordinary_limit=n>10000 || (!bloch_samples && p>10000)?4096:16384;
     // The force kernel needs one writable copy of both sample arrays.
     int limit=bloch_samples?std::min(ordinary_limit,std::max(1,int(67108864/(size_t(m)+p)))):ordinary_limit;
-    TranslationGrid folded;
     using SplitGrid=void(*)(cublasHandle_t,const PotentialData&,int,int,int,double*,double*,double*,double*,
-                            double*,double*,int,int,const double*,Row*,int,const TranslationGrid&,
-                            std::shared_ptr<SitePotential>&);
-    std::shared_ptr<SitePotential> site_projection;
+                            double*,double*,int,int,const double*,Row*,int,
+                            std::shared_ptr<Potential>&);
+    std::shared_ptr<Potential> site_projection;
     SplitGrid split=nullptr;
     if (!bloch_samples && field.stride)
     {
-        split=reinterpret_cast<SplitGrid>(dlsym(work.lib.get(),"split_grid_v2"));
+        split=reinterpret_cast<SplitGrid>(dlsym(work.lib.get(),"split_grid_v3"));
         if (!split) throw std::runtime_error("RIRS_GAMMA requires a matching rirs_quadrature build");
     }
-    const Geometry& primitive=pass ? pass->primitive : g;
-    const bool projected=bloch_samples && !field.stride && !forces;
-    const bool translate=(projected || !bloch_samples) && local && translation_sites(primitive,folded,plan.anchored);
-    if (bloch_samples && translate)
-    {
-        samples_gpu->vertices.resize(cache->size());
-        cache=&samples_gpu->vertices;
-    }
-    if (split && translate) folded.potential=&field;
     std::vector<RadialShells> quadrature;
     for (const std::string& element : g.species)
     {
         const bool scaled=plan.pruned || plan.map>=GridPlan::m4;
         const double bragg=scaled ? bragg_bohr(element) : 0.;
         quadrature.emplace_back(plan,g.grid_radius,bragg);
-        if (translate) folded.offsets.push_back(quadrature.back().offsets());
     }
     size_t generated=0;
     size_t retained=0;
     size_t direct=0;
-    size_t translated=0;
     if (!bloch_samples)
     {
         Dl_info loaded{};
         if (!dladdr(reinterpret_cast<void*>(work.batch), &loaded))
             throw std::runtime_error("RI-RS quadrature library not resolved");
-        const char* mode = "translation";
-        if (forces) mode = translate ? "ionic-translation" : "ionic-direct";
-        else if (!local) mode = "control-direct";
-        else if (!translate) mode = "geometry-direct";
+        const char* mode = forces ? "ionic-direct" : "geometry-direct";
         std::printf("RIRS_QUADRATURE,%d,%d,%zu,%s,%s\n", rank, int(reverse), size_t(n) * p,
                     mode, loaded.dli_fname);
     }
-    if(translate)
-    {
-        std::printf("TRANSLATION_SHAPE,%d,%d,%d,%d,%d\n", rank, folded.nx, folded.ny, folded.nz, n);
-        std::printf("PERIODIC_GRID,%d,%d,%zu,%zu,%d\n",rank,folded.cells,folded.sublattices.size(),folded.aux.defects.size(),int(reverse));
-        std::fflush(stdout);
-        translation_grid(primitive,basis,aux,offsets,counts,tables,folded);
-    }
     dt.load(tables);
-    if(forces && !bloch_samples && (!translate || !folded.aux.defects.empty()))
+    if(forces && !bloch_samples)
     {
-        const size_t pack_size=local ? size_t(n)*m : 0;
+        const size_t pack_size=size_t(n)*m;
         limit=sampling_tile_points(pack_size,size_t(m)+p+size_t(2)*n+5,2048);
         std::printf("IONIC_DIRECT,%d,%d,%d\n", rank, n, limit);
     }
@@ -210,11 +182,10 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
         Row temporary;
         Row& pts=cache?cache->at(a):temporary;
         const RadialShells& shells=quadrature[g.type[a]];
-        const bool periodic=translate && folded.family[a]>=0;
         std::unique_ptr<PartitionSites> sites;
-        if(pts.empty() || (forces && !periodic)) sites.reset(new PartitionSites(g,a,center,plan));
+        if(pts.empty() || forces) sites.reset(new PartitionSites(g,a,center,plan));
         const bool device_partition=sites && becke.prepare(*sites);
-        if(pts.empty() && device_partition) becke.weights(plan,shells,center,periodic,pts);
+        if(pts.empty() && device_partition) becke.weights(plan,shells,center,pts);
         else if(pts.empty())
         {
             std::vector<Row> rings(nr);
@@ -231,20 +202,14 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
                     const double part=sample.weight<iterations>(*sites,q,nat,0.,nullptr);
                     const double w=part*shell.dr*r*r*shell.rule->get_weight()[k];
                     if(!(std::abs(w)>plan.cut)) continue;
-                    if(periodic) rings[j].insert(rings[j].end(),{double(shell.first+k),w});
-                    else rings[j].insert(rings[j].end(),{q.x,q.y,q.z,w});
+                    rings[j].insert(rings[j].end(),{q.x,q.y,q.z,w});
                 }
             }
             for(const Row& ring:rings) pts.insert(pts.end(),ring.begin(),ring.end());
         }
         if (start_weights) pass->tile.counters.becke+=grid_seconds()-start_weights;
         generated+=shells.size();
-        retained+=pts.size()/(periodic?2:4);
-        if(periodic)
-        {
-            translation_site(folded,a,pts);
-            continue;
-        }
+        retained+=pts.size()/4;
         std::vector<int> atoms;
         Row images;
         for(size_t j=0;j<g.images.size();++j)
@@ -259,7 +224,6 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
             images.insert(images.end(),{c.x,c.y,c.z,double(offsets[b]),double(counts[b]),
                     double(std::max(basis[t].size(),aux[t].size())-1),radius});
         }
-        if(!local) di.load(images);
         for(size_t start=0;start<pts.size()/4;start+=limit)
         {
             const int s=std::min<size_t>(limit,pts.size()/4-start);
@@ -269,7 +233,6 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
             Row batch_images;
             std::vector<int> batch_atoms;
             int active=m;
-            if(local)
             {
                 double radius=0;
                 for(size_t j=start;j<start+s;++j)
@@ -308,7 +271,7 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
                 total_columns+=size_t(s)*m;
             }
             const size_t elements=size_t(s)*(size_t(m)+p);
-            Samples::Batch* saved=bloch_samples && !translate?samples_gpu->lookup(block,elements):nullptr;
+            Samples::Batch* saved=bloch_samples?samples_gpu->lookup(block,elements):nullptr;
             ++block;
             const bool sampled=saved && saved->phi.data;
             Buffer& orbitals=saved && !forces?saved->phi:phi;
@@ -331,14 +294,14 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
                 scratch=size_t(s)*(fields+(forces?active:0));
             }
             o.reserve(scratch);
-            const std::vector<int>& image_atoms=local?batch_atoms:atoms;
+            const std::vector<int>& image_atoms=batch_atoms;
             const int image_count=dimension(image_atoms.size());
             if(forces) dr.reserve(s+3*image_atoms.size());
             const bool ionic=forces!=nullptr;
             const double origin[3]={center.x,center.y,center.z};
             if (split && !sampled)
                 split(work.handle,field,s,p,image_count,dq.data,di.data,dt.data,orbitals.data,auxiliary.data,
-                      map.data,m,a,origin,nullptr,nat,folded,site_projection);
+                      map.data,m,a,origin,nullptr,nat,site_projection);
             const int count=sampled || split ? -image_count : image_count;
             if (profile)
             {
@@ -373,7 +336,7 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
             {
                 if (split)
                     split(work.handle,field,s,p,image_count,dq.data,di.data,dt.data,phi.data,psi.data,
-                          map.data,m,a,origin,forces,nat,folded,site_projection);
+                          map.data,m,a,origin,forces,nat,site_projection);
                 const int skip=device_partition?s:0;
                 if(device_partition) becke.accumulate(s,nat,dq.data,dr.data,*forces);
                 Row bars(s+3*image_atoms.size()-skip);
@@ -381,7 +344,7 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
                 const double* grad_start=dr.data+skip;
                 if(cudaMemcpy(bars.data(),grad_start,bytes,cudaMemcpyDeviceToHost)!=cudaSuccess)
                     throw std::runtime_error("ionic adjoint");
-                const Row& selected_images_data=local?batch_images:images;
+                const Row& selected_images_data=batch_images;
                 for(size_t i=0;i<image_atoms.size();++i)
                 {
                     const double* c=selected_images_data.data()+7*i;
@@ -397,70 +360,12 @@ void fine_rhs(const Basis& basis,const Aux& aux,const Geometry& g,const Row& x,i
             }
         }
     }
-    if(translate)
-    {
-        site_projection.reset();
-        di.clear();
-        phi.clear();
-        psi.clear();
-        packed.clear();
-        o.clear();
-        for(Sublattice& group:folded.sublattices)
-        {
-            const int count=quadrature[group.type].size();
-            for(int i=0;i<count;++i)
-                for(const SiteSamples& site:group.sites)
-                    if(!site.weights.empty() && site.weights[i])
-                    {
-                        group.kept.push_back(i);
-                        break;
-                    }
-            translated+=group.kept.size()*folded.cells;
-        }
-        if (bloch_samples)
-            transfer_sites(work.lib.get(),work.handle,pass->tile,n,g,folded,pass->shifts,
-                           offsets,counts,tables,dt.data,reverse);
-        else if(forces)
-        {
-            using Grad=void(*)(cublasHandle_t,int,int,int,double*,double*,TranslationGrid&,double*,double*,const BeckeGrid*);
-            Grad gradient=reinterpret_cast<Grad>(dlsym(work.lib.get(),"periodic_response_v2"));
-            if(!gradient) throw std::runtime_error(dlerror());
-            double* strain=forces->size()>size_t(3)*nat ? forces->data()+size_t(3)*nat : nullptr;
-            BeckeGrid families;
-            const bool stress=strain!=nullptr;
-            const bool device=becke.enabled() && becke_families(g,plan,folded,stress,families);
-            const BeckeGrid* response=device?&families:nullptr;
-            gradient(work.handle,n,m,p,dx.data,dt.data,folded,forces->data(),strain,response);
-            if(!device) for(const Sublattice& group:folded.sublattices)
-                for(const SiteSamples& site:group.sites) if(site.atom>=0)
-                {
-                    const Point center(site.center[0],site.center[1],site.center[2]);
-                    const PartitionSites sites(g,site.atom,center,plan);
-                    Row pts;
-                    pts.reserve(4*group.kept.size());
-                    for(int i:group.kept) if(site.weights[i])
-                    {
-                        const double* q=folded.offsets[group.type].data()+size_t(3)*i;
-                        pts.insert(pts.end(),{center.x+q[0],center.y+q[1],center.z+q[2],site.weights[i]});
-                    }
-                    const int retained_points=pts.size()/4;
-                    partition_force<iterations>(nat,sites,retained_points,pts.data(),nullptr,*forces);
-                }
-        }
-        else
-        {
-            using Fold=void(*)(cublasHandle_t,int,int,int,double*,double*,double*,const TranslationGrid&,bool);
-            Fold integrate=reinterpret_cast<Fold>(dlsym(work.lib.get(),"periodic_integrate"));
-            if(!integrate) throw std::runtime_error(dlerror());
-            integrate(work.handle,n,m,p,dx.data,dr.data,dt.data,folded,reverse);
-        }
-    }
     if(!bloch_samples && !forces && cudaMemcpy(rhs.data(),dr.data,rhs.size()*8,cudaMemcpyDeviceToHost)!=cudaSuccess)
         throw std::runtime_error("fine grid failed");
     if (std::getenv("RIRS_PROFILE"))
-        std::printf("RIRS_POINTS,%d,%d,%zu,%zu,%zu,%zu\n",rank,forces?2:int(reverse),generated,retained,direct,translated);
-    if(local) std::printf("SUPPORT,%d,%lld,%lld\n",rank,selected_columns,total_columns);
-    if(local) std::printf("AUX_COVERAGE,%s,%d,%lld,%lld,%lld,%lld\n",
+        std::printf("RIRS_POINTS,%d,%d,%zu,%zu,%zu,%zu\n",rank,forces?2:int(reverse),generated,retained,direct,size_t(0));
+    std::printf("SUPPORT,%d,%lld,%lld\n",rank,selected_columns,total_columns);
+    std::printf("AUX_COVERAGE,%s,%d,%lld,%lld,%lld,%lld\n",
                           forces?"ionic_grid":reverse?"reverse_grid":"grid",rank,
                           selected_aux,total_aux,selected_images,total_images);
     std::printf("RIRS_IO,%s,%d,%.9g,%lld\n",forces?"ionic_grid":reverse?"reverse_grid":"grid",rank,

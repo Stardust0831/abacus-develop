@@ -22,7 +22,6 @@ struct GridPlan
     int map=0;
     double cut=0.;
     bool pruned=false;
-    bool anchored=false;
     bool smooth_aux=false;
     double tail=0.;
     double radial_scale=1.;
@@ -73,7 +72,6 @@ struct GridPlan
             const size_t length=next-start;
             const std::string option=input.substr(start,length);
             if (option==":pruned" && !pruned) pruned=true;
-            else if (option==":anchored" && !anchored) anchored=true;
             else if (option==":smooth" && !smooth_aux && !tail) smooth_aux=true;
             else if (option==":tail" && !tail && !smooth_aux) tail=4.4;
             else if (option.find(":tail=")==0 && !tail && !smooth_aux)

@@ -96,7 +96,7 @@ Row shifted_metric(CV& cv,const Cell& cell,const distributed::ProcessGrid& grid,
         const Point center=cell.lat0*cell.atoms[g.type[a]].tau[cell.iat2ia[a]];
         g.centers.push_back(center);
     }
-    return distributed::transfer_blocks(g,g.centers,pack,grid,adjoint,transfer,metric);
+    return distributed::project_blocks(g,g.centers,pack,grid,adjoint,metric);
 }
 
 template<class CV,class Cell>

@@ -5,7 +5,7 @@
 
 namespace rirs
 {
-struct SitePotential;
+struct Potential;
 
 // Each wave holds Cartesian q, then the radial harmonics and optionally
 // their three derivatives. Columns store centre, l*pi/2, harmonic and site.
@@ -16,7 +16,6 @@ struct PotentialData
     std::vector<double> waves;
     std::vector<double> columns;
     std::vector<double> correction;
-    std::vector<int> residues;
 };
 }
 #endif

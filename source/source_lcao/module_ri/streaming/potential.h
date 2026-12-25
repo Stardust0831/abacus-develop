@@ -38,10 +38,9 @@ void build_potential(PotentialData& field, const RangeSplit& split, const Geomet
     const GammaProjector pack(waves,radial,volume,split,strain,half,basis);
     field.stride=pack.stride();
     field.channels=dimension(pack.harmonics.size());
-    const size_t count=waves.indices.size();
+    const size_t count=waves.vectors.size();
     const size_t length=checked_product(count,field.stride);
     field.waves.resize(length);
-    field.residues.resize(3*count);
     #pragma omp parallel for
     for (size_t k=0;k<count;++k)
     {
@@ -52,7 +51,6 @@ void build_potential(PotentialData& field, const RangeSplit& split, const Geomet
         const double slope=2*weight*v.slope;
         double* packet=field.waves.data()+k*field.stride;
         pack.amplitudes(packet,k,scale,slope);
-        for (int i=0;i<3;++i) field.residues[3*k+i]=waves.indices[k][i];
     }
     if (strain && half)
     {

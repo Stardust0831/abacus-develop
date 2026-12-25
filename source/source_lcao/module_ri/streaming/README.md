@@ -56,8 +56,8 @@ the operands and returns the matching rows of the adjoints. The row-major BLACS 
 uses the closest factor pair with the smaller factor first. Prime process
 counts give a single process row.
 
-The quadrature owns one-dimensional sample slabs. The fit and the direct and
-translated reciprocal projections share the same two-dimensional tile
+The quadrature owns one-dimensional sample slabs. The fit and the direct
+reciprocal projections share the same two-dimensional tile
 ownership. Local storage includes a valid leading dimension for ranks with
 zero local rows or columns. These ranks still enter redistribution, reductions
 and, with Mp, distributed solves. A single global axis must fit the LP64 ScaLAPACK
@@ -70,7 +70,9 @@ from the typed solver query.
 
 Build `rirs_quadrature` with the executable and set `RIRS_LIB` to its
 `fine.so`. The `fine_batch_v2` entry point takes explicit reverse and ionic
-flags. Rebuild the module when upgrading the executable. No fit-selection
+flags. The `split_grid_v3` entry point projects the smooth potential at
+physical quadrature points and contracts its ionic and strain response.
+Rebuild the module when upgrading the executable. No fit-selection
 environment setting is needed. For multi-k calculations the library
 also supplies cuSPARSE sampling and the `transfer_batch_v3` projection kernel.
 The v2 entry point remains available for a single panel.
@@ -119,11 +121,10 @@ Each rank owns sample rows of XD and its response for every translation.
 The orbital images are CSR matrices with real or complex values. One
 owner per working group stores each spin-density block for recomputation of the analytic
 derivatives. The Hamiltonian is reduced for an opposite pair of translations
-at a time and stored in the local atom-pair distribution. For rectangular
-repeating geometries, the short-range projection reuses auxiliary columns
-at translated sites with their wrapping phase. Displaced columns and
-partition weights keep their physical positions. Ionic derivatives use
-explicit images so that separations enter the virial before folding.
+at a time and stored in the local atom-pair distribution. All auxiliary columns
+and partition weights keep their physical positions. The Bloch sums keep
+their wrapping phases. Ionic derivatives retain individual periodic image
+separations in the virial.
 
 The sample rows of G and B are redistributed to the block-cyclic grid.
 Cholesky whitening uses V = L L^H and T = L^-H. The complex path uses
@@ -137,10 +138,9 @@ Up to four transfers share a pass through the real-space
 grid. The group chooses the batch size from the available memory after
 contracting XD. `RIRS_Q_REUSE=0` selects one transfer per pass and preserves
 the original point cache and bounded sample cache. A group with only one
-transfer always uses a single pass. On translated sites the group shares AO
-sampling and the density contraction. Periodic and displaced auxiliary
-columns keep their individual image phases. The combined projection scratch
-and ideal and displaced auxiliary tiles are limited to 1 GiB.
+transfer always uses a single pass. The group shares AO
+sampling and the density contraction. Each auxiliary column retains
+its own image phases. The persistent sample cache is limited to 1 GiB.
 Changing geometry creates a fresh image grid and clears the caches. The
 ion response copies cached samples before writing adjoints. Neither the
 mesh phases nor the shifted Fourier complement are reused across q.
@@ -204,9 +204,8 @@ table and a smooth long-range Fourier complement
 support uses `:tail` scaled by `1 / gamma` (default `4.4 / gamma`, or
 `:tail=3.8` for `3.8 / gamma`), and cannot be combined with `:smooth`.
 The reciprocal complement defaults to `Gmax = 10 * gamma` and can be
-overridden with `RIRS_SPLIT_GMAX`. Periodic translation families and
-displaced integration sites reuse folded primitive-cell Fourier panels for
-both energies and analytic forces/stress.
+overridden with `RIRS_SPLIT_GMAX`. Both energies and analytic derivatives use
+the same waves evaluated at actual atomic positions.
 
 For Bloch transfers the sum over real-space images selects only the
 `G + q` waves in the primitive-cell volume. The long-range contribution
@@ -228,12 +227,6 @@ its Hermite slope, including the switch derivative. This removes a steep
 drop to zero in the last interpolation interval when the potential tail
 is finite. It changes the sampled exchange energy. The default preserves
 the original tables. For example, use `60x974:0:1e-12:mk:becke2:smooth`.
-
-For a rigid displacement of a rectangular supercell, append `:anchored`
-to infer the half-cell grid origin from the first atom. Choose a repeating
-site as the first atom. This affects only recognition of translational
-families and their common origin. It preserves the Cartesian positions
-and explicit off-site columns. The default assumes a zero origin.
 
 ## Radial rule
 
@@ -265,7 +258,7 @@ P_i = h_i product_{j != i} (1 - h_j + h_j s_ij) and normalize by the
 sum of P. This removes both the image and its effect on other products
 smoothly as it leaves the sphere.
 
-Direct, translated and Bloch samples use the same host-side partition.
+Direct and Bloch samples use the same host-side partition.
 The GPU contracts with these weights and returns their adjoints.
 The response includes both tapers, normalization and
 d mu = (dr_i - dr_j - mu dD)/D. Integration offsets stay Cartesian.
@@ -284,7 +277,7 @@ preserves the global dense path unchanged.
 
 The linear-scaling path restricts the fitting coefficient tensor `C` to a
 disjoint block-diagonal subspace (`atom` for single-atom blocks or `cell` for
-primitive-cell clusters) and solves the variational Galerkin equation
+spatial clusters in rectangular cells) and solves the variational Galerkin equation
 `P_S(Q C V) = P_S(Y)` with GPU block-Jacobi / Additive Schwarz PCG using
 strictly positive-definite principal submatrices `Q_g` and `V_g`, warm-started
 across SCF outer iterations. Both the local-neighborhood real-space grid

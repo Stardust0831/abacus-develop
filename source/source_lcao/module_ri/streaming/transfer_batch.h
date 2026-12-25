@@ -28,7 +28,7 @@ struct TransferBatch
 struct TransferPotential
 {
     const PotentialData& field;
-    std::shared_ptr<SitePotential>& workspace;
+    std::shared_ptr<Potential>& workspace;
     int owner;
     const double* center;
     std::vector<double>* forces;

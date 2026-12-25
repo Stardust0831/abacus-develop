@@ -3,7 +3,6 @@
 
 #include "distributed_matrix.h"
 #include "gamma_waves.h"
-#include "fourier_modes.h"
 #include "grid_plan.h"
 #include "quadrature_library.h"
 #include <dlfcn.h>
@@ -25,8 +24,6 @@ Row project_blocks(const Geometry& g, const Points& centers, const GammaProjecto
     const int nf = dimension(3*centers.size());
     const int stride = pack.stride();
     if (adjoint && adjoint->size() != size_t(rows) * cols) throw std::invalid_argument("Fourier adjoint shape");
-    // Translated modes reduce across all ranks. Only a direct projection
-    // can skip empty tiles without dropping a collective.
     if (!rows || !cols)
     {
         const size_t entries = adjoint ? size_t(nf) + (pack.strain ? 9 : 0) : 0;
@@ -111,41 +108,11 @@ Row project_blocks(const Geometry& g, const Points& centers, const GammaProjecto
     return result;
 }
 
-template<class T>
-Row transfer_blocks(const Geometry& g, const Points& centers, const GammaProjector& pack,
-                          const ProcessGrid& shape, const std::vector<T>* adjoint, const Point& transfer,
-                          std::vector<T>& metric)
-{
-    const int p = g.aux.back();
-    const int rank = shape.rank;
-    const int size = shape.size;
-    const int rows = local_count(p, shape.ir, shape.nr, shape.block);
-    const int cols = local_count(p, shape.ic, shape.nc, shape.block);
-    const int stride = pack.stride();
-    TranslationGrid grid;
-    const bool anchored = grid_plan().anchored;
-    const bool translated = !std::getenv("RIRS_FOURIER_DIRECT") && translation_sites(g, grid, anchored) && grid.cells >= size;
-    if (adjoint && adjoint->size() != size_t(rows) * cols) throw std::invalid_argument("Fourier adjoint shape");
-    if (!translated) return project_blocks(g, centers, pack, shape, adjoint, metric);
-    const std::function<void(Row&,const Point&,int,int)> describe = [&](Row& descriptors, const Point& c, int a, int l) {
-        const int h = pack.initial[g.type[a]] + l;
-        descriptors.insert(descriptors.end(), {c.x, c.y, c.z, M_PI * pack.harmonics[h].l / 2,
-                                               double(h), double(a)});
-    };
-    QuadratureLibrary workspace;
-    workspace.open(std::getenv("RIRS_LIB"));
-    void* library = workspace.lib.get();
-    cublasHandle_t h = workspace.handle;
-    FourierModes modes(g, centers, grid, pack.waves.indices, rank, size, describe, transfer);
-    return project_modes(g, grid, modes, library, h, shape, stride, adjoint, pack, metric);
-}
-
 inline Row fourier_blocks(const Geometry& g, const Points& centers, const GammaProjector& pack,
                           const ProcessGrid& shape, const Row* adjoint)
 {
-    const Point gamma;
     Row metric;
-    Row response = transfer_blocks(g, centers, pack, shape, adjoint, gamma, metric);
+    Row response = project_blocks(g, centers, pack, shape, adjoint, metric);
     if (adjoint) return response;
     return metric;
 }

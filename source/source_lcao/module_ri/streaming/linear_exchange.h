@@ -72,8 +72,7 @@ struct LinearState
         aux_geom.reset(new Geometry(cell, cv, basis, aux_screened, full_tail));
         aux_cells.reset(new ImageCells(aux_geom->centers, std::max(cutoff, 8.0)));
 
-        const GridPlan& plan = grid_plan();
-        layout = LinearLayout::build(*base_geom, alpha, cutoff, cfg, plan.anchored, rank, size);
+        layout = LinearLayout::build(*base_geom, alpha, cutoff, cfg, rank, size);
 
         std::vector<bool> needed(layout.nat, false);
         for (int blk_g : layout.local_blocks)
