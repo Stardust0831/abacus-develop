@@ -197,7 +197,6 @@ int ESolver_KS::scf_iter_limit(const int istep) const { return this->maxniter; }
 bool ESolver_KS::scf_loop(UnitCell &ucell, int istep, int iter_limit)
 {
     ModuleBase::timer::start("ESolver_KS", "scf_loop");
-    // 2) SCF iterations
     bool conv_esolver = false;
     this->niter = iter_limit;
     this->diag_ethr = this->inp_->pw_diag_thr;
@@ -205,25 +204,15 @@ bool ESolver_KS::scf_loop(UnitCell &ucell, int istep, int iter_limit)
     this->scf_rerun_ = false;        // clear any stale rerun request before the loop
     this->oscillate_esolver = false; // clear any stale oscillation flag before the loop
     int iter = 1;
-    int rerun_count = 0;
-    const int max_rerun = 100; // safety net: EXX rerun should never exceed this
     while (iter <= iter_limit)
     {
-        if (iter == iter_limit)
-        {
-            this->scf_nmax_flag = true;
-        }
-
-        // 3) initialization of SCF iterations
+        this->scf_nmax_flag = this->scf_nmax_flag || iter == iter_limit;
         this->iter_init(ucell, istep, iter);
-
-        // 4) use Hamiltonian to obtain charge density
         this->hamilt2rho(ucell, istep, iter, diag_ethr);
-
-        // 5) finish scf iterations
         this->iter_finish(ucell, istep, iter, conv_esolver);
+        // EXX can exhaust its outer limit before the last inner iteration.
+        this->scf_nmax_flag = this->scf_nmax_flag || (!conv_esolver && iter >= iter_limit);
 
-        // 6) check convergence
         if (conv_esolver || this->oscillate_esolver)
         {
             this->niter = iter;
@@ -234,21 +223,9 @@ bool ESolver_KS::scf_loop(UnitCell &ucell, int istep, int iter_limit)
             break;
         }
 
-        // 7) SCF rerun hook. A subclass (e.g. ESolver_KS_PW via EXX) may set
-        //    scf_rerun_ to request a brand-new SCF run starting at iter=1,
-        //    typically after SCF converged but a post-SCF step (EXX exact
-        //    exchange) needs another full SCF. When set, clear the flag and
-        //    restart the loop with iter=1 so every iter-based guard
-        //    (DFT+U occupation-matrix writers, frequency-gated IO, etc.) sees
-        //    a valid 1-based iter. This replaces the old "iter=0 restart
-        //    signal" trick that wrote 0 into the iter reference.
+        // The outer loop controls how many times the inner SCF restarts.
         if (this->scf_rerun_)
         {
-            if (++rerun_count > max_rerun)
-            {
-                std::cout << " WARNING: SCF rerun limit (" << max_rerun << ") reached, stopping." << std::endl;
-                break;
-            }
             this->scf_rerun_ = false;
             iter = 1;
             continue;
@@ -494,7 +471,7 @@ void ESolver_KS::after_scf(UnitCell &ucell, const int istep, const bool conv_eso
     {
         ModuleIO::write_eig_file(
             this->pelec->ekb, this->pelec->wg, this->kv, this->inp_->nbands, this->inp_->nspin,
-            PARAM.globalv.global_out_dir, istep, this->inp_->out_app_flag);
+            PARAM.globalv.global_out_dir, istep, this->inp_->out_app_flag, this->niter);
     }
 
     // 4) write band information to band.txt

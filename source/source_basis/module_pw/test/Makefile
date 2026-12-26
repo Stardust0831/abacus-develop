@@ -16,7 +16,7 @@ DEBUG = OFF
 FLOAT = OFF
 # ON: compile both float and double lib
 # OFF: compile double lib
-GTEST_DIR = /home/qianrui/gnucompile/g_gtest
+GTEST_DIR ?= /usr/local
 # Must give gtest directory
 #======================================================================
 
@@ -103,6 +103,7 @@ GTESTOPTS = -I${GTEST_DIR}/include -L${GTEST_DIR}/lib -lgtest -lpthread -w
 #==========================
 VPATH=../../../source_main\
 ../../../source_base\
+../../../source_base/module_math\
 ../../../source_base/module_device\
 ../../../source_base/module_container/ATen/core\
 ../../../source_base/module_container/ATen\
@@ -113,7 +114,7 @@ VPATH=../../../source_main\
 MATH_OBJS0=matrix.o\
 matrix3.o\
 tool_quit.o\
-mymath.o\
+math_sort.o\
 timer.o\
 pw_basis.o\
 pw_distributer.o\

@@ -4,7 +4,6 @@
 #include <sstream>
 
 #include "source_base/constants.h"
-#include "source_base/mymath.h"
 #include "source_base/parallel_reduce.h"
 #include "source_io/module_parameter/parameter.h"
 
@@ -537,7 +536,7 @@ double sum_occupations(const ModuleBase::matrix& ekb,
     // GlobalV::ofs_running << "\n sum2 before reduce = " << sum2 << std::endl;
 
 #ifdef __MPI
-    const int npool = GlobalV::KPAR * PARAM.inp.bndpar;
+    const int npool = PARAM.inp.kpar * PARAM.inp.bndpar;
     Parallel_Reduce::reduce_double_allpool(npool, GlobalV::NPROC_IN_POOL, sum2);
 #endif
 

@@ -33,14 +33,17 @@ if(ENABLE_LCAO)
   endif()
 endif()
 
-add_library(esolver OBJECT ${objects} ../source_pw/module_pwdft/exx_helper.cpp
-                           ../source_pw/module_pwdft/exx_helper.h)
+add_library(esolver OBJECT ${objects})
 
 if(ENABLE_COVERAGE)
   add_coverage(esolver)
 endif()
 
 if(BUILD_TESTING)
+  addtest(
+    TARGET MODULE_ESOLVER_dfpt_pw
+    LIBS "$<TARGET_PROPERTY:${ABACUS_BIN_NAME},LINK_LIBRARIES>"
+    SOURCES unittests/test_esolver_dfpt_pw.cpp)
   add_subdirectory(unittests)
   if(ENABLE_MPI)
     add_subdirectory(test)

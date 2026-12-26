@@ -2,15 +2,20 @@
 #define EXX_LRI_INTERFACE_H
 
 #include "exx_lri.h"
+#include "exx_lri_scf.h"
 #include "source_estate/module_charge/chg_mix.h"
-#include "source_lcao/module_ri/mix_dmk_2d.h"
-#include "source_lcao/module_ri/hybrid_gauge_phase.h"
-#include "source_lcao/module_ri/module_exx_symmetry/symm_rotation.h"
 #include "source_estate/module_dm/density_matrix.h" // mohan add 2025-11-04
 #include "source_hamilt/hamilt.h"
 #include "source_hamilt/module_xc/exx_info_global.h"
+#include "source_lcao/module_ri/hybrid_gauge_phase.h"
+#include "source_lcao/module_ri/mix_dmk_2d.h"
+#include "source_lcao/module_ri/module_exx_symmetry/symm_rotation.h"
 #include <memory>
+#include <stdexcept>
 
+#ifdef __CUDA
+namespace rirs { struct Kernel; struct RirsConfig; }
+#endif
 class LCAO_Matrix;
 class Charge_Mixing;
 namespace elecstate
@@ -71,6 +76,10 @@ public:
 
     std::vector<std::map<TA, std::map<TAC, RI::Tensor<Tdata>>>>& get_Hexxs() const { return this->exx_ptr->Hexxs; }
     double &get_Eexx() const { return this->exx_ptr->Eexx; }
+#ifdef __CUDA
+    void virtual_bands(const K_Vectors& kv, const Parallel_Orbitals& pv, const elecstate::ElecState& state,
+                       const psi::Psi<T>& orbitals, const std::string& request) const;
+#endif
     ModuleBase::matrix &get_force() const { return this->exx_ptr->force_exx; }
     ModuleBase::matrix &get_stress() const { return this->exx_ptr->stress_exx; }
     int get_two_level_step() const
@@ -105,14 +114,36 @@ public:
         const LCAO_Orbitals &orb,
         const bool use_gpu);
 
+    // Reuse geometry only when the source uses the same exchange kernel.
+    void prepare_exx_geometry(
+        const Exx_LRI_Interface *source,
+        const UnitCell &ucell,
+        const K_Vectors &kv,
+        const LCAO_Orbitals &orb,
+        const Parallel_Blkcyclic &pv,
+        const bool use_gpu,
+        const bool use_gpu_tables);
+
     /// @brief: in cal_exx_ions: Exx_LRI::cal_exx_ions()
-    void cal_exx_ions(const UnitCell& ucell, const bool write_cv = false);
+    void cal_exx_ions(const UnitCell& ucell, const Input_para& input)
+    {
+        cal_exx_ions(ucell, input, input.out_ri_cv);
+    }
+    void cal_exx_ions(const UnitCell& ucell, const Input_para& input, const bool write_cv);
 
     /// @brief: in cal_exx_elec: Exx_LRI::cal_exx_elec()
     void cal_exx_elec(const std::vector<std::map<TA, std::map<TAC, RI::Tensor<Tdata>>>>& Ds,
                       const UnitCell& ucell,
                       const Parallel_Orbitals& pv,
                       const ModuleSymmetry::Symmetry_rotation* p_symrot = nullptr);
+
+    // Evaluate exchange on the supplied density without updating the SCF mixing history.
+    void cal_exx_fixed_density(
+        const module_dm::DensityMatrix<T, double> &dm,
+        const UnitCell &ucell,
+        const K_Vectors &kv,
+        const Parallel_Orbitals &pv,
+        const int nspin);
 
     /// @brief: in cal_exx_force: Exx_LRI::cal_exx_force()
     void cal_exx_force(const int& nat);
@@ -163,13 +194,13 @@ public:
                          const int istep,
                          bool& conv_esolver);
     /// @brief: in do_after_converge: add exx operators; do DM mixing if seperate loop
-    bool exx_after_converge(const UnitCell& ucell,
+    ExxLriScf::Step exx_after_converge(const UnitCell& ucell,
                             hamilt::Hamilt<T>& hamilt,
                             const module_dm::DensityMatrix<T, double>& dm/**< double should be Tdata if complex-PBE-DM is supported*/,
                             const K_Vectors& kv,
                             const Parallel_Orbitals& pv,
                             const int& nspin,
-                            int& iter,
+                            int iter,
                             const int& istep,
                             const double& etot,
                             const double& scf_ene_thr,
@@ -189,15 +220,25 @@ public:
     std::shared_ptr<Exx_LRI<Tdata>> exx_ptr;
 
 private:
+    void refresh_kernels(const UnitCell& ucell, const K_Vectors& kv, const LCAO_Orbitals& orb, bool use_gpu);
+#ifdef __CUDA
+    std::shared_ptr<const rirs::RirsConfig> ri_rs_config;
+    std::shared_ptr<rirs::Kernel> ri_rs;
+#endif
 
     Mix_DMk_2D<T> mix_DMk_2D;
     Mix_DMk_2D<std::complex<double>> mix_common_density_;
     RI_2D_Comm::HybridDensityLayout common_density_layout_;
 
     std::vector<std::map<TA, std::map<TAC, RI::Tensor<Tdata>>>> prepare_exx_density(
-        const std::vector<std::vector<T>>& dmk, const UnitCell& ucell,
-        const K_Vectors& kv, const Parallel_Orbitals& pv, const int nspin,
-        const bool restart, const ModuleBase::Vector3<double>* source_A);
+        const std::vector<std::vector<T>> &dmk,
+        const UnitCell &ucell,
+        const K_Vectors &kv,
+        const Parallel_Orbitals &pv,
+        const int nspin,
+        const bool restart,
+        const ModuleBase::Vector3<double> *source_A,
+        const bool mix_density);
     void mix_common_density(RI_2D_Comm::HybridGaugeComplexDensity& density,
         const UnitCell& ucell, const ModuleBase::Vector3<double>& source_A, const bool restart);
     void mix_common_density(std::vector<std::map<TA, std::map<TAC, RI::Tensor<double>>>>& density,
@@ -229,6 +270,16 @@ private:
         bool elec = false;
         bool force = false;
         bool stress = false;
+
+        void require_ions() const
+        {
+            if (!init || !ions) throw std::runtime_error("Exx init unfinished");
+        }
+        void require_electrons() const
+        {
+            require_ions();
+            if (!elec) throw std::runtime_error("Exx Hamiltonian unfinished");
+        }
     };
     Flag_Finish flag_finish;
 };

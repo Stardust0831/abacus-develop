@@ -3,10 +3,10 @@
 #include "source_lcao/module_ri/abfs_vector3_order.h"
 #include "source_io/module_parameter/parameter.h"
 #include "fr_overlap.h"
-#include "source_base/math_integral.h"
-#include "source_base/math_polyint.h"
-#include "source_base/math_sphbes.h"
-#include "source_base/math_ylmreal.h"
+#include "source_base/module_math/math_integral.h"
+#include "source_base/module_math/math_polyint.h"
+#include "source_base/module_math/math_sphbes.h"
+#include "source_base/module_math/math_ylmreal.h"
 #include "source_base/parallel_reduce.h"
 #include "source_base/module_external/scalapack_connector.h"
 #include "source_hamilt/module_hcontainer/atom_pair.h"
@@ -460,7 +460,7 @@ void toW90_LCAO::unkdotA(const K_Vectors& kv,
                     for (int iR = 0; iR < R_num; iR++)
                     {
                         ModuleBase::Vector3<double> R = R_coor_car[iR];
-                        double kRn = kv.kvec_c[ik] * R * ModuleBase::TWO_PI;
+                        double kRn = -1.0 * kv.kvec_c[ik] * R * ModuleBase::TWO_PI;
                         std::complex<double> kRn_phase(cos(kRn), sin(kRn));
                         std::complex<double> tmp(0.0, 0.0);
                         int half_row = row / 2;
